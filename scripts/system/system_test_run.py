@@ -20,7 +20,9 @@ import time
 import wave
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+SHARED_DIR = os.path.join(os.path.dirname(TESTS_DIR), "shared")
 sys.path.insert(0, TESTS_DIR)
+sys.path.insert(0, SHARED_DIR)
 from dataclasses import dataclass, field, asdict
 from typing import Optional
 
@@ -104,6 +106,7 @@ class SystemTestRun:
         self.run_dir = run_dir
         self.run_id = os.path.basename(run_dir)
         self.fw_version = fw_version
+        self.expected_fw_version = fw_version
         self.results = []
         self.artifacts = []
         self.start_time = time.time()
@@ -329,11 +332,15 @@ class SystemTestRun:
             manuf = (await self.client.read_gatt_char(DIS_MANUFACTURER_UUID)).decode("utf-8").rstrip("\x00")
             fw_rev = (await self.client.read_gatt_char(DIS_FW_REV_UUID)).decode("utf-8").rstrip("\x00")
             hw_rev = (await self.client.read_gatt_char(DIS_HW_REV_UUID)).decode("utf-8").rstrip("\x00")
-            r.verdict = "PASS"
-            r.details = f"Model={model}, FW={fw_rev}, HW={hw_rev}"
             r.metrics = {"model": model, "manufacturer": manuf, "fw_rev": fw_rev, "hw_rev": hw_rev}
             if fw_rev:
                 self.fw_version = fw_rev
+            if self.expected_fw_version and fw_rev and fw_rev != self.expected_fw_version:
+                r.verdict = "FAIL"
+                r.details = f"DIS FW={fw_rev}, expected={self.expected_fw_version}, Model={model}, HW={hw_rev}"
+            else:
+                r.verdict = "PASS"
+                r.details = f"Model={model}, FW={fw_rev}, HW={hw_rev}"
         except Exception as e:
             r.verdict = "FAIL"; r.details = str(e)
         r.duration_ms = int((time.time() - t0) * 1000)
@@ -507,7 +514,7 @@ class SystemTestRun:
         passed = sum(1 for r in self.results if r.verdict == "PASS")
         failed = sum(1 for r in self.results if r.verdict == "FAIL")
         skipped = sum(1 for r in self.results if r.verdict in ("SKIP", "NOT_RUN"))
-        overall = "PASS" if failed == 0 and passed >= 4 else "FAIL"
+        overall = "PASS" if failed == 0 and passed >= 5 else "FAIL"
         elapsed_s = round(time.time() - self.start_time, 1)
 
         # Write system_results.json (upload contract format)
@@ -644,7 +651,7 @@ Silence = AAD did not detect activity. Listen to verify speech + silence are in 
 <dl>
 <dt>Run ID</dt><dd><code>{self.run_id}</code></dd>
 <dt>Duration</dt><dd>{manifest['elapsed_s']}s</dd>
-<dt>Tests</dt><dd>boot_log, ble_advertising, ble_gatt_discovery, ble_dis, ble_audio_stream, ble_time_sync, ble_battery</dd>
+<dt>Tests</dt><dd>boot_log, ble_advertising, ble_gatt_discovery, ble_dis, ble_audio_stream, ble_time_sync, ble_battery, dis_version_acceptance</dd>
 </dl>
 </div>
 
@@ -687,7 +694,7 @@ async def main():
 
     run = SystemTestRun(run_dir, fw_version=args.fw_version)
 
-    print("\n[1/7] Boot Log")
+    print("\n[1/8] Boot Log")
     run.test_boot_log()
 
     # Reset device to restart the 20s BLE advertising window.
@@ -701,37 +708,58 @@ async def main():
     _sp.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
     await asyncio.sleep(3)
 
-    print("\n[2/7] BLE Advertising")
+    print("\n[2/8] BLE Advertising")
     await run.test_ble_advertising()
 
-    print("\n[3/7] GATT Service Discovery")
+    print("\n[3/8] GATT Service Discovery")
     await run.test_ble_gatt_discovery()
 
-    print("\n[4/7] Device Information Service")
+    print("\n[4/8] Device Information Service")
     await run.test_ble_dis()
 
-    print("\n[5/7] BLE Audio Stream (with speech)")
+    print("\n[5/8] BLE Audio Stream (with speech)")
     await run.test_ble_audio_stream()
 
-    print("\n[6/7] Time Sync")
+    print("\n[6/8] Time Sync")
     await run.test_ble_time_sync()
 
-    print("\n[7/7] Battery Level")
+    print("\n[7/8] Battery Level")
     await run.test_ble_battery()
+
+    return run
+
+
+def _run_dis_acceptance(run):
+    """Step 8: Independent DIS version check — runs outside asyncio to get a fresh BLE stack."""
+    from ble_device_cache import read_dis_version
+    print("\n[8/8] DIS Version Acceptance (independent reconnect)")
+    r_dis = TestResult(name="dis_version_acceptance")
+    t_dis = time.time()
+    dis_ver = read_dis_version()
+    r_dis.duration_ms = int((time.time() - t_dis) * 1000)
+    if dis_ver:
+        expected = run.expected_fw_version
+        matches = dis_ver == expected
+        r_dis.verdict = "PASS" if matches else "FAIL"
+        r_dis.details = f"DIS={dis_ver}, expected={expected}"
+        r_dis.metrics = {"dis_fw_rev": dis_ver, "expected": expected}
+    else:
+        r_dis.verdict = "FAIL"
+        r_dis.details = "BLE DIS read failed (scan/connect timeout)"
+    run.add_result(r_dis)
+
+
+if __name__ == "__main__":
+    run = asyncio.run(main())
+    _run_dis_acceptance(run)
 
     manifest = run.save_manifest()
     report_path = run.generate_report(manifest)
 
     print("\n" + "=" * 60)
-    print(f"RUN COMPLETE: {run_id}")
+    print(f"RUN COMPLETE: {run.run_id}")
     print(f"Overall: {manifest['overall']} — {manifest['passed']}P / {manifest['failed']}F / {manifest['skipped']}S")
-    print(f"Run dir: {run_dir}")
+    print(f"Run dir: {run.run_dir}")
     print(f"Report: {report_path}")
     print(f"Artifacts: {len(run.artifacts)}")
     print("=" * 60)
-
-    return manifest
-
-
-if __name__ == "__main__":
-    asyncio.run(main())

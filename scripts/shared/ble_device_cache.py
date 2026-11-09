@@ -22,12 +22,17 @@ _cached_address = None
 
 def jlink_reset(jlink_snr=None):
     """Reset device via J-Link to restart BLE advertising."""
+    subprocess.run(["pkill", "-9", "-f", "jlinkarm_nrf_worker"],
+                   capture_output=True, timeout=5)
+    time.sleep(1)
     cmd = ["nrfjprog", "--reset", "-f", "NRF53"]
     if jlink_snr:
         cmd += ["--snr", jlink_snr]
-    subprocess.run(cmd, capture_output=True, timeout=10)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
     subprocess.run(["pkill", "-9", "-f", "jlinkarm_nrf_worker"],
                    capture_output=True, timeout=5)
+    if r.returncode != 0:
+        print(f"    [jlink_reset] nrfjprog failed: {r.stderr.strip()[:100]}", flush=True)
 
 
 def _toggle_bluetooth():
@@ -118,7 +123,7 @@ def set_cached_address(addr):
 
 
 def read_dis_version(address=None, jlink_snr=None, timeout=20):
-    """Read DIS firmware revision. Resets device, toggles BT, scans, connects, reads.
+    """Read DIS firmware revision. Resets device, scans BLE, connects, reads.
 
     Runs in a subprocess to avoid CoreBluetooth event loop reuse issues
     (bleak + asyncio.run can only be called once per process on macOS).
@@ -127,7 +132,7 @@ def read_dis_version(address=None, jlink_snr=None, timeout=20):
     global _cached_address
 
     jlink_reset(jlink_snr)
-    _toggle_bluetooth()
+    time.sleep(5)
 
     script = (
         "import asyncio, time, sys\n"
@@ -162,6 +167,8 @@ def read_dis_version(address=None, jlink_snr=None, timeout=20):
             parts = out.rsplit("|", 1)
             _cached_address = parts[0]
             return parts[1]
-    except Exception:
-        pass
+        if r.stderr.strip():
+            print(f"    [DIS subprocess stderr] {r.stderr.strip()[:200]}", flush=True)
+    except Exception as e:
+        print(f"    [DIS subprocess error] {e}", flush=True)
     return None
