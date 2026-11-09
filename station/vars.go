@@ -19,6 +19,7 @@ var (
 	HashNetHex      string
 	NcsVersion      string
 	ProgramID       string // AnandFactory program UUID — used by dump/patch/releases
+	StationOnlyFlag string // "true" = hide dump/patch/releases; set via -ldflags
 )
 
 // BaseURL derives the platform origin from UploadURL.

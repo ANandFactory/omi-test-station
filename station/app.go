@@ -10,6 +10,9 @@ import (
 const Version = "1.3.0"
 
 func Run(phase PhaseConfig, app, net []byte) {
+	if StationOnlyFlag == "true" {
+		phase.StationOnly = true
+	}
 	Init(phase, app, net)
 
 	if err := VerifyEmbeddedAssets(); err != nil {

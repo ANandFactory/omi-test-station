@@ -15,6 +15,7 @@ UPLOAD_URL       ?=
 AGE_PUBLIC       ?=
 AUTH_TOKEN       ?=
 PROGRAM_ID       ?=
+STATION_ONLY     ?=
 
 LDFLAGS := -s -w \
   -X '$(GOMOD)/station.StationID=$(STATION_ID)' \
@@ -26,7 +27,8 @@ LDFLAGS := -s -w \
   -X '$(GOMOD)/station.UploadURL=$(UPLOAD_URL)' \
   -X '$(GOMOD)/station.AgePublicKey=$(AGE_PUBLIC)' \
   -X '$(GOMOD)/station.AuthToken=$(AUTH_TOKEN)' \
-  -X '$(GOMOD)/station.ProgramID=$(PROGRAM_ID)'
+  -X '$(GOMOD)/station.ProgramID=$(PROGRAM_ID)' \
+  -X '$(GOMOD)/station.StationOnlyFlag=$(STATION_ONLY)'
 
 .PHONY: build build-fct build-rf build-acoustic build-slt build-system \
         build-all clean setup doctor

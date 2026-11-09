@@ -22,8 +22,7 @@ func main() {
 		StartMark:  "FCT_START",
 		EndPrefix:  "FCT_END",
 		MetaPrefix: "FCT_META",
-		Purpose:     "FCT — Functional Component Tests",
-		BinaryName:  "omi-fct",
-		StationOnly: true,
+		Purpose:    "FCT — Functional Component Tests",
+		BinaryName: "omi-fct",
 	}, appHex, netHex)
 }

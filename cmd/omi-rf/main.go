@@ -22,8 +22,7 @@ func main() {
 		StartMark:  "RF_TEST_START",
 		EndPrefix:  "RF_TEST_END",
 		MetaPrefix: "",
-		Purpose:     "RF — BLE Radio Validation",
-		BinaryName:  "omi-rf",
-		StationOnly: true,
+		Purpose:    "RF — BLE Radio Validation",
+		BinaryName: "omi-rf",
 	}, appHex, netHex)
 }
