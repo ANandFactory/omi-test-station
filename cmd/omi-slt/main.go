@@ -22,7 +22,8 @@ func main() {
 		StartMark:  "SLT_START",
 		EndPrefix:  "SLT_END",
 		MetaPrefix: "SLT_META",
-		Purpose:    "SLT — Audio Path End-to-End (mic→SD, mic→BLE, SD→BLE)",
-		BinaryName: "omi-slt",
+		Purpose:     "SLT — Audio Path End-to-End (mic→SD, mic→BLE, SD→BLE)",
+		BinaryName:  "omi-slt",
+		StationOnly: true,
 	}, appHex, netHex)
 }

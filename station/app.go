@@ -47,16 +47,31 @@ func Run(phase PhaseConfig, app, net []byte) {
 			os.Exit(1)
 		}
 	case "dump":
+		if phase.StationOnly {
+			fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
+			PrintUsage()
+			os.Exit(2)
+		}
 		if err := CmdDump(args); err != nil {
 			fmt.Fprintf(os.Stderr, "dump: %v\n", err)
 			os.Exit(1)
 		}
 	case "patch":
+		if phase.StationOnly {
+			fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
+			PrintUsage()
+			os.Exit(2)
+		}
 		if err := CmdPatch(args); err != nil {
 			fmt.Fprintf(os.Stderr, "patch: %v\n", err)
 			os.Exit(1)
 		}
 	case "releases":
+		if phase.StationOnly {
+			fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
+			PrintUsage()
+			os.Exit(2)
+		}
 		if err := CmdReleases(args); err != nil {
 			fmt.Fprintf(os.Stderr, "releases: %v\n", err)
 			os.Exit(1)
@@ -143,6 +158,15 @@ func PrintUsage() {
 	if sid == "" {
 		sid = "(NOT SET)"
 	}
+
+	devCmds := ""
+	if !phase.StationOnly {
+		devCmds = `  dump        Download firmware or source from AnandFactory platform
+  patch       Submit code changes to platform (git format-patch + upload)
+  releases    List available releases on platform
+`
+	}
+
 	fmt.Printf(`%s %s — Omi CV1 %s
 Station: %s | Phase: %s | Firmware: %s
 
@@ -154,10 +178,7 @@ Commands:
   run         Run %s tests over UART, encrypt + save to runs/
   all         Full pipeline: flash → run → encrypt → upload
   upload      Upload encrypted .age run to server
-  dump        Download firmware or source from AnandFactory platform
-  patch       Submit code changes to platform (git format-patch + upload)
-  releases    List available releases on platform
-  doctor      Check prerequisites (nrfjprog, J-Link, UART, server, config)
+%s  doctor      Check prerequisites (nrfjprog, J-Link, UART, server, config)
   ports       List available serial ports
   info        Show station identity, firmware hashes, security config
   version     Print version
@@ -187,7 +208,7 @@ Prerequisites:
 Station identity and firmware hashes are burned at build time.
 All test results are encrypted with age — only the server can decrypt.
 `, phase.BinaryName, Version, phase.FullName, sid, phase.Name, FwVersionString(),
-		phase.BinaryName, phase.Name, phase.Name)
+		phase.BinaryName, phase.Name, phase.Name, devCmds)
 }
 
 func FwVersionStringForBinary() string {

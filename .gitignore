@@ -37,3 +37,6 @@ config.toml
 
 # Package output
 dist/
+
+# Build output
+build/

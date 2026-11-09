@@ -22,7 +22,8 @@ func main() {
 		StartMark:  "",
 		EndPrefix:  "",
 		MetaPrefix: "",
-		Purpose:    "Acoustic — Microphone Quality Validation",
-		BinaryName: "omi-acoustic",
+		Purpose:     "Acoustic — Microphone Quality Validation",
+		BinaryName:  "omi-acoustic",
+		StationOnly: true,
 	}, appHex, netHex)
 }
