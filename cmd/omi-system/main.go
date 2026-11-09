@@ -589,12 +589,12 @@ func archiveRun(runDir string, fwHashes map[string]string) error {
 
 func cmdAll(args []string) error {
 	allFS := flag.NewFlagSet("all", flag.ExitOnError)
-	jlink := allFS.String("jlink", "", "J-Link serial number")
+	_ = allFS.String("jlink", "", "J-Link serial number (unused — system phase flashes via Python)")
 	dutID := allFS.String("dut-id", "DUT001", "Device under test ID")
 	outputDir := allFS.String("output", "runs", "Output directory")
-	configPath := allFS.String("config", "config.toml", "Config file path")
+	_ = allFS.String("config", "config.toml", "Config file path")
 	fwVersion := allFS.String("fw-version", "", "Firmware version")
-	noFlash := allFS.Bool("no-flash", false, "Skip flash step")
+	_ = allFS.Bool("no-flash", false, "Ignored — system phase manages its own flashing")
 	noUpload := allFS.Bool("no-upload", false, "Skip upload step")
 	serverURL := allFS.String("server", "", "Override upload server URL")
 	allFS.Parse(args)
@@ -603,10 +603,8 @@ func cmdAll(args []string) error {
 		return err
 	}
 
-	steps := 4
-	if *noFlash {
-		steps--
-	}
+	// System phase: run handles all flashing (golden-base + OTA + fallback)
+	steps := 3
 	if *noUpload {
 		steps--
 	}
@@ -619,20 +617,6 @@ func cmdAll(args []string) error {
 	fmt.Println()
 
 	step := 1
-
-	if !*noFlash {
-		fmt.Printf("[%d/%d] Flash production firmware\n", step, steps)
-		flashArgs := []string{"--config", *configPath}
-		if *jlink != "" {
-			flashArgs = append(flashArgs, "--jlink", *jlink)
-		}
-		if err := station.CmdFlash(flashArgs); err != nil {
-			return fmt.Errorf("flash step: %w", err)
-		}
-		fmt.Println()
-		time.Sleep(3 * time.Second)
-		step++
-	}
 
 	fmt.Printf("[%d/%d] Run System tests\n", step, steps)
 	runArgs := []string{
