@@ -1,0 +1,183 @@
+package station
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+func CmdFlash(args []string) error {
+	fs := flag.NewFlagSet("flash", flag.ExitOnError)
+	jlink := fs.String("jlink", "", "J-Link serial number")
+	configPath := fs.String("config", "config.toml", "Config file path")
+	noRecover := fs.Bool("no-recover", false, "Skip recover step")
+	fs.Parse(args)
+
+	cfg := LoadConfig(*configPath)
+	serial := *jlink
+	if serial == "" {
+		serial = cfg.JLink
+	}
+	if serial == "" {
+		detected, err := DetectJLink()
+		if err != nil {
+			return fmt.Errorf("no J-Link specified and auto-detect failed: %w", err)
+		}
+		serial = detected
+		fmt.Printf("Auto-detected J-Link: %s\n", serial)
+	}
+
+	if err := CheckNrfjprog(); err != nil {
+		return err
+	}
+
+	tmpDir, err := extractFirmware()
+	if err != nil {
+		return fmt.Errorf("extract firmware: %w", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	appHexPath := filepath.Join(tmpDir, "merged.hex")
+	netHexPath := filepath.Join(tmpDir, "merged_CPUNET.hex")
+
+	return FlashDevice(serial, appHexPath, netHexPath, !*noRecover)
+}
+
+func CheckNrfjprog() error {
+	_, err := exec.LookPath("nrfjprog")
+	if err != nil {
+		return fmt.Errorf("nrfjprog not found in PATH\n\n" +
+			"Install Nordic nRF Command Line Tools:\n" +
+			"  https://www.nordicsemi.com/Products/Development-tools/nRF-Command-Line-Tools\n\n" +
+			"After installing, ensure 'nrfjprog' is in your PATH")
+	}
+	return nil
+}
+
+func DetectJLink() (string, error) {
+	probes, err := ListJLinksWithPorts()
+	if err != nil {
+		return "", err
+	}
+	if len(probes) == 0 {
+		return "", fmt.Errorf("no J-Link probes found")
+	}
+	if len(probes) == 1 {
+		return probes[0].Serial, nil
+	}
+	var lines []string
+	for _, p := range probes {
+		lines = append(lines, fmt.Sprintf("  %s → %s", p.Serial, p.UARTPort))
+	}
+	return "", fmt.Errorf("multiple J-Link probes found:\n%s\nSpecify one with --jlink <serial> or in config.toml [device] jlink = \"...\"",
+		strings.Join(lines, "\n"))
+}
+
+func extractFirmware() (string, error) {
+	tmpDir, err := os.MkdirTemp("", "omi-fct-fw-*")
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "merged.hex"), AppHex(), 0644); err != nil {
+		os.RemoveAll(tmpDir)
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "merged_CPUNET.hex"), NetHex(), 0644); err != nil {
+		os.RemoveAll(tmpDir)
+		return "", err
+	}
+	return tmpDir, nil
+}
+
+func KillJLink() {
+	if runtime.GOOS == "windows" {
+		exec.Command("taskkill", "/F", "/IM", "nrfjprog.exe").Run()
+		exec.Command("taskkill", "/F", "/IM", "JLinkGUIServerCL.exe").Run()
+	} else {
+		for _, proc := range []string{"nrfjprog", "jlinkarm", "JLink", "JLinkGUIServer"} {
+			exec.Command("pkill", "-9", "-f", proc).Run()
+		}
+	}
+	time.Sleep(2 * time.Second)
+}
+
+func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool) error {
+	phase := ActivePhase()
+	fmt.Printf("=== Flash nRF5340 (%s firmware) ===\n", phase.Name)
+	fmt.Printf("  J-Link:  %s\n", serial)
+	fmt.Printf("  APP hex: %s\n", appHexPath)
+	fmt.Printf("  NET hex: %s\n", netHexPath)
+	fmt.Println()
+
+	KillJLink()
+
+	if doRecover {
+		for _, coproc := range []string{"CP_APPLICATION", "CP_NETWORK"} {
+			fmt.Printf("Recovering %s...\n", coproc)
+			out, err := RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", coproc, "--snr", serial)
+			if err != nil {
+				return fmt.Errorf("recover %s: %w\nOutput: %s", coproc, err, out)
+			}
+			fmt.Printf("  %s: OK\n", coproc)
+			KillJLink()
+		}
+	}
+
+	type flashTarget struct {
+		label, hex, coproc string
+	}
+	targets := []flashTarget{
+		{"APP", appHexPath, "CP_APPLICATION"},
+		{"NET", netHexPath, "CP_NETWORK"},
+	}
+
+	for _, t := range targets {
+		fmt.Printf("Flashing %s core...\n", t.label)
+		out, err := RunNrfjprog("--program", t.hex, "-f", "NRF53",
+			"--coprocessor", t.coproc, "--chiperase", "--verify", "--snr", serial)
+		if err != nil {
+			if strings.Contains(out, "Verify successful") {
+				fmt.Printf("  %s: Verified OK (timeout in cleanup — expected with J-Link V9)\n", t.label)
+			} else {
+				return fmt.Errorf("flash %s: %w\nOutput: %s", t.label, err, out)
+			}
+		} else if strings.Contains(out, "Verify successful") {
+			fmt.Printf("  %s: Verified OK\n", t.label)
+		} else {
+			return fmt.Errorf("flash %s: verify not confirmed\nOutput: %s", t.label, out)
+		}
+		KillJLink()
+	}
+
+	fmt.Println("Resetting device...")
+	RunNrfjprog("--reset", "-f", "NRF53", "--snr", serial)
+	KillJLink()
+
+	if runtime.GOOS == "darwin" {
+		toggleBluetooth()
+	}
+
+	fmt.Println("\n=== Flash complete ===")
+	return nil
+}
+
+func RunNrfjprog(args ...string) (string, error) {
+	ctx := exec.Command("nrfjprog", args...)
+	out, err := ctx.CombinedOutput()
+	return string(out), err
+}
+
+func toggleBluetooth() {
+	if _, err := exec.LookPath("blueutil"); err == nil {
+		fmt.Println("Toggling macOS Bluetooth...")
+		exec.Command("blueutil", "--power", "0").Run()
+		time.Sleep(2 * time.Second)
+		exec.Command("blueutil", "--power", "1").Run()
+		time.Sleep(3 * time.Second)
+	}
+}

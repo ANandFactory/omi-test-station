@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Test runs + artifacts
+runs/
+*.wav
+*.raw
+*.png
+
+# Firmware build artifacts (transient)
+firmware/3.0.*
+firmware/*.hex
+firmware/*.zip
+
+# Persisted firmware (tracked)
+!firmware/golden-base/
+!firmware/target/
+!firmware/mock/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*~
+
+# macOS
+.DS_Store
+
+# Logs
+*.log
+
+# Station config (generated per-station by make package)
+config.toml
+.config/
+
+# Package output
+dist/

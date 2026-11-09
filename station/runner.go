@@ -1,0 +1,568 @@
+package station
+
+import (
+	"bufio"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.bug.st/serial"
+)
+
+type TestResult struct {
+	TestID     string `json:"test_id"`
+	Verdict    string `json:"verdict"`
+	Measured   any    `json:"measured"`
+	LowerLimit any    `json:"lower_limit"`
+	UpperLimit any    `json:"upper_limit"`
+	Units      string `json:"units"`
+	DurationMs int    `json:"duration_ms"`
+	Detail     string `json:"detail"`
+}
+
+type FCTResults struct {
+	Timestamp string       `json:"timestamp"`
+	Results   []TestResult `json:"results"`
+	Summary   FCTSummary   `json:"summary"`
+}
+
+type FCTSummary struct {
+	Pass    int    `json:"pass"`
+	Fail    int    `json:"fail"`
+	Skip    int    `json:"skip"`
+	Total   int    `json:"total"`
+	Verdict string `json:"verdict"`
+}
+
+type RunManifest struct {
+	RunID        string            `json:"run_id"`
+	Timestamp    string            `json:"timestamp"`
+	Stage        string            `json:"stage"`
+	Purpose      string            `json:"purpose"`
+	DeviceID     string            `json:"device_id"`
+	SerialNumber string            `json:"serial_number,omitempty"`
+	Board        string            `json:"board"`
+	Firmware     string            `json:"firmware"`
+	FWHash       string            `json:"fw_hash,omitempty"`
+	Host         string            `json:"host"`
+	Operator     string            `json:"operator"`
+	Location     string            `json:"location"`
+	PartNumber   string            `json:"part_number"`
+	ProductName  string            `json:"product_name"`
+	Overall      string            `json:"overall"`
+	ErrorDetail  string            `json:"error_detail,omitempty"`
+	Passed       int               `json:"passed"`
+	Failed       int               `json:"failed"`
+	Skipped      int               `json:"skipped"`
+	Total        int               `json:"total"`
+	ElapsedS     float64           `json:"elapsed_s"`
+	Gates        map[string]Gate   `json:"gates"`
+	Meta         map[string]string `json:"meta,omitempty"`
+}
+
+type Gate struct {
+	Verdict string `json:"verdict"`
+}
+
+func CmdRun(args []string) error {
+	phase := ActivePhase()
+
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	uart := fs.String("uart", "", "UART device path")
+	jlink := fs.String("jlink", "", "J-Link serial number (auto-resolves UART port)")
+	baud := fs.Int("baud", 230400, "UART baud rate")
+	dutID := fs.String("dut-id", "DUT001", "Device under test ID")
+	board := fs.String("board", "Omi CV1", "Board name")
+	outputDir := fs.String("output", "runs", "Output directory")
+	configPath := fs.String("config", "config.toml", "Config file path")
+	timeout := fs.Int("timeout", 120, "Test timeout in seconds")
+	noEncrypt := fs.Bool("no-encrypt", false, "Skip encryption (pipeline handles it)")
+	verbose := fs.Bool("verbose", true, "Show measured values and limits for each test")
+	fs.Parse(args)
+
+	if err := ValidateStation(); err != nil {
+		return err
+	}
+
+	cfg := LoadConfig(*configPath)
+	ApplyConfigFallbacks(cfg)
+
+	errReport := func(msg string) {
+		ReportErrorRun(msg, *dutID, *board, *outputDir, cfg)
+	}
+
+	port := *uart
+	if port == "" {
+		port = cfg.UART
+	}
+	if port == "" {
+		jlinkSerial := *jlink
+		if jlinkSerial == "" {
+			jlinkSerial = cfg.JLink
+		}
+		if jlinkSerial != "" {
+			resolved, err := ResolveJLinkUART(jlinkSerial)
+			if err != nil {
+				e := fmt.Errorf("J-Link %s UART resolution failed: %w", jlinkSerial, err)
+				errReport(e.Error())
+				return e
+			}
+			port = resolved
+			fmt.Printf("J-Link %s → UART: %s\n", jlinkSerial, port)
+		}
+	}
+	if port == "" {
+		detected, err := AutoDetectUART()
+		if err != nil {
+			e := fmt.Errorf("no UART specified and auto-detect failed: %w", err)
+			errReport(e.Error())
+			return e
+		}
+		port = detected
+		fmt.Printf("Auto-detected UART: %s\n", port)
+	}
+
+	now := time.Now().UTC()
+	tsStr := now.Format("20060102-150405")
+	prefix := strings.ToUpper(phase.ID) + "-"
+	if phase.ID == "fct" {
+		prefix = ""
+	}
+	runName := fmt.Sprintf("%s%s_%s", prefix, strings.ToUpper(strings.ReplaceAll(*dutID, " ", "-")), tsStr)
+
+	fmt.Printf("=== %s Test Run ===\n", phase.Name)
+	fmt.Printf("  Station: %s (%s)\n", StationID, StationLocation)
+	fmt.Printf("  UART:    %s @ %d\n", port, *baud)
+	fmt.Printf("  DUT ID:  %s\n", *dutID)
+	fmt.Printf("  Board:   %s\n", *board)
+	fmt.Printf("  Phase:   %s\n", phase.FullName)
+	fmt.Printf("  Run:     %s\n", runName)
+	fmt.Println()
+
+	if len(phase.Commands) == 0 {
+		e := fmt.Errorf("phase %q has no UART commands — system phase requires BLE host tests", phase.ID)
+		errReport(e.Error())
+		return e
+	}
+
+	rawLines, results, meta, err := runPhaseTest(port, *baud, *timeout, phase)
+	if err != nil {
+		e := fmt.Errorf("%s execution: %w", phase.Name, err)
+		errReport(e.Error())
+		return e
+	}
+
+	if len(results) == 0 {
+		e := fmt.Errorf("no test results received — check UART connection and firmware")
+		errReport(e.Error())
+		return e
+	}
+
+	runDir := filepath.Join(*outputDir, runName)
+	if err := os.MkdirAll(runDir, 0755); err != nil {
+		return fmt.Errorf("create run dir: %w", err)
+	}
+
+	rawFileName := fmt.Sprintf("%s_raw.txt", phase.ID)
+	if err := os.WriteFile(filepath.Join(runDir, rawFileName), []byte(strings.Join(rawLines, "\n")), 0644); err != nil {
+		return fmt.Errorf("write raw output: %w", err)
+	}
+
+	summary := FCTSummary{Total: len(results)}
+	for _, r := range results {
+		switch r.Verdict {
+		case "PASS":
+			summary.Pass++
+		case "FAIL":
+			summary.Fail++
+		case "SKIP":
+			summary.Skip++
+		}
+	}
+	if summary.Fail > 0 {
+		summary.Verdict = "FAIL"
+	} else {
+		summary.Verdict = "PASS"
+	}
+
+	fctData := FCTResults{
+		Timestamp: now.Format(time.RFC3339),
+		Results:   results,
+		Summary:   summary,
+	}
+	fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
+	resultsFileName := fmt.Sprintf("%s_results.json", phase.ID)
+	if err := os.WriteFile(filepath.Join(runDir, resultsFileName), fctJSON, 0644); err != nil {
+		return fmt.Errorf("write results: %w", err)
+	}
+
+	var elapsed float64
+	for _, r := range results {
+		elapsed += float64(r.DurationMs) / 1000.0
+	}
+
+	deviceID := *dutID
+	serialNumber := ""
+	if id, ok := meta["device_id"]; ok && id != "" {
+		deviceID = id
+		serialNumber = id
+	}
+
+	manifest := RunManifest{
+		RunID:        runName,
+		Timestamp:    now.Format(time.RFC3339),
+		Stage:        phase.Stage,
+		Purpose:      phase.Purpose,
+		DeviceID:     deviceID,
+		SerialNumber: serialNumber,
+		Board:        *board,
+		Firmware:     FirstNonEmpty(meta["fw"], FwVersionString()),
+		FWHash:       HashAppHex,
+		Host:         StationID,
+		Operator:     StationOperator,
+		Location:     StationLocation,
+		PartNumber:   "OMI-CV1-NRF5340",
+		ProductName:  FirstNonEmpty(ProductName, cfg.ProductName, "Omi CV1 Wearable"),
+		Overall:      summary.Verdict,
+		Passed:       summary.Pass,
+		Failed:       summary.Fail,
+		Skipped:      summary.Skip,
+		Total:        summary.Total,
+		ElapsedS:     elapsed,
+		Gates:        map[string]Gate{phase.Stage: {Verdict: summary.Verdict}},
+		Meta:         meta,
+	}
+
+	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
+	if err := os.WriteFile(filepath.Join(runDir, "manifest.json"), manifestJSON, 0644); err != nil {
+		return fmt.Errorf("write manifest: %w", err)
+	}
+
+	fmt.Printf("\n%s\n", strings.Repeat("=", 50))
+	fmt.Printf("%s: %dP / %dF / %dS  Overall: %s\n", phase.Name, summary.Pass, summary.Fail, summary.Skip, summary.Verdict)
+	fmt.Printf("%s\n", strings.Repeat("=", 50))
+
+	for _, r := range results {
+		icon := map[string]string{"PASS": "P", "FAIL": "F", "SKIP": "S"}[r.Verdict]
+		if icon == "" {
+			icon = "?"
+		}
+		if *verbose {
+			detail := ""
+			if r.Measured != nil && r.Measured != "" {
+				detail = fmt.Sprintf("%v", r.Measured)
+				if r.Units != "" {
+					detail += " " + r.Units
+				}
+				limits := ""
+				if r.LowerLimit != nil && r.LowerLimit != "" {
+					limits += fmt.Sprintf("min:%v", r.LowerLimit)
+				}
+				if r.UpperLimit != nil && r.UpperLimit != "" {
+					if limits != "" {
+						limits += " "
+					}
+					limits += fmt.Sprintf("max:%v", r.UpperLimit)
+				}
+				if limits != "" {
+					detail += " (" + limits + ")"
+				}
+			}
+			if r.Detail != "" && detail == "" {
+				detail = r.Detail
+			}
+			if detail != "" {
+				fmt.Printf("  [%s] %-25s — %s\n", icon, r.TestID, detail)
+			} else {
+				fmt.Printf("  [%s] %s\n", icon, r.TestID)
+			}
+		} else {
+			fmt.Printf("  [%s] %s\n", icon, r.TestID)
+		}
+	}
+
+	if *noEncrypt {
+		fmt.Printf("\nRun dir: %s\n", runDir)
+	} else if AgePublicKey != "" {
+		fmt.Println()
+		agePath, err := EncryptRunDir(runDir)
+		if err != nil {
+			return fmt.Errorf("encrypt results: %w", err)
+		}
+		fmt.Printf("Encrypted: %s\n", agePath)
+		os.RemoveAll(runDir)
+	} else {
+		fmt.Printf("\nRun dir: %s\n", runDir)
+		fmt.Println("WARNING: no age key — results saved in plaintext (dev mode)")
+	}
+
+	return nil
+}
+
+func runPhaseTest(port string, baud, timeoutSecs int, phase PhaseConfig) ([]string, []TestResult, map[string]string, error) {
+	mode := &serial.Mode{BaudRate: baud}
+	ser, err := serial.Open(port, mode)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("open %s: %w", port, err)
+	}
+	defer ser.Close()
+
+	ser.SetReadTimeout(2 * time.Second)
+
+	buf := make([]byte, 4096)
+	ser.Read(buf)
+
+	ser.Write([]byte("\r\n"))
+	time.Sleep(500 * time.Millisecond)
+	ser.Read(buf)
+
+	var rawLines []string
+	var results []TestResult
+	meta := map[string]string{}
+
+	if phase.StartMark != "" {
+		rawLines, results, meta, err = runMarkedPhase(ser, phase, timeoutSecs)
+	} else {
+		rawLines, results, meta, err = runSequentialPhase(ser, phase, timeoutSecs)
+	}
+
+	return rawLines, results, meta, err
+}
+
+func runMarkedPhase(ser serial.Port, phase PhaseConfig, timeoutSecs int) ([]string, []TestResult, map[string]string, error) {
+	cmd := phase.Commands[0]
+	fmt.Printf("Sending: %s\n", cmd)
+	ser.Write([]byte(cmd + "\r\n"))
+
+	var rawLines []string
+	var results []TestResult
+	meta := map[string]string{}
+	started := false
+	deadline := time.Now().Add(time.Duration(timeoutSecs) * time.Second)
+	lastResultTime := time.Now()
+
+	reader := bufio.NewReader(ser)
+	for time.Now().Before(deadline) {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			if started && time.Since(lastResultTime) > 15*time.Second {
+				break
+			}
+			continue
+		}
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+
+		rawLines = append(rawLines, line)
+
+		if line == phase.StartMark {
+			started = true
+			continue
+		}
+
+		if phase.MetaPrefix != "" && strings.HasPrefix(line, phase.MetaPrefix) {
+			meta = parseMetaLine(line)
+			continue
+		}
+
+		if strings.HasPrefix(line, "RESULT|") {
+			if r, ok := parseResultLine(line); ok {
+				results = append(results, r)
+				lastResultTime = time.Now()
+			}
+		}
+
+		if phase.EndPrefix != "" && strings.HasPrefix(line, phase.EndPrefix) {
+			break
+		}
+	}
+
+	return rawLines, results, meta, nil
+}
+
+func runSequentialPhase(ser serial.Port, phase PhaseConfig, timeoutSecs int) ([]string, []TestResult, map[string]string, error) {
+	var rawLines []string
+	var results []TestResult
+	meta := map[string]string{}
+
+	reader := bufio.NewReader(ser)
+	perCmdTimeout := timeoutSecs / len(phase.Commands)
+	if perCmdTimeout < 30 {
+		perCmdTimeout = 30
+	}
+
+	for _, cmd := range phase.Commands {
+		fmt.Printf("Sending: %s\n", cmd)
+		ser.Write([]byte(cmd + "\r\n"))
+
+		deadline := time.Now().Add(time.Duration(perCmdTimeout) * time.Second)
+		gotResult := false
+
+		for time.Now().Before(deadline) && !gotResult {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				continue
+			}
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			rawLines = append(rawLines, line)
+
+			if strings.HasPrefix(line, "RESULT|") {
+				if r, ok := parseResultLine(line); ok {
+					results = append(results, r)
+					gotResult = true
+				}
+			}
+		}
+
+		if !gotResult {
+			fmt.Printf("  WARNING: no result from '%s' (timeout)\n", cmd)
+		}
+
+		time.Sleep(500 * time.Millisecond)
+	}
+
+	return rawLines, results, meta, nil
+}
+
+func parseResultLine(line string) (TestResult, bool) {
+	parts := strings.Split(line, "|")
+	if len(parts) < 8 || parts[0] != "RESULT" {
+		return TestResult{}, false
+	}
+
+	verdictMap := map[string]string{"P": "PASS", "F": "FAIL", "S": "SKIP"}
+	verdict := parts[2]
+	if v, ok := verdictMap[verdict]; ok {
+		verdict = v
+	}
+
+	r := TestResult{
+		TestID:  parts[1],
+		Verdict: verdict,
+		Units:   parts[6],
+	}
+
+	r.Measured = parseNumOrString(parts[3])
+	r.LowerLimit = parseNumOrString(parts[4])
+	r.UpperLimit = parseNumOrString(parts[5])
+
+	if d, err := strconv.Atoi(parts[7]); err == nil {
+		r.DurationMs = d
+	}
+
+	if len(parts) > 8 {
+		r.Detail = strings.Join(parts[8:], "|")
+	}
+
+	return r, true
+}
+
+func parseMetaLine(line string) map[string]string {
+	parts := strings.Split(line, "|")
+	meta := map[string]string{}
+	for _, part := range parts[1:] {
+		if idx := strings.Index(part, "="); idx > 0 {
+			meta[part[:idx]] = part[idx+1:]
+		}
+	}
+	return meta
+}
+
+func parseNumOrString(s string) any {
+	if s == "" {
+		return s
+	}
+	if n, err := strconv.Atoi(s); err == nil {
+		return n
+	}
+	if f, err := strconv.ParseFloat(s, 64); err == nil {
+		return f
+	}
+	return s
+}
+
+func FirstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func FwVersionString() string {
+	phase := ActivePhase()
+	base := fmt.Sprintf("MFG-%s", strings.ToUpper(phase.ID))
+	if FwVersion != "" {
+		v := strings.TrimPrefix(FwVersion, "v")
+		base += " v" + v
+	}
+	if GitSHA != "" {
+		base += " (" + GitSHA + ")"
+	}
+	return base
+}
+
+func ReportErrorRun(errMsg string, dutID, board, outputDir string, cfg *Config) {
+	if UploadURL == "" || AgePublicKey == "" {
+		return
+	}
+
+	phase := ActivePhase()
+	now := time.Now().UTC()
+	tsStr := now.Format("20060102-150405")
+	runName := fmt.Sprintf("ERROR-%s_%s", strings.ToUpper(strings.ReplaceAll(dutID, " ", "-")), tsStr)
+	runDir := filepath.Join(outputDir, runName)
+	if err := os.MkdirAll(runDir, 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "error-report: cannot create dir: %v\n", err)
+		return
+	}
+
+	manifest := RunManifest{
+		RunID:       runName,
+		Timestamp:   now.Format(time.RFC3339),
+		Stage:       phase.Stage,
+		Purpose:     phase.Purpose,
+		DeviceID:    dutID,
+		Board:       board,
+		Firmware:    FwVersionString(),
+		FWHash:      HashAppHex,
+		Host:        StationID,
+		Operator:    StationOperator,
+		Location:    StationLocation,
+		PartNumber:  "OMI-CV1-NRF5340",
+		ProductName: FirstNonEmpty(ProductName, cfg.ProductName, "Omi CV1 Wearable"),
+		Overall:     "ERROR",
+		ErrorDetail: errMsg,
+	}
+
+	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
+	if err := os.WriteFile(filepath.Join(runDir, "manifest.json"), manifestJSON, 0644); err != nil {
+		fmt.Fprintf(os.Stderr, "error-report: write manifest: %v\n", err)
+		return
+	}
+
+	fmt.Printf("\nUploading error report to platform...\n")
+	agePath, err := EncryptRunDir(runDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error-report: encrypt: %v\n", err)
+		return
+	}
+	os.RemoveAll(runDir)
+
+	if err := UploadFile(agePath, UploadURL, AuthToken); err != nil {
+		fmt.Fprintf(os.Stderr, "error-report: upload: %v\n", err)
+		return
+	}
+	fmt.Printf("Error report uploaded: %s\n", runName)
+}
