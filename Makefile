@@ -43,7 +43,7 @@ MOCK_VERSION ?= 3.0.999
 .PHONY: build build-fct build-rf build-acoustic build-slt build-system \
         build-all clean setup doctor \
         package-fct package-rf package-acoustic package-slt package-system \
-        fw-build fw-verify qualify
+        fw-build fw-verify qualify provision
 
 # --- Build individual binaries ---
 
@@ -213,4 +213,26 @@ qualify:
 	@test -n "$(FW_VERSION)" || (echo "ERROR: FW_VERSION required (e.g. make qualify FW_VERSION=3.0.24)" && exit 1)
 	@echo "=== Golden Base Qualification: v$(FW_VERSION) ==="
 	OMI_FW_DIR=$(FW_DIR) python3 -u $(QUALIFY_SCRIPT) --base $(FW_VERSION) --ota-targets $(MOCK_VERSION)
+
+# --- Device provisioning ---
+#
+#   make provision   # provision device on platform (reads chip UID, mints serial, writes UICR)
+#
+# Requires: PROVISION_TOKEN (platform auth token)
+# Optional: PLATFORM_URL (default: https://platform.anandfactory.com)
+
+PROVISION_SCRIPT := scripts/provision/provision.py
+PLATFORM_URL     ?= https://platform.anandfactory.com
+PRODUCT_ID       ?= a503ef31-8b58-4b47-a693-8e2075728b71
+REVISION_ID      ?= ab97a79f-52ad-43d6-a115-ba89e9a53835
+PROVISION_TOKEN  ?=
+
+provision:
+	@test -n "$(PROVISION_TOKEN)" || (echo "ERROR: PROVISION_TOKEN required (platform auth token)" && exit 1)
+	@echo "=== Device Provisioning ==="
+	python3 -u $(PROVISION_SCRIPT) \
+		--platform-url $(PLATFORM_URL) \
+		--token $(PROVISION_TOKEN) \
+		--product-id $(PRODUCT_ID) \
+		--revision-id $(REVISION_ID)
 

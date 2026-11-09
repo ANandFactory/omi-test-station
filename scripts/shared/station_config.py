@@ -115,6 +115,64 @@ def detect_device_id():
     return _read_ficr_device_id(jlink)
 
 
+def read_chip_uid():
+    """Read 64-bit chip UID from FICR.INFO.DEVICEID (0x00FF0204). Survives all erase."""
+    jlink = get_jlink_serial()
+    if not jlink:
+        return "UNKNOWN"
+    try:
+        out = subprocess.check_output(
+            ["nrfjprog", "--memrd", "0x00FF0204", "--n", "8", "--snr", jlink],
+            stderr=subprocess.DEVNULL, timeout=10,
+        ).decode()
+        subprocess.run(["pkill", "-9", "-f", "jlinkarm_nrf_worker"],
+                       capture_output=True, timeout=5)
+        for line in out.splitlines():
+            if line.startswith("0x00FF0204:"):
+                parts = line.split(":")[1].split("|")[0].split()
+                if len(parts) >= 2:
+                    import struct
+                    w0 = int(parts[0], 16)
+                    w1 = int(parts[1], 16)
+                    uid = w0.to_bytes(4, "little") + w1.to_bytes(4, "little")
+                    return uid.hex()
+    except Exception:
+        pass
+    return "UNKNOWN"
+
+
+def read_uicr_serial():
+    """Read provisioned serial from UICR.CUSTOMER registers. Returns serial or empty string."""
+    jlink = get_jlink_serial()
+    if not jlink:
+        return ""
+    try:
+        out = subprocess.check_output(
+            ["nrfjprog", "--memrd", "0x00FF8200", "--n", "24", "--snr", jlink],
+            stderr=subprocess.DEVNULL, timeout=10,
+        ).decode()
+        subprocess.run(["pkill", "-9", "-f", "jlinkarm_nrf_worker"],
+                       capture_output=True, timeout=5)
+        import struct
+        raw = b""
+        for line in out.splitlines():
+            if line.startswith("0x00FF82"):
+                parts = line.split(":")[1].split("|")[0].split()
+                for p in parts:
+                    raw += int(p, 16).to_bytes(4, "little")
+        if len(raw) < 24:
+            return ""
+        magic = struct.unpack_from("<I", raw, 0)[0]
+        if magic != 0x4F4D4931:
+            return ""
+        length = struct.unpack_from("<I", raw, 4)[0]
+        if length == 0 or length > 16:
+            return ""
+        return raw[8:8 + length].decode("ascii", errors="replace")
+    except Exception:
+        return ""
+
+
 def station_fields():
     """Return dict of station/device fields to merge into any test manifest."""
     return {
@@ -129,6 +187,14 @@ def station_fields():
 
 def device_fields():
     """Return dict of device-specific fields detected from hardware."""
+    chip_uid = read_chip_uid()
+    serial = read_uicr_serial()
     return {
         "device_id": detect_device_id(),
+        "chip_uid": chip_uid,
+        "serial": serial,
+        "hardware_ids": {
+            "chip_uid": chip_uid,
+            "serial": serial,
+        },
     }

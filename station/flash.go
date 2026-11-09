@@ -16,6 +16,7 @@ func CmdFlash(args []string) error {
 	jlink := fs.String("jlink", "", "J-Link serial number")
 	configPath := fs.String("config", "config.toml", "Config file path")
 	noRecover := fs.Bool("no-recover", false, "Skip recover step")
+	preserveUICR := fs.Bool("preserve-uicr", false, "Use --sectorerase instead of --chiperase (preserves UICR serial from provisioning)")
 	fs.Parse(args)
 
 	cfg := LoadConfig(*configPath)
@@ -45,7 +46,7 @@ func CmdFlash(args []string) error {
 	appHexPath := filepath.Join(tmpDir, "merged.hex")
 	netHexPath := filepath.Join(tmpDir, "merged_CPUNET.hex")
 
-	return FlashDevice(serial, appHexPath, netHexPath, !*noRecover)
+	return FlashDevice(serial, appHexPath, netHexPath, !*noRecover, *preserveUICR)
 }
 
 func CheckNrfjprog() error {
@@ -106,7 +107,7 @@ func KillJLink() {
 	time.Sleep(2 * time.Second)
 }
 
-func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool) error {
+func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserveUICR ...bool) error {
 	phase := ActivePhase()
 	fmt.Printf("=== Flash nRF5340 (%s firmware) ===\n", phase.Name)
 	fmt.Printf("  J-Link:  %s\n", serial)
@@ -149,10 +150,16 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool) error {
 		fmt.Println("  NET hex: empty — skipping network core flash")
 	}
 
+	eraseFlag := "--chiperase"
+	if len(preserveUICR) > 0 && preserveUICR[0] {
+		eraseFlag = "--sectorerase"
+		fmt.Println("  Using --sectorerase (preserving UICR serial from provisioning)")
+	}
+
 	for _, t := range targets {
 		fmt.Printf("Flashing %s core...\n", t.label)
 		out, err := RunNrfjprog("--program", t.hex, "-f", "NRF53",
-			"--coprocessor", t.coproc, "--chiperase", "--verify", "--snr", serial)
+			"--coprocessor", t.coproc, eraseFlag, "--verify", "--snr", serial)
 		if err != nil {
 			if strings.Contains(out, "Verify successful") {
 				fmt.Printf("  %s: Verified OK (timeout in cleanup — expected with J-Link V9)\n", t.label)
