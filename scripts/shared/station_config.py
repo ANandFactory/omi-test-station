@@ -233,6 +233,74 @@ def read_ficr_info():
     return result
 
 
+def scan_ble_address(device_names=("Omi", "Omi CV1"), timeout=15):
+    """Scan BLE, connect to device, extract real MAC from macOS Bluetooth log.
+
+    CoreBluetooth hides the real BLE address behind opaque UUIDs.
+    The actual address is logged by bluetoothd during connection.
+    Returns (address, address_type) or (None, None).
+    """
+    import sys
+    if sys.platform != "darwin":
+        return None, None
+    try:
+        import asyncio
+        from bleak import BleakScanner, BleakClient
+    except ImportError:
+        return None, None
+
+    async def _scan_and_connect():
+        found = []
+        def cb(device, adv):
+            name = adv.local_name or device.name or ""
+            if name in device_names:
+                found.append((device, adv))
+
+        scanner = BleakScanner(detection_callback=cb)
+        await scanner.start()
+        deadline = __import__("time").time() + timeout
+        while __import__("time").time() < deadline:
+            await asyncio.sleep(0.3)
+            if found:
+                break
+        await scanner.stop()
+        if not found:
+            return None
+        dev = found[0][0]
+        cb_uuid = dev.address
+        async with BleakClient(dev, timeout=10) as _:
+            pass
+        return cb_uuid
+
+    log_proc = subprocess.Popen(
+        ["log", "stream", "--predicate",
+         '(subsystem == "com.apple.bluetooth") && (eventMessage CONTAINS "adv-addr")',
+         "--style", "compact"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    )
+    try:
+        cb_uuid = asyncio.run(_scan_and_connect())
+        if not cb_uuid:
+            return None, None
+    finally:
+        log_proc.terminate()
+        try:
+            log_proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            log_proc.kill()
+
+    import time
+    time.sleep(0.5)
+    log_output = log_proc.stdout.read() if log_proc.stdout else ""
+    for line in log_output.splitlines():
+        if cb_uuid in line and "adv-addr:" in line:
+            import re
+            m = re.search(r'adv-addr:\s*([0-9A-Fa-f:]{17})-(\w+)', line)
+            if m:
+                return m.group(1).upper(), m.group(2).lower()
+    return None, None
+
+
 def station_fields():
     """Return dict of station/device fields to merge into any test manifest."""
     return {

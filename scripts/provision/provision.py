@@ -146,6 +146,7 @@ def call_provision_api(platform_url, token, product_id, revision_id, chip_uid, h
     hw = {"chip_uid": chip_uid}
     if hardware_ids:
         hw.update(hardware_ids)
+    hw = {k: str(v) for k, v in hw.items()}
     body = json.dumps({
         "product_id": product_id,
         "revision_id": revision_id,
@@ -162,7 +163,10 @@ def call_provision_api(platform_url, token, product_id, revision_id, chip_uid, h
     )
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
-            return json.loads(resp.read()), None
+            data = json.loads(resp.read())
+            if "device" in data:
+                return data["device"], None
+            return data, None
     except urllib.error.HTTPError as e:
         body = e.read().decode() if e.fp else ""
         return None, f"HTTP {e.code}: {body}"
