@@ -221,15 +221,23 @@ qualify:
 # Requires: PROVISION_TOKEN (platform auth token)
 # Optional: PLATFORM_URL (default: https://platform.anandfactory.com)
 
-PROVISION_SCRIPT := scripts/provision/provision.py
-PLATFORM_URL     ?= https://platform.anandfactory.com
-PRODUCT_ID       ?= a503ef31-8b58-4b47-a693-8e2075728b71
-REVISION_ID      ?= ab97a79f-52ad-43d6-a115-ba89e9a53835
-PROVISION_TOKEN  ?=
+PROVISION_SCRIPT  := scripts/provision/provision.py
+PLATFORM_URL      ?= https://platform.anandfactory.com
+PRODUCT_ID        ?= a503ef31-8b58-4b47-a693-8e2075728b71
+REVISION_ID       ?= ab97a79f-52ad-43d6-a115-ba89e9a53835
+PROVISION_TOKEN   ?=
+PROVISION_PROGRAM ?= f7dc6a58-d754-4699-9890-207fd65735f5
 
 provision:
 	@test -n "$(PROVISION_TOKEN)" || (echo "ERROR: PROVISION_TOKEN required (platform auth token)" && exit 1)
 	@echo "=== Device Provisioning ==="
+	OMI_STATION_ID="$(STATION_ID)" \
+	OMI_STATION_LOCATION="$(STATION_LOCATION)" \
+	OMI_OPERATOR="$(STATION_OPERATOR)" \
+	OMI_PROGRAM_ID="$(PROVISION_PROGRAM)" \
+	OMI_UPLOAD_URL="$(UPLOAD_URL)" \
+	OMI_AGE_PUBLIC_KEY="$(AGE_PUBLIC)" \
+	OMI_AUTH_TOKEN="$(AUTH_TOKEN)" \
 	python3 -u $(PROVISION_SCRIPT) \
 		--platform-url $(PLATFORM_URL) \
 		--token $(PROVISION_TOKEN) \

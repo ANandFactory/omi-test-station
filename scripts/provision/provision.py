@@ -219,7 +219,7 @@ def main():
         print("\n[1/5] Recover device")
         ok, msg = recover_device()
         if not step("recover", ok, msg):
-            _save_results(results, ts_start)
+            _save_results(results, ts_start, args)
             sys.exit(1)
     else:
         print("\n[1/5] Recover device — SKIPPED")
@@ -230,7 +230,7 @@ def main():
     chip_uid, err = read_chip_uid()
     if not step("read_chip_uid", chip_uid is not None,
                 chip_uid if chip_uid else err):
-        _save_results(results, ts_start)
+        _save_results(results, ts_start, args)
         sys.exit(1)
     print(f"    Chip UID: {chip_uid}")
 
@@ -242,7 +242,7 @@ def main():
     )
     if not step("provision_api", resp is not None,
                 f"serial={resp['serial']}" if resp else err):
-        _save_results(results, ts_start)
+        _save_results(results, ts_start, args)
         sys.exit(1)
 
     serial = resp["serial"]
@@ -261,7 +261,7 @@ def main():
         print(f"\n[4/5] Write serial to UICR: {serial}")
         ok, msg = write_serial_to_uicr(serial)
         if not step("write_serial", ok, f"{serial} -> UICR.CUSTOMER" if ok else msg):
-            _save_results(results, ts_start)
+            _save_results(results, ts_start, args)
             sys.exit(1)
 
         # 5. Verify readback
@@ -283,7 +283,7 @@ def main():
     results["elapsed_s"] = round(elapsed, 1)
     results["overall"] = overall
 
-    _save_results(results, ts_start)
+    _save_results(results, ts_start, args)
 
     print(f"\n{'=' * 60}")
     print(f"PROVISIONING: {overall}")
@@ -296,8 +296,8 @@ def main():
         sys.exit(1)
 
 
-def _save_results(results, ts_start):
-    """Save results JSON to runs directory."""
+def _save_results(results, ts_start, args=None):
+    """Save results JSON + manifest to runs directory, optionally upload."""
     runs_dir = os.environ.get("OMI_RUNS_DIR",
         os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "runs"))
     ts_str = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
@@ -313,6 +313,120 @@ def _save_results(results, ts_start):
     with open(path, "w") as f:
         json.dump(results, f, indent=2)
     print(f"  Results: {path}")
+
+    if args:
+        station_id = os.environ.get("OMI_STATION_ID", "")
+        program_id = os.environ.get("OMI_PROGRAM_ID", "")
+        manifest = {
+            "run_id": run_id,
+            "timestamp": results["timestamp"],
+            "program_id": program_id,
+            "stage": "provision",
+            "purpose": "Device provisioning - chip UID, serial mint, UICR write",
+            "device_id": results.get("chip_uid", ""),
+            "serial_number": results.get("serial", ""),
+            "hardware_ids": {
+                "chip_uid": results.get("chip_uid", ""),
+                "serial": results.get("serial", ""),
+            },
+            "board": "Omi CV1",
+            "firmware": "N/A (provisioning only)",
+            "host": station_id,
+            "operator": os.environ.get("OMI_OPERATOR", "unknown"),
+            "location": os.environ.get("OMI_STATION_LOCATION", "Unknown"),
+            "part_number": "OMI-CV1-NRF5340",
+            "product_name": "Omi CV1 Wearable",
+            "overall": results.get("overall", "FAIL"),
+            "passed": results.get("summary", {}).get("pass", 0),
+            "failed": results.get("summary", {}).get("fail", 0),
+            "skipped": results.get("summary", {}).get("skip", 0),
+            "total": results.get("summary", {}).get("total", 0),
+            "elapsed_s": results.get("elapsed_s", 0),
+            "gates": {},
+            "meta": {
+                "device_uuid": results.get("device_id", ""),
+                "provision_serial": results.get("serial", ""),
+            },
+        }
+        mpath = os.path.join(run_dir, "manifest.json")
+        with open(mpath, "w") as f:
+            json.dump(manifest, f, indent=2)
+        print(f"  Manifest: {mpath}")
+
+        upload_url = os.environ.get("OMI_UPLOAD_URL", "")
+        age_pubkey = os.environ.get("OMI_AGE_PUBLIC_KEY", "")
+        auth_token = os.environ.get("OMI_AUTH_TOKEN", args.token)
+        if upload_url and age_pubkey:
+            _upload_run(run_dir, run_id, upload_url, age_pubkey, auth_token, station_id, program_id)
+
+
+def _upload_run(run_dir, run_id, upload_url, age_pubkey, auth_token, station_id, program_id):
+    """Tar, encrypt with age, and upload run to the platform."""
+    import tarfile
+    import io
+    import tempfile
+
+    print(f"\n  Uploading {run_id} to platform...")
+
+    tar_path = run_dir + ".tar.gz"
+    with tarfile.open(tar_path, "w:gz") as tar:
+        tar.add(run_dir, arcname=os.path.basename(run_dir))
+
+    age_path = run_dir + ".age"
+    r = subprocess.run(
+        ["age", "-r", age_pubkey, "-o", age_path, tar_path],
+        capture_output=True, text=True,
+    )
+    os.remove(tar_path)
+    if r.returncode != 0:
+        print(f"  age encrypt failed: {r.stderr}")
+        return
+
+    import http.client
+    from urllib.parse import urlparse
+    parsed = urlparse(upload_url)
+    boundary = f"----ProvisionUpload{int(time.time())}"
+    fields = [
+        ("station_id", station_id),
+        ("program_id", program_id),
+        ("station_location", os.environ.get("OMI_STATION_LOCATION", "")),
+        ("version", "1.0.0"),
+    ]
+    body = b""
+    for k, v in fields:
+        body += f"--{boundary}\r\n".encode()
+        body += f"Content-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
+
+    with open(age_path, "rb") as f:
+        file_data = f.read()
+    body += f"--{boundary}\r\n".encode()
+    body += f"Content-Disposition: form-data; name=\"run\"; filename=\"{os.path.basename(age_path)}\"\r\n".encode()
+    body += b"Content-Type: application/octet-stream\r\n\r\n"
+    body += file_data + b"\r\n"
+    body += f"--{boundary}--\r\n".encode()
+
+    conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+    conn = conn_cls(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80), timeout=60)
+    headers = {
+        "Content-Type": f"multipart/form-data; boundary={boundary}",
+        "X-Station-ID": station_id,
+        "Authorization": f"Bearer {auth_token}",
+    }
+    conn.request("POST", parsed.path, body, headers)
+    resp = conn.getresponse()
+    resp_body = resp.read().decode()
+    conn.close()
+
+    if resp.status in (200, 201):
+        try:
+            data = json.loads(resp_body)
+            print(f"  Upload OK: {data.get('run_id', run_id)}")
+            if data.get("report_url"):
+                print(f"  Report: {data['report_url']}")
+        except json.JSONDecodeError:
+            print(f"  Upload OK")
+    else:
+        print(f"  Upload failed ({resp.status}): {resp_body}")
 
 
 if __name__ == "__main__":
