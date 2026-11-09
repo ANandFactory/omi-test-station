@@ -35,9 +35,15 @@ LDFLAGS := -s -w \
   -X '$(GOMOD)/station.ProgramID=$(PROGRAM_ID)' \
   -X '$(GOMOD)/station.StationOnlyFlag=$(STATION_ONLY)'
 
+FWKIT_DIR    := $(shell cd .. && pwd)/omi-fwkit
+FW_DIR       := $(CURDIR)/firmware
+QUALIFY_SCRIPT := scripts/system/golden_base_qualify.py
+MOCK_VERSION ?= 3.0.999
+
 .PHONY: build build-fct build-rf build-acoustic build-slt build-system \
         build-all clean setup doctor \
-        package-fct package-rf package-acoustic package-slt package-system
+        package-fct package-rf package-acoustic package-slt package-system \
+        fw-build fw-verify qualify
 
 # --- Build individual binaries ---
 
@@ -176,3 +182,35 @@ package-slt:
 
 package-system:
 	$(call package_phase,./cmd/omi-system,omi-system)
+
+# --- Firmware build + golden base qualification ---
+#
+#   make fw-build FW_VERSION=3.0.24    # build with fwkit (custom MCUboot)
+#   make fw-verify FW_VERSION=3.0.24   # verify signature against known key
+#   make qualify FW_VERSION=3.0.24     # run golden base qualification on hardware
+
+IMGTOOL    := $(shell cd ../../omi/firmware/v2.9.0/bootloader/mcuboot/scripts && pwd)/imgtool.py
+SIGN_KEY   := $(shell cd ../../omi/firmware/bootloader/mcuboot && pwd)/root-rsa-2048.pem
+FW_ARTIFACTS = $(FWKIT_DIR)/artifacts/builds/v$(FW_VERSION)
+
+fw-build:
+	@test -n "$(FW_VERSION)" || (echo "ERROR: FW_VERSION required (e.g. make fw-build FW_VERSION=3.0.24)" && exit 1)
+	@echo "=== Building v$(FW_VERSION) with fwkit (custom MCUboot) ==="
+	cd $(FWKIT_DIR) && firmware/build.sh --env release --version $(FW_VERSION) --copy-artifacts
+	@echo ""
+	@echo "Artifacts: $(FW_ARTIFACTS)/"
+	@ls -lh $(FW_ARTIFACTS)/
+
+fw-verify:
+	@test -n "$(FW_VERSION)" || (echo "ERROR: FW_VERSION required" && exit 1)
+	@echo "=== Verifying v$(FW_VERSION) signature ==="
+	@_tmp=$$(mktemp -d) && \
+	unzip -q $(FW_ARTIFACTS)/dfu_application.zip -d $$_tmp && \
+	python3 $(IMGTOOL) verify -k $(SIGN_KEY) $$_tmp/omi.signed.bin && \
+	rm -rf $$_tmp
+
+qualify:
+	@test -n "$(FW_VERSION)" || (echo "ERROR: FW_VERSION required (e.g. make qualify FW_VERSION=3.0.24)" && exit 1)
+	@echo "=== Golden Base Qualification: v$(FW_VERSION) ==="
+	OMI_FW_DIR=$(FW_DIR) python3 -u $(QUALIFY_SCRIPT) --base $(FW_VERSION) --ota-targets $(MOCK_VERSION)
+
