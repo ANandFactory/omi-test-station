@@ -140,19 +140,23 @@ def read_ficr_info():
     return hw
 
 
-def call_provision_api(platform_url, token, product_id, revision_id, chip_uid, hardware_ids=None):
+def call_provision_api(platform_url, token, product_id, revision_id, chip_uid,
+                       hardware_ids=None, station_id=None):
     """POST /api/v1/devices/provision and return the response dict."""
     url = f"{platform_url}/api/v1/devices/provision"
     hw = {"chip_uid": chip_uid}
     if hardware_ids:
         hw.update(hardware_ids)
     hw = {k: str(v) for k, v in hw.items()}
-    body = json.dumps({
+    payload = {
         "product_id": product_id,
         "revision_id": revision_id,
         "persistent_id": chip_uid,
         "hardware_ids": hw,
-    }).encode()
+    }
+    if station_id:
+        payload["station_id"] = station_id
+    body = json.dumps(payload).encode()
 
     req = urllib.request.Request(
         url, data=body, method="POST",
@@ -291,10 +295,14 @@ def main():
         step("read_ficr_info", True, "no extra FICR fields (non-blocking)")
 
     # 3. Call provision API
+    station_id = os.environ.get("OMI_STATION_ID", "")
     print("\n[3/5] Provision device")
+    if station_id:
+        print(f"    Station: {station_id}")
     resp, err = call_provision_api(
         args.platform_url, args.token,
         args.product_id, args.revision_id, chip_uid, ficr_hw,
+        station_id=station_id,
     )
     if not step("provision_api", resp is not None,
                 f"serial={resp['serial']}" if resp else err):
@@ -342,6 +350,7 @@ def main():
     results["device_id"] = device_id
     results["activation_code"] = activation_code
     results["ficr_hw"] = ficr_hw
+    results["station_id"] = station_id
     results["elapsed_s"] = round(elapsed, 1)
     results["overall"] = overall
 

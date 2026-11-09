@@ -28,8 +28,11 @@ import time
 from datetime import datetime, timedelta, timezone
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+SHARED_DIR = os.path.join(os.path.dirname(TESTS_DIR), "shared")
 sys.path.insert(0, TESTS_DIR)
+sys.path.insert(0, SHARED_DIR)
 from station_config import station_fields, detect_device_id, device_fields
+from ble_device_cache import read_dis_version
 
 REPO_DIR = os.path.dirname(TESTS_DIR)
 RUNS_DIR = os.environ.get("OMI_RUNS_DIR") or os.path.join(REPO_DIR, "runs")
@@ -478,6 +481,7 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
 
     peer_name = BLE_DEVICE_NAME
     print(f"  [BLE] Using peer: {peer_name}")
+
     dur = int((time.time() - t_step) * 1000)
     r.add_step("ble_scan", verdict="PASS",
                 is_boolean=True, measured=1,
@@ -639,37 +643,7 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
 
     # Step 9: DIS version check (acceptance — verify the right app is running)
     t_step = time.time()
-    dis_ver = None
-    try:
-        from bleak import BleakScanner as _BS, BleakClient as _BC
-        _DIS_FW = "00002a26-0000-1000-8000-00805f9b34fb"
-        _BLE_NAMES = {"Omi", "Omi CV1"}
-
-        async def _dis_read():
-            found = []
-            def _cb(d, a):
-                if (a.local_name or "") in _BLE_NAMES:
-                    found.append(d)
-            sc = _BS(detection_callback=_cb)
-            await sc.start()
-            for _ in range(40):
-                await asyncio.sleep(0.5)
-                if found:
-                    break
-            await sc.stop()
-            if not found:
-                return None
-            async with _BC(found[0], timeout=15) as c:
-                return (await c.read_gatt_char(_DIS_FW)).decode("utf-8").rstrip("\x00")
-
-        subprocess.run(["nrfjprog", "--reset", "-f", "NRF53", "--snr", "69730329"],
-                       capture_output=True, timeout=10)
-        subprocess.run(["pkill", "-9", "-f", "jlinkarm_nrf_worker"], capture_output=True)
-        await asyncio.sleep(3)
-        dis_ver = await _dis_read()
-    except Exception:
-        pass
-
+    dis_ver = read_dis_version()
     dur = int((time.time() - t_step) * 1000)
     expected = target_fw.get("version", target_ver_display)
     if dis_ver:

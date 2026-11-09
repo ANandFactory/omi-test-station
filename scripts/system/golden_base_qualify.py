@@ -39,6 +39,7 @@ from ota_test_run import (
     mcumgr_reset, _mcumgr_cmd,
     POST_FLASH_SETTLE, POST_RESET_SETTLE, BLE_DEVICE_NAME,
 )
+from ble_device_cache import read_dis_version
 
 PEER = BLE_DEVICE_NAME
 
@@ -140,48 +141,6 @@ def _jlink_reset():
     _kill_jlink()
 
 
-DIS_FW_REV_UUID = "00002a26-0000-1000-8000-00805f9b34fb"
-PRODUCTION_BLE_NAMES = {"Omi", "Omi CV1"}
-
-
-def _read_dis_version(timeout=20):
-    """Reset device, BLE scan, connect, read DIS firmware revision. Returns version string or None."""
-    import asyncio
-    try:
-        from bleak import BleakScanner, BleakClient
-    except ImportError:
-        return None
-
-    _jlink_reset()
-    time.sleep(3)
-
-    async def _scan_connect_read():
-        found = []
-        def cb(device, adv):
-            name = adv.local_name or ""
-            if name in PRODUCTION_BLE_NAMES:
-                found.append(device)
-
-        scanner = BleakScanner(detection_callback=cb)
-        await scanner.start()
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            await asyncio.sleep(0.3)
-            if found:
-                break
-        await scanner.stop()
-
-        if not found:
-            return None
-
-        async with BleakClient(found[0], timeout=15) as client:
-            fw_bytes = await client.read_gatt_char(DIS_FW_REV_UUID)
-            return fw_bytes.decode("utf-8").rstrip("\x00")
-
-    try:
-        return asyncio.run(_scan_connect_read())
-    except Exception:
-        return None
 
 
 def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
@@ -375,7 +334,7 @@ def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
     # 10. Verify target version via BLE DIS read (acceptance check)
     t = _step_timer()
     print(f"  [10/10] Verify target version (BLE DIS)")
-    dis_ver = _read_dis_version()
+    dis_ver = read_dis_version()
     if dis_ver:
         print(f"    DIS FW Revision: {dis_ver}")
         matches = dis_ver == target_fw["version"]
