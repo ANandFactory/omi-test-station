@@ -3,9 +3,14 @@
 # Separate binaries per phase (same CLI as omi-fwkit):
 #   omi-fct, omi-rf, omi-acoustic, omi-slt, omi-system
 
-VERSION ?= $(shell cat version.txt 2>/dev/null || echo "dev")
-GOMOD   := omi-test-station
-BUILDDIR := build
+VERSION      ?= $(shell cat version.txt 2>/dev/null || echo "dev")
+FW_VERSION   ?= $(VERSION)
+GOMOD        := omi-test-station
+BUILDDIR     := build
+OUTPUT_PATH  ?=
+PRODUCT_NAME ?=
+GOOS         ?=
+GOARCH       ?=
 
 # Station identity — injected at build time via -ldflags
 STATION_ID       ?=
@@ -13,7 +18,7 @@ STATION_LOCATION ?=
 STATION_OPERATOR ?=
 UPLOAD_URL       ?=
 AGE_PUBLIC       ?=
-AUTH_TOKEN       ?=
+AUTH_TOKEN        ?=
 PROGRAM_ID       ?=
 STATION_ONLY     ?=
 
@@ -21,7 +26,7 @@ LDFLAGS := -s -w \
   -X '$(GOMOD)/station.StationID=$(STATION_ID)' \
   -X '$(GOMOD)/station.StationLocation=$(STATION_LOCATION)' \
   -X '$(GOMOD)/station.StationOperator=$(STATION_OPERATOR)' \
-  -X '$(GOMOD)/station.FwVersion=$(VERSION)' \
+  -X '$(GOMOD)/station.FwVersion=$(FW_VERSION)' \
   -X '$(GOMOD)/station.BuildTime=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)' \
   -X '$(GOMOD)/station.GitSHA=$(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)' \
   -X '$(GOMOD)/station.UploadURL=$(UPLOAD_URL)' \
@@ -31,7 +36,8 @@ LDFLAGS := -s -w \
   -X '$(GOMOD)/station.StationOnlyFlag=$(STATION_ONLY)'
 
 .PHONY: build build-fct build-rf build-acoustic build-slt build-system \
-        build-all clean setup doctor
+        build-all clean setup doctor \
+        package-fct package-rf package-acoustic package-slt package-system
 
 # --- Build individual binaries ---
 
@@ -100,3 +106,73 @@ embed-system-firmware:
 	cp scripts/shared/*.py cmd/omi-system/embed/scripts/
 	cp scripts/slt/slt_ble_central.py cmd/omi-system/embed/scripts/
 	@echo "Done."
+
+# --- Platform-compatible packaging ---
+# Each package-* target builds cross-platform zips (or a single binary when
+# OUTPUT_PATH is set by the platform build server).
+#
+# Usage:
+#   Local:  make package-fct STATION_ID=HAL-MAC-01 PROGRAM_ID=8b2b...
+#   Server: make package-fct OUTPUT_PATH=/tmp/out GOOS=darwin GOARCH=arm64 ...
+
+DISPLAY_NAMES := darwin-arm64=macOS-Apple-Silicon darwin-amd64=macOS-Intel \
+                 linux-amd64=Linux-x64 linux-arm64=Linux-ARM64 \
+                 windows-amd64=Windows-x64
+
+# Friendly display name for a GOOS-GOARCH pair
+os_display = $(or $(patsubst $(1)-$(2)=%,%,$(filter $(1)-$(2)=%,$(DISPLAY_NAMES))),$(1)-$(2))
+
+# Build one binary: $(call do_build,cmd_path,binary_name,goos,goarch)
+define do_build
+	$(eval _suffix := $(if $(filter windows,$(3)),.exe,))
+	$(eval _display := $(call os_display,$(3),$(4)))
+	$(eval _dirname := $(2)-$(FW_VERSION)-$(_display))
+	$(eval _binname := $(2)$(_suffix))
+	@echo "  Building $(_dirname)..."
+	@_tmp=$$(mktemp -d) && \
+	mkdir -p "$$_tmp/$(_dirname)/runs" && \
+	GOOS=$(3) GOARCH=$(4) CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" \
+		-o "$$_tmp/$(_dirname)/$(_binname)" $(1) && \
+	printf 'Omi CV1 — %s\nVersion: %s\n\nSetup (macOS only — run once after download):\n  xattr -cr %s\n  chmod +x %s\n\nQuick start:\n  ./%s doctor\n  ./%s all\n' \
+		"$(2)" "$(FW_VERSION)" "$(_binname)" "$(_binname)" "$(_binname)" "$(_binname)" \
+		> "$$_tmp/$(_dirname)/README.txt" && \
+	if [ -n "$(OUTPUT_PATH)" ]; then \
+		(cd "$$_tmp" && zip -rq "$(_dirname).zip" "$(_dirname)") && \
+		mv "$$_tmp/$(_dirname).zip" "$(OUTPUT_PATH)" && \
+		echo "  Built: $(OUTPUT_PATH)"; \
+	else \
+		(cd "$$_tmp" && zip -rq "$(_dirname).zip" "$(_dirname)") && \
+		mv "$$_tmp/$(_dirname).zip" "$(BUILDDIR)/$(_dirname).zip" && \
+		echo "  Built: $(BUILDDIR)/$(_dirname).zip"; \
+	fi && \
+	rm -rf "$$_tmp"
+endef
+
+# Package a phase: $(call package_phase,cmd_path,binary_name)
+define package_phase
+	@echo "=== Packaging $(2) ($(FW_VERSION)) ==="
+	@echo "  Station: $(STATION_ID)"
+	@echo "  Program: $(PROGRAM_ID)"
+	@echo ""
+	@mkdir -p $(BUILDDIR)
+	$(if $(and $(GOOS),$(GOARCH)), \
+		$(call do_build,$(1),$(2),$(GOOS),$(GOARCH)), \
+		$(call do_build,$(1),$(2),darwin,arm64) \
+		$(call do_build,$(1),$(2),linux,amd64) \
+		$(call do_build,$(1),$(2),windows,amd64))
+endef
+
+package-fct:
+	$(call package_phase,./cmd/omi-fct,omi-fct)
+
+package-rf:
+	$(call package_phase,./cmd/omi-rf,omi-rf)
+
+package-acoustic:
+	$(call package_phase,./cmd/omi-acoustic,omi-acoustic)
+
+package-slt:
+	$(call package_phase,./cmd/omi-slt,omi-slt)
+
+package-system:
+	$(call package_phase,./cmd/omi-system,omi-system)
