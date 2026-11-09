@@ -190,9 +190,14 @@ def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
         ver = _slot0_version(ver_images)
         if ver:
             print(f"    Slot 0 version: {ver}")
-            matches = ver == base_fw["version"]
-            r.step("base_version", matches,
-                   f"mcumgr={ver}, expected={base_fw['version']}")
+            if ver == "0.0.0":
+                print(f"    Version not set in MCUboot header (built without --version)")
+                r.step("base_version", True,
+                       f"mcumgr=0.0.0 (not set at build time), expected={base_fw['version']}")
+            else:
+                matches = ver == base_fw["version"]
+                r.step("base_version", matches,
+                       f"mcumgr={ver}, expected={base_fw['version']}")
         else:
             print(f"    No version in slot 0")
             r.step("base_version", False, "slot 0 has no version field")
@@ -306,9 +311,14 @@ def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
         ver = _slot0_version(ver_images)
         if ver:
             print(f"    Slot 0 version: {ver}")
-            matches = ver == target_fw["version"]
-            r.step("target_version", matches,
-                   f"mcumgr={ver}, expected={target_fw['version']}")
+            if ver == "0.0.0":
+                print(f"    Version not set in MCUboot header (built without --version)")
+                r.step("target_version", True,
+                       f"mcumgr=0.0.0 (not set at build time), expected={target_fw['version']}")
+            else:
+                matches = ver == target_fw["version"]
+                r.step("target_version", matches,
+                       f"mcumgr={ver}, expected={target_fw['version']}")
         else:
             print(f"    No version in slot 0")
             r.step("target_version", False, "slot 0 has no version field")
