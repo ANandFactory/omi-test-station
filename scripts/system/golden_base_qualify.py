@@ -4,20 +4,19 @@
 For each OTA target, runs a full cycle:
   1. J-Link flash candidate base (recover + program + verify)
   2. Erase secondary slot (clear stale OTA images from SPI NOR)
-  3. DIS verify: read base firmware version via BLE GATT
+  3. Verify base version via mcumgr image list
   4. Pre-OTA: mcumgr image list (record slot 0 hash)
   5. OTA upload: mcumgr image upload (signed bin from DFU zip)
   6. Mark pending: mcumgr image test <hash>
   7. Reset + MCUboot swap
   8. Post-OTA: mcumgr image list (verify hash changed)
-  9. DIS verify: read firmware version via BLE GATT (must match target)
+  9. Verify target version via mcumgr image list
 
 Usage:
     python3 golden_base_qualify.py --base 3.0.18 --ota-targets 3.0.21,3.0.22
     python3 golden_base_qualify.py --base golden-base --ota-targets target,mock
 """
 import argparse
-import asyncio
 import json
 import os
 import subprocess
@@ -40,10 +39,7 @@ from ota_test_run import (
     POST_FLASH_SETTLE, POST_RESET_SETTLE, BLE_DEVICE_NAME,
 )
 
-DIS_SERVICE_UUID = "0000180a-0000-1000-8000-00805f9b34fb"
-DIS_FW_UUID = "00002a26-0000-1000-8000-00805f9b34fb"
 PEER = BLE_DEVICE_NAME
-_cached_ble_addr = None  # cached CoreBluetooth UUID from first successful connection
 
 
 def _kill_jlink():
@@ -96,61 +92,13 @@ def _slot0_hash(images):
     return None
 
 
-def _bt_cycle():
-    """Power-cycle Bluetooth to flush CoreBluetooth cache."""
-    try:
-        subprocess.run(["blueutil", "--power", "0"], capture_output=True, timeout=5)
-        time.sleep(2)
-        subprocess.run(["blueutil", "--power", "1"], capture_output=True, timeout=5)
-        time.sleep(3)
-    except Exception:
-        pass
-
-
-async def _read_dis(max_attempts=3, bt_cycle=False):
-    """Read DIS firmware version via BLE — direct connect by cached addr, fallback to scan."""
-    global _cached_ble_addr
-    from bleak import BleakScanner, BleakClient
-
-    if bt_cycle:
-        print(f"    BT cycle to flush cache...")
-        _bt_cycle()
-
-    for attempt in range(max_attempts):
-        try:
-            # Try direct connection first if we have a cached address
-            if _cached_ble_addr:
-                try:
-                    async with BleakClient(_cached_ble_addr, timeout=15) as client:
-                        fw = await client.read_gatt_char(DIS_FW_UUID)
-                        return fw.decode().strip()
-                except Exception as e:
-                    print(f"    Direct connect to {_cached_ble_addr[:8]}... failed: {e}")
-                    _cached_ble_addr = None  # reset, fall through to scan
-
-            # Scan for device by name
-            devices = await BleakScanner.discover(timeout=10.0, return_adv=True)
-            for addr, (dev, adv) in devices.items():
-                name = adv.local_name or dev.name or ""
-                if name in ("Omi", "Omi CV1", "Friend"):
-                    async with BleakClient(dev, timeout=15) as client:
-                        fw = await client.read_gatt_char(DIS_FW_UUID)
-                        _cached_ble_addr = dev.address
-                        print(f"    Cached BLE addr: {_cached_ble_addr[:8]}...")
-                        return fw.decode().strip()
-
-            if attempt < max_attempts - 1:
-                wait = _backoff(attempt)
-                print(f"    DIS attempt {attempt+1}: device not found, retrying in {wait}s...")
-                await asyncio.sleep(wait)
-        except Exception as e:
-            if attempt < max_attempts - 1:
-                wait = _backoff(attempt)
-                print(f"    DIS attempt {attempt+1} failed ({e}), retrying in {wait}s...")
-                await asyncio.sleep(wait)
-            else:
-                print(f"    DIS failed after {max_attempts} attempts: {e}")
+def _slot0_version(images):
+    """Get slot 0 firmware version from parsed image list."""
+    for img in images:
+        if img.get("slot") == 0 and img.get("version"):
+            return img["version"]
     return None
+
 
 
 class QualifyResult:
@@ -191,7 +139,7 @@ def _jlink_reset():
     _kill_jlink()
 
 
-async def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
+def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
     """Run one full qualification cycle: flash base -> OTA target -> verify DIS."""
     r = QualifyResult(base_fw["version"], target_fw["version"])
 
@@ -208,7 +156,7 @@ async def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
     if not r.step("flash_base", ok, msg):
         r.finish()
         return r
-    await asyncio.sleep(8)
+    time.sleep(8)
     _kill_jlink()
     time.sleep(1)
     print(f"    [{t()}]")
@@ -229,25 +177,28 @@ async def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
     if erase_ok:
         r.step("erase_secondary", True, "OK")
         _jlink_reset()
-        await asyncio.sleep(10)
+        time.sleep(10)
     else:
         r.step("erase_secondary", False, "Could not erase secondary slot")
     print(f"    [{t()}]")
 
-    # 3. DIS version read (soft-fail — mcumgr hash is the real gate)
+    # 3. Verify base version via mcumgr image list
     t = _step_timer()
-    print(f"  [3/9] DIS verify base version")
-    dis_ver = await _read_dis(bt_cycle=True)
-    if dis_ver:
-        print(f"    DIS: {dis_ver}")
-        matches = dis_ver == base_fw["version"]
-        tag = "OK" if matches else "MISMATCH (non-blocking, CoreBluetooth cache)"
-        r.step("dis_base_version", True,
-               f"DIS={dis_ver}, expected={base_fw['version']} — {tag}")
+    print(f"  [3/9] Verify base version (mcumgr)")
+    ver_images, _ = _mcumgr_image_list_parsed()
+    if ver_images:
+        ver = _slot0_version(ver_images)
+        if ver:
+            print(f"    Slot 0 version: {ver}")
+            matches = ver == base_fw["version"]
+            r.step("base_version", matches,
+                   f"mcumgr={ver}, expected={base_fw['version']}")
+        else:
+            print(f"    No version in slot 0")
+            r.step("base_version", False, "slot 0 has no version field")
     else:
-        print(f"    DIS read failed — non-blocking (mcumgr is the gate)")
-        r.step("dis_base_version", True,
-               "BLE scan failed (non-blocking, mcumgr hash is gate)")
+        print(f"    mcumgr image list failed")
+        r.step("base_version", False, "mcumgr image list failed")
     print(f"    [{t()}]")
 
     # 4. Pre-OTA image hash
@@ -328,7 +279,7 @@ async def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
     t = _step_timer()
     print(f"  [7/9] Reset device (MCUboot swap)")
     _jlink_reset()
-    await asyncio.sleep(12)
+    time.sleep(12)
     print(f"    [{t()}]")
 
     # 8. Post-OTA image hash — THE gate check
@@ -347,19 +298,23 @@ async def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
         r.finish()
         return r
 
-    # 9. DIS version read (acceptance check — soft-fail if hash already passed)
+    # 9. Verify target version via mcumgr image list
     t = _step_timer()
-    print(f"  [9/9] DIS verify target version")
-    dis_ver = await _read_dis(bt_cycle=True)
-    if dis_ver:
-        print(f"    DIS: {dis_ver}")
-        matches = dis_ver == target_fw["version"]
-        r.step("dis_target_version", matches,
-               f"DIS={dis_ver}, expected={target_fw['version']}")
+    print(f"  [9/9] Verify target version (mcumgr)")
+    ver_images, _ = _mcumgr_image_list_parsed()
+    if ver_images:
+        ver = _slot0_version(ver_images)
+        if ver:
+            print(f"    Slot 0 version: {ver}")
+            matches = ver == target_fw["version"]
+            r.step("target_version", matches,
+                   f"mcumgr={ver}, expected={target_fw['version']}")
+        else:
+            print(f"    No version in slot 0")
+            r.step("target_version", False, "slot 0 has no version field")
     else:
-        print(f"    DIS read failed — hash already confirmed swap")
-        r.step("dis_target_version", True,
-               "BLE scan failed but hash_changed=True confirms swap")
+        print(f"    mcumgr image list failed")
+        r.step("target_version", False, "mcumgr image list failed")
     print(f"    [{t()}]")
 
     r.finish()
@@ -413,7 +368,7 @@ th {{ background: #2d3436; color: #fff; }}
 <strong>Run:</strong> <code>{run_id}</code><br>
 <strong>Date:</strong> {ts}<br>
 <strong>Duration:</strong> {elapsed_s:.0f}s<br>
-<strong>Method:</strong> J-Link flash base -> DIS verify -> OTA upload -> MCUboot swap -> hash verify -> DIS verify
+<strong>Method:</strong> J-Link flash base -> mcumgr version verify -> OTA upload -> MCUboot swap -> hash verify -> mcumgr version verify
 </div>
 
 <div style="text-align:center; margin: 1.5em 0;">
@@ -438,12 +393,12 @@ th {{ background: #2d3436; color: #fff; }}
 <ol>
 <li><strong>flash_base</strong> - J-Link flash succeeds (recover + program + verify)</li>
 <li><strong>erase_secondary</strong> - Secondary slot erased (clears stale OTA images from SPI NOR)</li>
-<li><strong>dis_base_version</strong> - DIS reads the expected base version via BLE GATT</li>
+<li><strong>base_version</strong> - mcumgr reads the expected base version from slot 0</li>
 <li><strong>pre_ota_hash</strong> - mcumgr can read slot 0 image hash</li>
 <li><strong>ota_upload</strong> - DFU image uploads to slot 1 via BLE SMP</li>
 <li><strong>mark_pending</strong> - Slot 1 marked as pending test for MCUboot</li>
 <li><strong>hash_changed</strong> - After reset, slot 0 hash differs (MCUboot swap succeeded)</li>
-<li><strong>dis_target_version</strong> - DIS reads the expected target version (new firmware booted)</li>
+<li><strong>target_version</strong> - mcumgr reads the expected target version from slot 0 after swap</li>
 </ol>
 </div>
 
@@ -458,7 +413,7 @@ th {{ background: #2d3436; color: #fff; }}
     return path
 
 
-async def main():
+def main():
     parser = argparse.ArgumentParser(
         description="Golden base firmware qualification")
     parser.add_argument("--base", required=True,
@@ -508,7 +463,7 @@ async def main():
         print(f"\n{'='*60}")
         print(f"[{i}/{len(targets)}] OTA: v{base_fw['version']} -> v{t_fw['version']}")
         print(f"{'='*60}")
-        r = await run_one_ota_cycle(args.base, t_name, base_fw, t_fw)
+        r = run_one_ota_cycle(args.base, t_name, base_fw, t_fw)
         results.append(r)
 
         sym = "+" if r.verdict == "PASS" else "!"
@@ -556,4 +511,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
