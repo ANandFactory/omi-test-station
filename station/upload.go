@@ -72,6 +72,7 @@ func UploadFile(agePath, serverURL, token string) error {
 
 	writer.WriteField("station_id", StationID)
 	writer.WriteField("station_location", StationLocation)
+	writer.WriteField("program_id", ProgramID)
 	writer.WriteField("version", Version)
 
 	if err := writer.Close(); err != nil {

@@ -42,6 +42,7 @@ type FCTSummary struct {
 type RunManifest struct {
 	RunID        string            `json:"run_id"`
 	Timestamp    string            `json:"timestamp"`
+	ProgramID    string            `json:"program_id"`
 	Stage        string            `json:"stage"`
 	Purpose      string            `json:"purpose"`
 	DeviceID     string            `json:"device_id"`
@@ -216,6 +217,7 @@ func CmdRun(args []string) error {
 	manifest := RunManifest{
 		RunID:        runName,
 		Timestamp:    now.Format(time.RFC3339),
+		ProgramID:    ProgramID,
 		Stage:        phase.Stage,
 		Purpose:      phase.Purpose,
 		DeviceID:     deviceID,
@@ -531,6 +533,7 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string, cfg *Config) 
 	manifest := RunManifest{
 		RunID:       runName,
 		Timestamp:   now.Format(time.RFC3339),
+		ProgramID:   ProgramID,
 		Stage:       phase.Stage,
 		Purpose:     phase.Purpose,
 		DeviceID:    dutID,

@@ -50,10 +50,7 @@ func CmdDump(args []string) error {
 }
 
 func resolveProgramID(phase PhaseConfig) string {
-	if ProgramID != "" {
-		return ProgramID
-	}
-	return phase.ID
+	return ProgramID
 }
 
 func dumpSource(baseURL, token, phaseID, version, outputDir string) error {

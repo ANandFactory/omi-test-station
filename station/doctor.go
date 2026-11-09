@@ -32,9 +32,16 @@ func CmdDoctor() {
 
 	check("Station identity", func() (string, int) {
 		if StationID == "" {
-			return "not set — binary built without station ID", 2
+			return "not set — build with STATION_ID=...", 2
 		}
 		return fmt.Sprintf("%s (%s)", StationID, StationLocation), 0
+	})
+
+	check("Program ID", func() (string, int) {
+		if ProgramID == "" {
+			return "not set — build with PROGRAM_ID=<uuid>", 2
+		}
+		return ProgramID, 0
 	})
 
 	check("Encryption key", func() (string, int) {

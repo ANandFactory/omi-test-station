@@ -459,6 +459,7 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 	manifest := map[string]interface{}{
 		"run_id":       runID,
 		"timestamp":    time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		"program_id":   station.ProgramID,
 		"stage":        "system",
 		"purpose":      "Production firmware system tests — BLE host + OTA chain",
 		"firmware":     fw,
