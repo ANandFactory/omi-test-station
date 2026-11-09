@@ -39,6 +39,11 @@ type FCTSummary struct {
 	Verdict string `json:"verdict"`
 }
 
+type HardwareIDs struct {
+	ChipUID string `json:"chip_uid,omitempty"`
+	Serial  string `json:"serial,omitempty"`
+}
+
 type RunManifest struct {
 	RunID        string            `json:"run_id"`
 	Timestamp    string            `json:"timestamp"`
@@ -47,6 +52,7 @@ type RunManifest struct {
 	Purpose      string            `json:"purpose"`
 	DeviceID     string            `json:"device_id"`
 	SerialNumber string            `json:"serial_number,omitempty"`
+	HWIDs        HardwareIDs       `json:"hardware_ids,omitempty"`
 	Board        string            `json:"board"`
 	Firmware     string            `json:"firmware"`
 	FWHash       string            `json:"fw_hash,omitempty"`
@@ -97,15 +103,16 @@ func CmdRun(args []string) error {
 		ReportErrorRun(msg, *dutID, *board, *outputDir, cfg)
 	}
 
+	jlinkSerial := *jlink
+	if jlinkSerial == "" {
+		jlinkSerial = cfg.JLink
+	}
+
 	port := *uart
 	if port == "" {
 		port = cfg.UART
 	}
 	if port == "" {
-		jlinkSerial := *jlink
-		if jlinkSerial == "" {
-			jlinkSerial = cfg.JLink
-		}
 		if jlinkSerial != "" {
 			resolved, err := ResolveJLinkUART(jlinkSerial)
 			if err != nil {
@@ -214,6 +221,18 @@ func CmdRun(args []string) error {
 		serialNumber = id
 	}
 
+	hwIDs := HardwareIDs{}
+	if jlinkSerial != "" {
+		hwIDs.ChipUID = ReadChipUID(jlinkSerial)
+		hwIDs.Serial = ReadUICRSerial(jlinkSerial)
+		if hwIDs.ChipUID != "" {
+			deviceID = hwIDs.ChipUID
+		}
+		if hwIDs.Serial != "" {
+			serialNumber = hwIDs.Serial
+		}
+	}
+
 	manifest := RunManifest{
 		RunID:        runName,
 		Timestamp:    now.Format(time.RFC3339),
@@ -222,6 +241,7 @@ func CmdRun(args []string) error {
 		Purpose:      phase.Purpose,
 		DeviceID:     deviceID,
 		SerialNumber: serialNumber,
+		HWIDs:        hwIDs,
 		Board:        *board,
 		Firmware:     FirstNonEmpty(meta["fw"], FwVersionString()),
 		FWHash:       HashAppHex,

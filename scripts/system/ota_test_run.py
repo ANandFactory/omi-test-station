@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TESTS_DIR)
-from station_config import station_fields, detect_device_id
+from station_config import station_fields, detect_device_id, device_fields
 
 REPO_DIR = os.path.dirname(TESTS_DIR)
 RUNS_DIR = os.environ.get("OMI_RUNS_DIR") or os.path.join(REPO_DIR, "runs")
@@ -680,7 +680,8 @@ def generate_results_json(paths, timestamp):
 def generate_manifest(run_id, paths, elapsed_s, timestamp):
     """Produce manifest.json in FCT-compatible format with gates/files."""
     stn = station_fields()
-    device_id = detect_device_id()
+    dev = device_fields()
+    device_id = dev.get("chip_uid") or detect_device_id()
 
     all_steps = [s for p in paths for s in p.steps]
     passed = sum(1 for s in all_steps if s.verdict == "PASS")
@@ -709,6 +710,8 @@ def generate_manifest(run_id, paths, elapsed_s, timestamp):
         "purpose": "OTA Firmware Update Verification",
         "firmware": fw_str,
         "device_id": device_id,
+        "serial_number": dev.get("serial", ""),
+        "hardware_ids": dev.get("hardware_ids", {}),
         "board": BOARD_NAME,
         "host": stn["host"],
         "location": stn["location"],

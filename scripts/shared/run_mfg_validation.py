@@ -599,9 +599,10 @@ def write_manifest(run_dir, args, fct_summary, audio_gate, ble_gate):
             label = fname.replace("_", " ").replace(".png", "").title()
             attachments.append({"file": fname, "type": "image", "label": label})
 
-    from station_config import station_fields, detect_device_id
+    from station_config import station_fields, detect_device_id, device_fields
     stn = station_fields()
-    dut_id = args.dut_id if args.dut_id != "auto" else detect_device_id()
+    dev = device_fields()
+    dut_id = args.dut_id if args.dut_id != "auto" else (dev.get("chip_uid") or detect_device_id())
 
     manifest = {
         "run_id": os.path.basename(run_dir),
@@ -611,6 +612,8 @@ def write_manifest(run_dir, args, fct_summary, audio_gate, ble_gate):
         "firmware": args.fw_version,
         "git_commit": args.git_commit,
         "device_id": dut_id,
+        "serial_number": dev.get("serial", ""),
+        "hardware_ids": dev.get("hardware_ids", {}),
         "board": "Omi CV1",
         "host": stn["host"],
         "location": stn["location"],

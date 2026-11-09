@@ -192,6 +192,81 @@ func RunNrfjprog(args ...string) (string, error) {
 	return string(out), err
 }
 
+func ReadChipUID(jlinkSerial string) string {
+	out, err := RunNrfjprog("--memrd", "0x00FF0204", "--n", "8", "-f", "NRF53", "--snr", jlinkSerial)
+	KillJLink()
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "0x00FF0204:") {
+			parts := strings.Fields(strings.Split(strings.Split(line, ":")[1], "|")[0])
+			if len(parts) >= 2 {
+				w0, e0 := parseHex32(parts[0])
+				w1, e1 := parseHex32(parts[1])
+				if e0 == nil && e1 == nil {
+					b := make([]byte, 8)
+					b[0] = byte(w0)
+					b[1] = byte(w0 >> 8)
+					b[2] = byte(w0 >> 16)
+					b[3] = byte(w0 >> 24)
+					b[4] = byte(w1)
+					b[5] = byte(w1 >> 8)
+					b[6] = byte(w1 >> 16)
+					b[7] = byte(w1 >> 24)
+					return fmt.Sprintf("%x", b)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func ReadUICRSerial(jlinkSerial string) string {
+	out, err := RunNrfjprog("--memrd", "0x00FF8200", "--n", "24", "-f", "NRF53", "--snr", jlinkSerial)
+	KillJLink()
+	if err != nil {
+		return ""
+	}
+	var raw []byte
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "0x00FF82") {
+			parts := strings.Fields(strings.Split(strings.Split(line, ":")[1], "|")[0])
+			for _, p := range parts {
+				w, e := parseHex32(p)
+				if e != nil {
+					continue
+				}
+				raw = append(raw, byte(w), byte(w>>8), byte(w>>16), byte(w>>24))
+			}
+		}
+	}
+	if len(raw) < 24 {
+		return ""
+	}
+	magic := uint32(raw[0]) | uint32(raw[1])<<8 | uint32(raw[2])<<16 | uint32(raw[3])<<24
+	if magic != 0x4F4D4931 {
+		return ""
+	}
+	length := uint32(raw[4]) | uint32(raw[5])<<8 | uint32(raw[6])<<16 | uint32(raw[7])<<24
+	if length == 0 || length > 16 {
+		return ""
+	}
+	return string(raw[8 : 8+length])
+}
+
+func parseHex32(s string) (uint32, error) {
+	s = strings.TrimPrefix(s, "0x")
+	s = strings.TrimPrefix(s, "0X")
+	v, err := fmt.Sscanf(s, "%x", new(uint32))
+	if err != nil || v != 1 {
+		return 0, fmt.Errorf("bad hex: %s", s)
+	}
+	var val uint32
+	fmt.Sscanf(s, "%x", &val)
+	return val, nil
+}
+
 func toggleBluetooth() {
 	if _, err := exec.LookPath("blueutil"); err == nil {
 		fmt.Println("Toggling macOS Bluetooth...")
