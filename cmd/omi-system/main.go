@@ -25,128 +25,24 @@ var scriptsFS embed.FS
 //go:embed embed/firmware
 var firmwareFS embed.FS
 
-var phases = map[string]station.PhaseConfig{
-	"fct": {
-		ID: "fct", Name: "FCT", FullName: "Functional Component Test",
-		Stage: "fct", Commands: []string{"autotest"},
-		StartMark: "FCT_START", EndPrefix: "FCT_END", MetaPrefix: "FCT_META",
-		Purpose: "FCT — Functional Component Tests", BinaryName: "omi-station",
-	},
-	"rf": {
-		ID: "rf", Name: "RF", FullName: "RF Radio Validation",
-		Stage: "rf", Commands: []string{"rf_test"},
-		StartMark: "RF_TEST_START", EndPrefix: "RF_TEST_END", MetaPrefix: "",
-		Purpose: "RF — BLE Radio Validation", BinaryName: "omi-station",
-	},
-	"acoustic": {
-		ID: "acoustic", Name: "Acoustic", FullName: "Acoustic Quality Validation",
-		Stage: "acoustic", Commands: []string{"acoustic noisefloor", "acoustic rms", "acoustic tone 1000"},
-		StartMark: "", EndPrefix: "", MetaPrefix: "",
-		Purpose: "Acoustic — Microphone Quality Validation", BinaryName: "omi-station",
-	},
-	"slt": {
-		ID: "slt", Name: "SLT", FullName: "System Level Test",
-		Stage: "slt", Commands: []string{"slt mic_to_sd 5", "slt mic_to_ble 5", "slt sd_to_ble"},
-		StartMark: "SLT_START", EndPrefix: "SLT_END", MetaPrefix: "SLT_META",
-		Purpose: "SLT — Audio Path End-to-End (mic→SD, mic→BLE, SD→BLE)", BinaryName: "omi-station",
-	},
-	"system": {
-		ID: "system", Name: "System", FullName: "Production System Test",
-		Stage: "system", Commands: nil,
-		Purpose: "System — Production Firmware Integration + OTA Chain", BinaryName: "omi-station",
-	},
+var phase = station.PhaseConfig{
+	ID:         "system",
+	Name:       "System",
+	FullName:   "Production System Test",
+	Stage:      "system",
+	Commands:   nil,
+	StartMark:  "",
+	EndPrefix:  "",
+	MetaPrefix: "",
+	Purpose:    "System — Production Firmware Integration + OTA Chain",
+	BinaryName: "omi-system",
 }
 
 func main() {
-	if len(os.Args) < 2 {
-		printTopUsage()
-		os.Exit(2)
-	}
-
-	arg := os.Args[1]
-
-	if arg == "help" || arg == "-h" || arg == "--help" {
-		printTopUsage()
-		return
-	}
-	if arg == "version" {
-		fmt.Printf("omi-station %s\n", station.Version)
-		return
-	}
-
-	phase, ok := phases[arg]
-	if !ok {
-		fmt.Fprintf(os.Stderr, "unknown phase: %s\n", arg)
-		fmt.Fprintf(os.Stderr, "available: fct, rf, acoustic, slt, system\n\n")
-		printTopUsage()
-		os.Exit(2)
-	}
-
-	// Shift os.Args so the station library sees: [binary, command, ...flags]
-	os.Args = append([]string{os.Args[0]}, os.Args[2:]...)
-
-	if phase.ID == "system" {
-		runSystem(phase)
-	} else {
-		runUART(phase)
-	}
-}
-
-func runUART(phase station.PhaseConfig) {
-	var appHex, netHex []byte
-
-	for i, arg := range os.Args[1:] {
-		if arg == "--app-hex" && i+1 < len(os.Args)-1 {
-			data, err := os.ReadFile(os.Args[i+2])
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "read app hex: %v\n", err)
-				os.Exit(1)
-			}
-			appHex = data
-		} else if arg == "--net-hex" && i+1 < len(os.Args)-1 {
-			data, err := os.ReadFile(os.Args[i+2])
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "read net hex: %v\n", err)
-				os.Exit(1)
-			}
-			netHex = data
-		}
-	}
-
-	// Strip --app-hex/--net-hex and their values from os.Args before delegating
-	var cleanArgs []string
-	cleanArgs = append(cleanArgs, os.Args[0])
-	skip := false
-	for _, arg := range os.Args[1:] {
-		if skip {
-			skip = false
-			continue
-		}
-		if arg == "--app-hex" || arg == "--net-hex" {
-			skip = true
-			continue
-		}
-		cleanArgs = append(cleanArgs, arg)
-	}
-	os.Args = cleanArgs
-
-	if len(appHex) == 0 {
-		appHex = []byte{} // station.Run handles empty hex gracefully (flash disabled)
-	}
-	if len(netHex) == 0 {
-		netHex = []byte{}
-	}
-
-	station.Run(phase, appHex, netHex)
-}
-
-// --- System phase: custom orchestration (BLE + OTA via embedded Python scripts) ---
-
-func runSystem(phase station.PhaseConfig) {
 	station.Init(phase, nil, nil)
 
 	if len(os.Args) < 2 {
-		printSystemUsage()
+		printUsage()
 		os.Exit(2)
 	}
 
@@ -160,12 +56,12 @@ func runSystem(phase station.PhaseConfig) {
 			os.Exit(1)
 		}
 	case "run":
-		if err := cmdSystemRun(args); err != nil {
+		if err := cmdRun(args); err != nil {
 			fmt.Fprintf(os.Stderr, "run: %v\n", err)
 			os.Exit(1)
 		}
 	case "all":
-		if err := cmdSystemAll(args); err != nil {
+		if err := cmdAll(args); err != nil {
 			fmt.Fprintf(os.Stderr, "all: %v\n", err)
 			os.Exit(1)
 		}
@@ -200,18 +96,18 @@ func runSystem(phase station.PhaseConfig) {
 	case "info":
 		station.PrintInfo()
 	case "version":
-		fmt.Printf("omi-station system %s — %s\n", station.FwVersionString(), phase.FullName)
+		fmt.Printf("omi-system %s — %s\n", station.FwVersionString(), phase.FullName)
 	case "help", "-h", "--help":
-		printSystemUsage()
+		printUsage()
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
-		printSystemUsage()
+		printUsage()
 		os.Exit(2)
 	}
 }
 
 func extractWorkspace() (string, error) {
-	tmpDir, err := os.MkdirTemp("", "omi-station-system-*")
+	tmpDir, err := os.MkdirTemp("", "omi-system-*")
 	if err != nil {
 		return "", fmt.Errorf("create temp dir: %w", err)
 	}
@@ -322,7 +218,7 @@ func runPythonScript(workspace, script string, scriptArgs []string, runsDir stri
 	return cmd.Run()
 }
 
-func cmdSystemRun(args []string) error {
+func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	dutID := fs.String("dut-id", "DUT001", "Device under test ID")
 	outputDir := fs.String("output", "runs", "Output directory")
@@ -380,7 +276,6 @@ func cmdSystemRun(args []string) error {
 
 	runDir := filepath.Join(absOutput, rid)
 
-	// Step 1: Flash golden-base to establish known starting state
 	fmt.Println("--- [1/4] Flash Golden-Base (known baseline) ---")
 	flashGoldenArgs := []string{
 		"--flash-golden",
@@ -391,7 +286,6 @@ func cmdSystemRun(args []string) error {
 	}
 	fmt.Println()
 
-	// Step 2: OTA Chain Tests (device starts from golden-base)
 	fmt.Println("--- [2/4] OTA Chain Tests ---")
 	otaArgs := []string{
 		"--chain",
@@ -421,7 +315,6 @@ func cmdSystemRun(args []string) error {
 	}
 	fmt.Println()
 
-	// Backup OTA outputs before BLE runs (BLE writes same filenames)
 	for _, name := range []string{"system_results.json", "manifest.json", "report.html"} {
 		src := filepath.Join(runDir, name)
 		dst := filepath.Join(runDir, "_ota_"+name)
@@ -430,7 +323,6 @@ func cmdSystemRun(args []string) error {
 		}
 	}
 
-	// Step 3: BLE Host Tests (device now on production FW — via OTA or fallback flash)
 	fmt.Println("--- [3/4] BLE Host Tests ---")
 	bleArgs := []string{
 		"--run-id", rid,
@@ -441,7 +333,6 @@ func cmdSystemRun(args []string) error {
 	}
 	fmt.Println()
 
-	// Rename BLE outputs before merging
 	for _, name := range []string{"system_results.json", "manifest.json", "report.html"} {
 		src := filepath.Join(runDir, name)
 		dst := filepath.Join(runDir, "_ble_"+name)
@@ -450,7 +341,6 @@ func cmdSystemRun(args []string) error {
 		}
 	}
 
-	// Step 4: Merge BLE + OTA into unified system_results.json + manifest.json
 	fmt.Println("--- [4/4] Merging Results ---")
 	if err := mergeRunResults(runDir, rid, ver, fwHashes); err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: merge failed: %v\n", err)
@@ -696,7 +586,7 @@ func archiveRun(runDir string, fwHashes map[string]string) error {
 	return os.WriteFile(filepath.Join(runDir, "checksums.sha256"), []byte(b.String()), 0644)
 }
 
-func cmdSystemAll(args []string) error {
+func cmdAll(args []string) error {
 	allFS := flag.NewFlagSet("all", flag.ExitOnError)
 	jlink := allFS.String("jlink", "", "J-Link serial number")
 	dutID := allFS.String("dut-id", "DUT001", "Device under test ID")
@@ -722,7 +612,7 @@ func cmdSystemAll(args []string) error {
 
 	start := time.Now()
 	fmt.Println(strings.Repeat("=", 60))
-	fmt.Printf("  omi-station system — Full Pipeline  [Station: %s]\n", station.StationID)
+	fmt.Printf("  omi-system — Full Pipeline  [Station: %s]\n", station.StationID)
 	fmt.Printf("  DUT: %s  Location: %s\n", *dutID, station.StationLocation)
 	fmt.Println(strings.Repeat("=", 60))
 	fmt.Println()
@@ -752,7 +642,7 @@ func cmdSystemAll(args []string) error {
 	if *fwVersion != "" {
 		runArgs = append(runArgs, "--fw-version", *fwVersion)
 	}
-	if err := cmdSystemRun(runArgs); err != nil {
+	if err := cmdRun(runArgs); err != nil {
 		return fmt.Errorf("run step: %w", err)
 	}
 	fmt.Println()
@@ -820,73 +710,30 @@ func checkPython() {
 	}
 }
 
-func printTopUsage() {
-	fmt.Printf(`omi-station %s — Unified Omi CV1 Manufacturing Test Station
-
-Usage:
-  omi-station <phase> <command> [options]
-
-Phases:
-  fct         Functional Component Test (UART)
-  rf          BLE RF Characterization (UART)
-  acoustic    Acoustic Quality Test (UART)
-  slt         System Level Test (UART)
-  system      Production System Test (BLE host + OTA chain)
-
-Commands (all phases):
-  flash       Flash firmware to device via nrfjprog + J-Link
-  run         Run tests and save results
-  all         Full pipeline: flash → run → encrypt → upload
-  upload      Upload encrypted .age run to server
-  dump        Download firmware or source from AnandFactory platform
-  patch       Submit code changes via platform
-  releases    List available releases
-  doctor      Check prerequisites
-  ports       List available serial ports
-  info        Show station identity and config
-  version     Print version
-  help        Print this help
-
-UART phase options (fct, rf, acoustic, slt):
-  --app-hex <path>    Application .hex file (overrides embedded)
-  --net-hex <path>    Network core .hex file (overrides embedded)
-
-Examples:
-  omi-station fct flash                 Flash FCT firmware
-  omi-station fct run --dut-id DUT001   Run FCT tests
-  omi-station fct all                   Full FCT pipeline
-  omi-station system run                Run system tests (BLE + OTA)
-  omi-station system all                Full system pipeline
-  omi-station rf doctor                 Check RF prerequisites
-
-Station identity and firmware hashes are burned at build time.
-All test results are encrypted with age — only the server can decrypt.
-`, station.Version)
-}
-
-func printSystemUsage() {
+func printUsage() {
 	sid := station.StationID
 	if sid == "" {
 		sid = "(NOT SET)"
 	}
-	fmt.Printf(`omi-station system %s — Omi CV1 Production System Test
+	fmt.Printf(`omi-system %s — Omi CV1 %s
 Station: %s | Firmware: %s
 
 Usage:
-  omi-station system <command> [options]
+  omi-system <command> [options]
 
 Commands:
   flash       Flash production firmware to device via nrfjprog + J-Link
-  run         Run system tests (BLE host + OTA chain) via embedded Python scripts
+  run         Run System tests (BLE host + OTA chain) via embedded Python scripts
   all         Full pipeline: flash → run → encrypt → upload
   upload      Upload encrypted .age run to server
   dump        Download firmware or source from AnandFactory platform
-  patch       Submit code changes to platform
+  patch       Submit code changes to platform (git format-patch + upload)
   releases    List available releases on platform
   doctor      Check prerequisites (nrfjprog, J-Link, python3, BLE libs)
   ports       List available serial ports
   info        Show station identity, firmware hashes, security config
   version     Print version
+  help        Print this help
 
 Options (run):
   --dut-id <id>       Device under test identifier (default: DUT001)
@@ -903,6 +750,8 @@ Options (all):
   --no-flash          Skip flash step
   --no-upload         Skip upload step
 
-Python scripts (BLE host tests, OTA chain) are embedded and extracted at runtime.
-`, station.FwVersionString(), sid, station.FwVersionString())
+Station identity and embedded scripts are burned at build time.
+Python scripts (BLE host tests, OTA chain) are extracted at runtime.
+All test results are encrypted with age — only the server can decrypt.
+`, station.FwVersionString(), phase.FullName, sid, station.FwVersionString())
 }
