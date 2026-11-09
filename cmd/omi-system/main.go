@@ -289,7 +289,6 @@ func cmdRun(args []string) error {
 	fmt.Println("--- [2/4] OTA Chain Tests ---")
 	otaArgs := []string{
 		"--chain",
-		"--skip-initial-flash",
 		"--run-id", rid,
 	}
 	otaFailed := false
