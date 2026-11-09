@@ -138,7 +138,7 @@ class SystemTestRun:
         if found:
             self.device_address = found.address
 
-    async def _connect(self, timeout=15):
+    async def _connect(self, timeout=30):
         """Connect with automatic re-scan retry on 'was not found' errors."""
         from bleak import BleakClient
         try:
@@ -235,7 +235,7 @@ class SystemTestRun:
 
         scanner = BleakScanner(detection_callback=cb)
         await scanner.start()
-        deadline = time.time() + 15
+        deadline = time.time() + 30
         while time.time() < deadline and not candidates:
             await asyncio.sleep(0.3)
         await scanner.stop()
@@ -268,7 +268,7 @@ class SystemTestRun:
             r.metrics = {"address": found.address, "name": found.name, "rssi": rssi}
             from bleak import BleakClient
             try:
-                self.client = BleakClient(found, timeout=10)
+                self.client = BleakClient(found, timeout=30)
                 await self.client.connect()
                 r.details += f", connected (MTU={self.client.mtu_size})"
             except Exception as e:

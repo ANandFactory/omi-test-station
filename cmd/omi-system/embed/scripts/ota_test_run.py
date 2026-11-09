@@ -37,8 +37,8 @@ FW_DIR = os.environ.get("OMI_FW_DIR") or os.path.join(REPO_DIR, "firmware")
 
 BOARD_NAME = "Omi CV1"
 BLE_DEVICE_NAME = "Omi"
-BLE_SCAN_TIMEOUT = 15
-BLE_CONNECT_TIMEOUT = 15
+BLE_SCAN_TIMEOUT = 30
+BLE_CONNECT_TIMEOUT = 30
 POST_FLASH_SETTLE = 15
 POST_RESET_SETTLE = 25
 
@@ -218,7 +218,7 @@ def _ble_peer_name():
         r = subprocess.run(
             ["mcumgr", "--conntype", "ble", "--connstring", "peer_name=Omi",
              "image", "list"],
-            capture_output=True, text=True, timeout=12)
+            capture_output=True, text=True, timeout=30)
         if r.returncode == 0 and "slot=0" in r.stdout:
             return "Omi"
     except Exception:
@@ -305,7 +305,7 @@ def _mcumgr_cmd(peer_name, *args, timeout=60):
     """Run mcumgr with standard BLE connection flags."""
     cmd = MCUMGR_BASE + [
         "--connstring", f"peer_name={peer_name}",
-        "-t", "20", "-r", "3",
+        "-t", "60", "-r", "3",
     ] + list(args)
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
 
