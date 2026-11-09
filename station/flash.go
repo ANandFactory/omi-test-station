@@ -116,8 +116,17 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool) error {
 
 	KillJLink()
 
+	hasNetHex := false
+	if info, err := os.Stat(netHexPath); err == nil && info.Size() > 0 {
+		hasNetHex = true
+	}
+
 	if doRecover {
-		for _, coproc := range []string{"CP_APPLICATION", "CP_NETWORK"} {
+		recoverCores := []string{"CP_APPLICATION"}
+		if hasNetHex {
+			recoverCores = append(recoverCores, "CP_NETWORK")
+		}
+		for _, coproc := range recoverCores {
 			fmt.Printf("Recovering %s...\n", coproc)
 			out, err := RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", coproc, "--snr", serial)
 			if err != nil {
@@ -133,7 +142,11 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool) error {
 	}
 	targets := []flashTarget{
 		{"APP", appHexPath, "CP_APPLICATION"},
-		{"NET", netHexPath, "CP_NETWORK"},
+	}
+	if hasNetHex {
+		targets = append(targets, flashTarget{"NET", netHexPath, "CP_NETWORK"})
+	} else {
+		fmt.Println("  NET hex: empty — skipping network core flash")
 	}
 
 	for _, t := range targets {
