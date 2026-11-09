@@ -173,6 +173,66 @@ def read_uicr_serial():
         return ""
 
 
+def _nrfjprog_memrd(addr_hex, n_bytes, jlink_snr):
+    """Read n_bytes from address via nrfjprog. Returns raw bytes or empty bytes on failure."""
+    try:
+        out = subprocess.check_output(
+            ["nrfjprog", "--memrd", addr_hex, "--n", str(n_bytes), "--snr", jlink_snr],
+            stderr=subprocess.DEVNULL, timeout=10,
+        ).decode()
+        subprocess.run(["pkill", "-9", "-f", "jlinkarm_nrf_worker"],
+                       capture_output=True, timeout=5)
+        import struct
+        raw = b""
+        for line in out.splitlines():
+            if line.startswith("0x"):
+                parts = line.split(":")[1].split("|")[0].split()
+                for p in parts:
+                    raw += int(p, 16).to_bytes(4, "little")
+        return raw
+    except Exception:
+        return b""
+
+
+def read_ficr_info():
+    """Read full FICR INFO block + BT address. Returns dict with all hardware ID fields."""
+    jlink = get_jlink_serial()
+    if not jlink:
+        return {}
+    import struct
+    result = {}
+
+    raw = _nrfjprog_memrd("0x00FF0200", 32, jlink)
+    if len(raw) >= 32:
+        devid0 = struct.unpack_from("<I", raw, 4)[0]
+        devid1 = struct.unpack_from("<I", raw, 8)[0]
+        part = struct.unpack_from("<I", raw, 12)[0]
+        variant_raw = struct.unpack_from("<I", raw, 16)[0]
+        package = struct.unpack_from("<I", raw, 20)[0]
+        ram_kb = struct.unpack_from("<I", raw, 24)[0]
+        flash_kb = struct.unpack_from("<I", raw, 28)[0]
+
+        uid = devid0.to_bytes(4, "little") + devid1.to_bytes(4, "little")
+        result["chip_uid"] = uid.hex()
+        result["device_id"] = f"{part:08X}{devid1:08X}"
+        result["ficr_part"] = f"0x{part:04X}"
+        result["ficr_variant"] = variant_raw.to_bytes(4, "big").decode("ascii", errors="replace").strip("\x00")
+        result["ficr_package"] = f"0x{package:04X}"
+        result["ram_kb"] = ram_kb
+        result["flash_kb"] = flash_kb
+
+    bt_raw = _nrfjprog_memrd("0x00FF00A4", 8, jlink)
+    if len(bt_raw) >= 8:
+        addr0 = struct.unpack_from("<I", bt_raw, 0)[0]
+        addr1 = struct.unpack_from("<I", bt_raw, 4)[0]
+        if not (addr0 == 0xFFFFFFFF and addr1 == 0xFFFFFFFF):
+            bt_48 = ((addr1 & 0xFFFF) << 32) | addr0
+            bt_bytes = bt_48.to_bytes(6, "big")
+            result["bt_addr"] = ":".join(f"{b:02X}" for b in bt_bytes)
+
+    return result
+
+
 def station_fields():
     """Return dict of station/device fields to merge into any test manifest."""
     return {
@@ -187,14 +247,18 @@ def station_fields():
 
 def device_fields():
     """Return dict of device-specific fields detected from hardware."""
-    chip_uid = read_chip_uid()
+    ficr = read_ficr_info()
     serial = read_uicr_serial()
+    chip_uid = ficr.get("chip_uid", read_chip_uid())
+
+    hw_ids = {"chip_uid": chip_uid, "serial": serial}
+    for key in ("ficr_part", "ficr_variant", "ficr_package", "flash_kb", "ram_kb", "bt_addr"):
+        if key in ficr:
+            hw_ids[key] = ficr[key]
+
     return {
-        "device_id": detect_device_id(),
+        "device_id": ficr.get("device_id", detect_device_id()),
         "chip_uid": chip_uid,
         "serial": serial,
-        "hardware_ids": {
-            "chip_uid": chip_uid,
-            "serial": serial,
-        },
+        "hardware_ids": hw_ids,
     }

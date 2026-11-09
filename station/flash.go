@@ -222,6 +222,62 @@ func ReadChipUID(jlinkSerial string) string {
 	return ""
 }
 
+func ReadFICRInfo(jlinkSerial string) HardwareIDs {
+	result := HardwareIDs{}
+	out, err := RunNrfjprog("--memrd", "0x00FF0200", "--n", "32", "-f", "NRF53", "--snr", jlinkSerial)
+	KillJLink()
+	if err == nil {
+		var raw []byte
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "0x00FF02") {
+				parts := strings.Fields(strings.Split(strings.Split(line, ":")[1], "|")[0])
+				for _, p := range parts {
+					w, e := parseHex32(p)
+					if e != nil {
+						continue
+					}
+					raw = append(raw, byte(w), byte(w>>8), byte(w>>16), byte(w>>24))
+				}
+			}
+		}
+		if len(raw) >= 32 {
+			part := uint32(raw[12]) | uint32(raw[13])<<8 | uint32(raw[14])<<16 | uint32(raw[15])<<24
+			variantRaw := uint32(raw[16]) | uint32(raw[17])<<8 | uint32(raw[18])<<16 | uint32(raw[19])<<24
+			pkg := uint32(raw[20]) | uint32(raw[21])<<8 | uint32(raw[22])<<16 | uint32(raw[23])<<24
+			ramKB := uint32(raw[24]) | uint32(raw[25])<<8 | uint32(raw[26])<<16 | uint32(raw[27])<<24
+			flashKB := uint32(raw[28]) | uint32(raw[29])<<8 | uint32(raw[30])<<16 | uint32(raw[31])<<24
+
+			result.FICRPart = fmt.Sprintf("0x%04X", part)
+			vBytes := []byte{byte(variantRaw >> 24), byte(variantRaw >> 16), byte(variantRaw >> 8), byte(variantRaw)}
+			result.FICRVariant = strings.TrimRight(string(vBytes), "\x00")
+			result.FICRPackage = fmt.Sprintf("0x%04X", pkg)
+			result.RAMKB = int(ramKB)
+			result.FlashKB = int(flashKB)
+		}
+	}
+
+	out, err = RunNrfjprog("--memrd", "0x00FF00A4", "--n", "8", "-f", "NRF53", "--snr", jlinkSerial)
+	KillJLink()
+	if err == nil {
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "0x00FF00A4:") {
+				parts := strings.Fields(strings.Split(strings.Split(line, ":")[1], "|")[0])
+				if len(parts) >= 2 {
+					a0, e0 := parseHex32(parts[0])
+					a1, e1 := parseHex32(parts[1])
+					if e0 == nil && e1 == nil && !(a0 == 0xFFFFFFFF && a1 == 0xFFFFFFFF) {
+						bt48 := (uint64(a1&0xFFFF) << 32) | uint64(a0)
+						result.BTAddr = fmt.Sprintf("%02X:%02X:%02X:%02X:%02X:%02X",
+							byte(bt48>>40), byte(bt48>>32), byte(bt48>>24),
+							byte(bt48>>16), byte(bt48>>8), byte(bt48))
+					}
+				}
+			}
+		}
+	}
+	return result
+}
+
 func ReadUICRSerial(jlinkSerial string) string {
 	out, err := RunNrfjprog("--memrd", "0x00FF8200", "--n", "32", "-f", "NRF53", "--snr", jlinkSerial)
 	KillJLink()

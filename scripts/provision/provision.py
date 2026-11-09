@@ -102,14 +102,55 @@ def read_chip_uid():
     return None, f"Could not parse FICR output: {r.stdout}"
 
 
-def call_provision_api(platform_url, token, product_id, revision_id, chip_uid):
+def read_ficr_info():
+    """Read FICR INFO block (PART, VARIANT, PACKAGE, RAM, FLASH) + BT.ADDR."""
+    hw = {}
+    r = _nrfjprog("--memrd", "0x00FF0200", "--n", "32")
+    if r.returncode == 0:
+        raw = b""
+        for line in r.stdout.splitlines():
+            if line.startswith("0x00FF02"):
+                parts = line.split(":")[1].split("|")[0].split()
+                for p in parts:
+                    raw += int(p, 16).to_bytes(4, "little")
+        if len(raw) >= 32:
+            part = struct.unpack_from("<I", raw, 12)[0]
+            variant_raw = struct.unpack_from("<I", raw, 16)[0]
+            package = struct.unpack_from("<I", raw, 20)[0]
+            ram_kb = struct.unpack_from("<I", raw, 24)[0]
+            flash_kb = struct.unpack_from("<I", raw, 28)[0]
+            hw["ficr_part"] = f"0x{part:04X}"
+            hw["ficr_variant"] = variant_raw.to_bytes(4, "big").decode("ascii", errors="replace").strip("\x00")
+            hw["ficr_package"] = f"0x{package:04X}"
+            hw["ram_kb"] = ram_kb
+            hw["flash_kb"] = flash_kb
+
+    r = _nrfjprog("--memrd", "0x00FF00A4", "--n", "8")
+    if r.returncode == 0:
+        for line in r.stdout.splitlines():
+            if line.startswith("0x00FF00A4:"):
+                parts = line.split(":")[1].split("|")[0].split()
+                if len(parts) >= 2:
+                    a0 = int(parts[0], 16)
+                    a1 = int(parts[1], 16)
+                    if not (a0 == 0xFFFFFFFF and a1 == 0xFFFFFFFF):
+                        bt_48 = ((a1 & 0xFFFF) << 32) | a0
+                        bt_bytes = bt_48.to_bytes(6, "big")
+                        hw["bt_addr"] = ":".join(f"{b:02X}" for b in bt_bytes)
+    return hw
+
+
+def call_provision_api(platform_url, token, product_id, revision_id, chip_uid, hardware_ids=None):
     """POST /api/v1/devices/provision and return the response dict."""
     url = f"{platform_url}/api/v1/devices/provision"
+    hw = {"chip_uid": chip_uid}
+    if hardware_ids:
+        hw.update(hardware_ids)
     body = json.dumps({
         "product_id": product_id,
         "revision_id": revision_id,
         "persistent_id": chip_uid,
-        "hardware_ids": {"chip_uid": chip_uid},
+        "hardware_ids": hw,
     }).encode()
 
     req = urllib.request.Request(
@@ -228,8 +269,8 @@ def main():
         print("\n[1/5] Recover device — SKIPPED")
         step("recover", True, "skipped (--skip-recover)")
 
-    # 2. Read chip UID
-    print("\n[2/5] Read chip UID")
+    # 2. Read chip UID + FICR fingerprint
+    print("\n[2/5] Read chip UID + FICR info")
     chip_uid, err = read_chip_uid()
     if not step("read_chip_uid", chip_uid is not None,
                 chip_uid if chip_uid else err):
@@ -237,11 +278,19 @@ def main():
         sys.exit(1)
     print(f"    Chip UID: {chip_uid}")
 
+    ficr_hw = read_ficr_info()
+    if ficr_hw:
+        for k, v in ficr_hw.items():
+            print(f"    {k}: {v}")
+        step("read_ficr_info", True, f"{len(ficr_hw)} fields")
+    else:
+        step("read_ficr_info", True, "no extra FICR fields (non-blocking)")
+
     # 3. Call provision API
     print("\n[3/5] Provision device")
     resp, err = call_provision_api(
         args.platform_url, args.token,
-        args.product_id, args.revision_id, chip_uid,
+        args.product_id, args.revision_id, chip_uid, ficr_hw,
     )
     if not step("provision_api", resp is not None,
                 f"serial={resp['serial']}" if resp else err):
@@ -288,6 +337,7 @@ def main():
     results["serial"] = serial
     results["device_id"] = device_id
     results["activation_code"] = activation_code
+    results["ficr_hw"] = ficr_hw
     results["elapsed_s"] = round(elapsed, 1)
     results["overall"] = overall
 
@@ -338,6 +388,7 @@ def _save_results(results, ts_start, args=None):
             "hardware_ids": {
                 "chip_uid": results.get("chip_uid", ""),
                 "serial": results.get("serial", ""),
+                **results.get("ficr_hw", {}),
             },
             "board": "Omi CV1",
             "firmware": "N/A (provisioning only)",

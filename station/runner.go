@@ -40,8 +40,14 @@ type FCTSummary struct {
 }
 
 type HardwareIDs struct {
-	ChipUID string `json:"chip_uid,omitempty"`
-	Serial  string `json:"serial,omitempty"`
+	ChipUID     string `json:"chip_uid,omitempty"`
+	Serial      string `json:"serial,omitempty"`
+	FICRPart    string `json:"ficr_part,omitempty"`
+	FICRVariant string `json:"ficr_variant,omitempty"`
+	FICRPackage string `json:"ficr_package,omitempty"`
+	FlashKB     int    `json:"flash_kb,omitempty"`
+	RAMKB       int    `json:"ram_kb,omitempty"`
+	BTAddr      string `json:"bt_addr,omitempty"`
 }
 
 type RunManifest struct {
@@ -225,6 +231,13 @@ func CmdRun(args []string) error {
 	if jlinkSerial != "" {
 		hwIDs.ChipUID = ReadChipUID(jlinkSerial)
 		hwIDs.Serial = ReadUICRSerial(jlinkSerial)
+		ficr := ReadFICRInfo(jlinkSerial)
+		hwIDs.FICRPart = ficr.FICRPart
+		hwIDs.FICRVariant = ficr.FICRVariant
+		hwIDs.FICRPackage = ficr.FICRPackage
+		hwIDs.FlashKB = ficr.FlashKB
+		hwIDs.RAMKB = ficr.RAMKB
+		hwIDs.BTAddr = ficr.BTAddr
 		if hwIDs.ChipUID != "" {
 			deviceID = hwIDs.ChipUID
 		}
