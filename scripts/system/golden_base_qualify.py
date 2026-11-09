@@ -11,6 +11,7 @@ For each OTA target, runs a full cycle:
   7. Reset + MCUboot swap
   8. Post-OTA: mcumgr image list (verify hash changed)
   9. Verify target version via mcumgr image list
+ 10. Verify target version via BLE DIS read (acceptance check)
 
 Usage:
     python3 golden_base_qualify.py --base 3.0.18 --ota-targets 3.0.21,3.0.22
@@ -139,6 +140,50 @@ def _jlink_reset():
     _kill_jlink()
 
 
+DIS_FW_REV_UUID = "00002a26-0000-1000-8000-00805f9b34fb"
+PRODUCTION_BLE_NAMES = {"Omi", "Omi CV1"}
+
+
+def _read_dis_version(timeout=20):
+    """Reset device, BLE scan, connect, read DIS firmware revision. Returns version string or None."""
+    import asyncio
+    try:
+        from bleak import BleakScanner, BleakClient
+    except ImportError:
+        return None
+
+    _jlink_reset()
+    time.sleep(3)
+
+    async def _scan_connect_read():
+        found = []
+        def cb(device, adv):
+            name = adv.local_name or ""
+            if name in PRODUCTION_BLE_NAMES:
+                found.append(device)
+
+        scanner = BleakScanner(detection_callback=cb)
+        await scanner.start()
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            await asyncio.sleep(0.3)
+            if found:
+                break
+        await scanner.stop()
+
+        if not found:
+            return None
+
+        async with BleakClient(found[0], timeout=15) as client:
+            fw_bytes = await client.read_gatt_char(DIS_FW_REV_UUID)
+            return fw_bytes.decode("utf-8").rstrip("\x00")
+
+    try:
+        return asyncio.run(_scan_connect_read())
+    except Exception:
+        return None
+
+
 def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
     """Run one full qualification cycle: flash base -> OTA target -> verify DIS."""
     r = QualifyResult(base_fw["version"], target_fw["version"])
@@ -149,7 +194,7 @@ def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
 
     # 1. Flash candidate base via J-Link
     t = _step_timer()
-    print(f"\n  [1/9] Flash base v{base_fw['version']} via J-Link")
+    print(f"\n  [1/10] Flash base v{base_fw['version']} via J-Link")
     _kill_jlink()
     time.sleep(1)
     ok, msg = flash_version(base_ver)
@@ -163,7 +208,7 @@ def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
 
     # 2. Erase secondary slot — clears stale OTA images from SPI NOR
     t = _step_timer()
-    print(f"  [2/9] Erase secondary slot")
+    print(f"  [2/10] Erase secondary slot")
     erase_ok = False
     for ea in range(3):
         re = _mcumgr_cmd(PEER, "image", "erase", timeout=60)
@@ -184,7 +229,7 @@ def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
 
     # 3. Verify base version via mcumgr image list
     t = _step_timer()
-    print(f"  [3/9] Verify base version (mcumgr)")
+    print(f"  [3/10] Verify base version (mcumgr)")
     ver_images, _ = _mcumgr_image_list_parsed()
     if ver_images:
         ver = _slot0_version(ver_images)
@@ -208,7 +253,7 @@ def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
 
     # 4. Pre-OTA image hash
     t = _step_timer()
-    print(f"  [4/9] Pre-OTA image list")
+    print(f"  [4/10] Pre-OTA image list")
     images, raw = _mcumgr_image_list_parsed()
     if images is None:
         r.step("pre_ota_hash", False, f"mcumgr image list failed: {raw}")
@@ -226,7 +271,7 @@ def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
         r.finish()
         return r
 
-    print(f"  [5/9] Upload v{target_fw['version']} DFU via BLE SMP")
+    print(f"  [5/10] Upload v{target_fw['version']} DFU via BLE SMP")
     upload_ok = False
     upload_msg = ""
     for ua in range(3):
@@ -245,7 +290,7 @@ def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
 
     # 6. Read slot 1 hash + mark pending
     t = _step_timer()
-    print(f"  [6/9] Mark slot 1 as pending test")
+    print(f"  [6/10] Mark slot 1 as pending test")
     time.sleep(2)
     images, raw = _mcumgr_image_list_parsed()
     if images is None:
@@ -282,14 +327,14 @@ def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
 
     # 7. Reset — MCUboot swap (J-Link hardware reset)
     t = _step_timer()
-    print(f"  [7/9] Reset device (MCUboot swap)")
+    print(f"  [7/10] Reset device (MCUboot swap)")
     _jlink_reset()
     time.sleep(12)
     print(f"    [{t()}]")
 
     # 8. Post-OTA image hash — THE gate check
     t = _step_timer()
-    print(f"  [8/9] Post-OTA image list")
+    print(f"  [8/10] Post-OTA image list")
     images, raw = _mcumgr_image_list_parsed()
     if images is None:
         r.step("hash_changed", False, f"post-OTA image list failed: {raw}")
@@ -305,7 +350,7 @@ def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
 
     # 9. Verify target version via mcumgr image list
     t = _step_timer()
-    print(f"  [9/9] Verify target version (mcumgr)")
+    print(f"  [9/10] Verify target version (mcumgr)")
     ver_images, _ = _mcumgr_image_list_parsed()
     if ver_images:
         ver = _slot0_version(ver_images)
@@ -313,18 +358,32 @@ def run_one_ota_cycle(base_ver, target_ver, base_fw, target_fw):
             print(f"    Slot 0 version: {ver}")
             if ver == "0.0.0":
                 print(f"    Version not set in MCUboot header (built without --version)")
-                r.step("target_version", True,
+                r.step("target_version_mcumgr", True,
                        f"mcumgr=0.0.0 (not set at build time), expected={target_fw['version']}")
             else:
                 matches = ver == target_fw["version"]
-                r.step("target_version", matches,
+                r.step("target_version_mcumgr", matches,
                        f"mcumgr={ver}, expected={target_fw['version']}")
         else:
             print(f"    No version in slot 0")
-            r.step("target_version", False, "slot 0 has no version field")
+            r.step("target_version_mcumgr", False, "slot 0 has no version field")
     else:
         print(f"    mcumgr image list failed")
-        r.step("target_version", False, "mcumgr image list failed")
+        r.step("target_version_mcumgr", False, "mcumgr image list failed")
+    print(f"    [{t()}]")
+
+    # 10. Verify target version via BLE DIS read (acceptance check)
+    t = _step_timer()
+    print(f"  [10/10] Verify target version (BLE DIS)")
+    dis_ver = _read_dis_version()
+    if dis_ver:
+        print(f"    DIS FW Revision: {dis_ver}")
+        matches = dis_ver == target_fw["version"]
+        r.step("target_version_dis", matches,
+               f"dis={dis_ver}, expected={target_fw['version']}")
+    else:
+        print(f"    DIS read failed (BLE scan/connect timeout)")
+        r.step("target_version_dis", False, "BLE DIS read failed")
     print(f"    [{t()}]")
 
     r.finish()

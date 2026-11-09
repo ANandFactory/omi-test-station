@@ -637,6 +637,54 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
                 units="bool", lower_limit=1, upper_limit=1,
                 duration_ms=dur, detail=detail)
 
+    # Step 9: DIS version check (acceptance — verify the right app is running)
+    t_step = time.time()
+    dis_ver = None
+    try:
+        from bleak import BleakScanner as _BS, BleakClient as _BC
+        _DIS_FW = "00002a26-0000-1000-8000-00805f9b34fb"
+        _BLE_NAMES = {"Omi", "Omi CV1"}
+
+        async def _dis_read():
+            found = []
+            def _cb(d, a):
+                if (a.local_name or "") in _BLE_NAMES:
+                    found.append(d)
+            sc = _BS(detection_callback=_cb)
+            await sc.start()
+            for _ in range(40):
+                await asyncio.sleep(0.5)
+                if found:
+                    break
+            await sc.stop()
+            if not found:
+                return None
+            async with _BC(found[0], timeout=15) as c:
+                return (await c.read_gatt_char(_DIS_FW)).decode("utf-8").rstrip("\x00")
+
+        subprocess.run(["nrfjprog", "--reset", "-f", "NRF53", "--snr", "69730329"],
+                       capture_output=True, timeout=10)
+        subprocess.run(["pkill", "-9", "-f", "jlinkarm_nrf_worker"], capture_output=True)
+        await asyncio.sleep(3)
+        dis_ver = await _dis_read()
+    except Exception:
+        pass
+
+    dur = int((time.time() - t_step) * 1000)
+    expected = target_fw.get("version", target_ver_display)
+    if dis_ver:
+        matches = dis_ver == expected
+        r.add_step("dis_version", verdict="PASS" if matches else "FAIL",
+                    measured=dis_ver, units="version",
+                    lower_limit=expected, upper_limit=expected,
+                    comp_type="EQ", duration_ms=dur,
+                    detail=f"DIS={dis_ver}, expected={expected}")
+    else:
+        r.add_step("dis_version", verdict="FAIL",
+                    measured="N/A", units="version",
+                    lower_limit=expected, upper_limit=expected,
+                    duration_ms=dur, detail="BLE DIS read failed")
+
     # Overall duration step
     total_s = round((time.time() - t0), 1)
     r.add_step("total_duration", verdict="PASS" if total_s < 600 else "FAIL",
