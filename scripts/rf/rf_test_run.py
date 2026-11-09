@@ -482,10 +482,11 @@ def main():
     with open(os.path.join(run_dir, "rf_results.json"), "w") as f:
         json.dump(rf_results_data, f, indent=2, ensure_ascii=False)
 
-    from station_config import station_fields, detect_device_id
+    from station_config import station_fields, detect_device_id, device_fields
     stn = station_fields()
+    dev = device_fields()
     if device_id == "UNKNOWN":
-        device_id = detect_device_id()
+        device_id = dev.get("chip_uid") or detect_device_id()
 
     manifest = {
         "run_id": run_id,
@@ -493,7 +494,8 @@ def main():
         "stage": "rf",
         "purpose": "RF — Radio Validation Tests",
         "device_id": device_id,
-        "serial_number": device_id,
+        "serial_number": dev.get("serial", ""),
+        "hardware_ids": dev.get("hardware_ids", {}),
         "board": "Omi CV1",
         "firmware": args.fw_version,
         "fw_hash": "",

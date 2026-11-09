@@ -616,14 +616,17 @@ async def run_acoustic_tests(args):
     artifacts.append("acoustic_results.json")
 
     # ---- Build manifest (no inline results — per upload contract) ----
-    from station_config import station_fields, detect_device_id
+    from station_config import station_fields, detect_device_id, device_fields
     stn = station_fields()
+    dev = device_fields()
 
     manifest = {
         "run_id": run_id,
         "stage": "acoustic",
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "device_id": detect_device_id(),
+        "device_id": dev.get("chip_uid") or detect_device_id(),
+        "serial_number": dev.get("serial", ""),
+        "hardware_ids": dev.get("hardware_ids", {}),
         "board_name": BOARD_NAME,
         "board": BOARD_NAME,
         "firmware": args.fw_version,
