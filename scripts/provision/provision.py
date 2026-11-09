@@ -15,7 +15,7 @@ Flow:
 UICR layout (nRF5340 application core, base 0x00FF8000):
   CUSTOMER[0] (0x00FF8200): magic marker 0x4F4D4931 ("OMI1")
   CUSTOMER[1] (0x00FF8204): serial length (uint32)
-  CUSTOMER[2..5] (0x00FF8208..0x00FF8214): serial string (up to 16 bytes, null-padded)
+  CUSTOMER[2..7] (0x00FF8208..0x00FF821C): serial string (up to 24 bytes, null-padded)
 
 After provisioning, subsequent phases MUST use --sectorerase (not --recover)
 to preserve the serial in UICR.
@@ -44,7 +44,7 @@ UICR_MAGIC = 0x4F4D4931  # "OMI1" in ASCII
 UICR_APPROTECT = 0x00FF8000
 UICR_SECUREAPPROTECT = 0x00FF8004
 APPROTECT_DISABLE = 0x50FA50FA
-MAX_SERIAL_LEN = 16
+MAX_SERIAL_LEN = 24
 
 JLINK_SNR = os.environ.get("JLINK_SNR", "69730329")
 
@@ -146,8 +146,9 @@ def write_serial_to_uicr(serial):
     if r.returncode != 0:
         return False, f"Write length failed: {r.stderr.strip()}"
 
-    # CUSTOMER[2..5] = serial bytes (4 words = 16 bytes)
-    for i in range(4):
+    # CUSTOMER[2..7] = serial bytes (6 words = 24 bytes)
+    n_words = (MAX_SERIAL_LEN + 3) // 4
+    for i in range(n_words):
         word = struct.unpack_from("<I", serial_bytes, i * 4)[0]
         addr = UICR_CUSTOMER_BASE + 8 + (i * 4)
         r = _nrfjprog("--memwr", hex(addr), "--val", hex(word))
@@ -159,8 +160,8 @@ def write_serial_to_uicr(serial):
 
 def verify_serial_from_uicr():
     """Read back serial from UICR.CUSTOMER and verify."""
-    # Read 24 bytes: magic(4) + length(4) + serial(16)
-    r = _nrfjprog("--memrd", hex(UICR_CUSTOMER_BASE), "--n", "24")
+    # Read 32 bytes: magic(4) + length(4) + serial(24)
+    r = _nrfjprog("--memrd", hex(UICR_CUSTOMER_BASE), "--n", "32")
     if r.returncode != 0:
         return None, f"memrd failed: {r.stderr.strip()}"
 
@@ -171,7 +172,7 @@ def verify_serial_from_uicr():
             for p in parts:
                 raw_bytes += int(p, 16).to_bytes(4, "little")
 
-    if len(raw_bytes) < 24:
+    if len(raw_bytes) < 32:
         return None, f"Short read: {len(raw_bytes)} bytes"
 
     magic = struct.unpack_from("<I", raw_bytes, 0)[0]
@@ -179,6 +180,8 @@ def verify_serial_from_uicr():
         return None, f"Bad magic: 0x{magic:08X} (expected 0x{UICR_MAGIC:08X})"
 
     length = struct.unpack_from("<I", raw_bytes, 4)[0]
+    if length == 0 or length > MAX_SERIAL_LEN:
+        return None, f"Bad serial length: {length}"
     serial = raw_bytes[8:8 + length].decode("ascii", errors="replace")
     return serial, None
 
@@ -247,9 +250,13 @@ def main():
 
     serial = resp["serial"]
     device_id = resp["id"]
-    print(f"    Serial:    {serial}")
-    print(f"    Device ID: {device_id}")
-    print(f"    Status:    {resp['status']}")
+    activation_code = resp.get("activation_code", "")
+    print(f"    Serial:          {serial}")
+    print(f"    Device ID:       {device_id}")
+    print(f"    Status:          {resp['status']}")
+    if activation_code:
+        print(f"    Activation Code: {activation_code}")
+        print(f"    *** SAVE THIS — shown only once ***")
 
     if args.dry_run:
         print("\n[4/5] Write serial to UICR — SKIPPED (dry-run)")
@@ -280,6 +287,7 @@ def main():
     results["chip_uid"] = chip_uid
     results["serial"] = serial
     results["device_id"] = device_id
+    results["activation_code"] = activation_code
     results["elapsed_s"] = round(elapsed, 1)
     results["overall"] = overall
 
@@ -287,9 +295,11 @@ def main():
 
     print(f"\n{'=' * 60}")
     print(f"PROVISIONING: {overall}")
-    print(f"  Chip UID: {chip_uid}")
-    print(f"  Serial:   {serial}")
-    print(f"  Duration: {elapsed:.1f}s")
+    print(f"  Chip UID:          {chip_uid}")
+    print(f"  Serial:            {serial}")
+    if activation_code:
+        print(f"  Activation Code:   {activation_code}")
+    print(f"  Duration:          {elapsed:.1f}s")
     print(f"{'=' * 60}")
 
     if overall == "FAIL":
@@ -346,6 +356,7 @@ def _save_results(results, ts_start, args=None):
             "meta": {
                 "device_uuid": results.get("device_id", ""),
                 "provision_serial": results.get("serial", ""),
+                "activation_code": results.get("activation_code", ""),
             },
         }
         mpath = os.path.join(run_dir, "manifest.json")

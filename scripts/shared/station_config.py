@@ -148,7 +148,7 @@ def read_uicr_serial():
         return ""
     try:
         out = subprocess.check_output(
-            ["nrfjprog", "--memrd", "0x00FF8200", "--n", "24", "--snr", jlink],
+            ["nrfjprog", "--memrd", "0x00FF8200", "--n", "32", "--snr", jlink],
             stderr=subprocess.DEVNULL, timeout=10,
         ).decode()
         subprocess.run(["pkill", "-9", "-f", "jlinkarm_nrf_worker"],
@@ -160,13 +160,13 @@ def read_uicr_serial():
                 parts = line.split(":")[1].split("|")[0].split()
                 for p in parts:
                     raw += int(p, 16).to_bytes(4, "little")
-        if len(raw) < 24:
+        if len(raw) < 32:
             return ""
         magic = struct.unpack_from("<I", raw, 0)[0]
         if magic != 0x4F4D4931:
             return ""
         length = struct.unpack_from("<I", raw, 4)[0]
-        if length == 0 or length > 16:
+        if length == 0 or length > 24:
             return ""
         return raw[8:8 + length].decode("ascii", errors="replace")
     except Exception:

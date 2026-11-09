@@ -223,7 +223,7 @@ func ReadChipUID(jlinkSerial string) string {
 }
 
 func ReadUICRSerial(jlinkSerial string) string {
-	out, err := RunNrfjprog("--memrd", "0x00FF8200", "--n", "24", "-f", "NRF53", "--snr", jlinkSerial)
+	out, err := RunNrfjprog("--memrd", "0x00FF8200", "--n", "32", "-f", "NRF53", "--snr", jlinkSerial)
 	KillJLink()
 	if err != nil {
 		return ""
@@ -241,7 +241,7 @@ func ReadUICRSerial(jlinkSerial string) string {
 			}
 		}
 	}
-	if len(raw) < 24 {
+	if len(raw) < 32 {
 		return ""
 	}
 	magic := uint32(raw[0]) | uint32(raw[1])<<8 | uint32(raw[2])<<16 | uint32(raw[3])<<24
@@ -249,7 +249,7 @@ func ReadUICRSerial(jlinkSerial string) string {
 		return ""
 	}
 	length := uint32(raw[4]) | uint32(raw[5])<<8 | uint32(raw[6])<<16 | uint32(raw[7])<<24
-	if length == 0 || length > 16 {
+	if length == 0 || length > 24 {
 		return ""
 	}
 	return string(raw[8 : 8+length])
