@@ -73,7 +73,11 @@ func UploadFile(agePath, serverURL, token string) error {
 	writer.WriteField("station_id", StationID)
 	writer.WriteField("station_location", StationLocation)
 	writer.WriteField("program_id", ProgramID)
-	writer.WriteField("version", Version)
+	writer.WriteField("release_version", ReleaseVersionString())
+	rid := ReleaseIDString()
+	if rid != "" {
+		writer.WriteField("release_id", rid)
+	}
 
 	if err := writer.Close(); err != nil {
 		return fmt.Errorf("close multipart: %w", err)
@@ -86,7 +90,7 @@ func UploadFile(agePath, serverURL, token string) error {
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	req.Header.Set("X-Station-ID", StationID)
-	req.Header.Set("X-FCT-Version", Version)
+	req.Header.Set("X-FCT-Version", ReleaseVersionString())
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}

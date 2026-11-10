@@ -487,12 +487,16 @@ def _upload_run(run_dir, run_id, upload_url, age_pubkey, auth_token, station_id,
     from urllib.parse import urlparse
     parsed = urlparse(upload_url)
     boundary = f"----ProvisionUpload{int(time.time())}"
+    release_version = os.environ.get("OMI_RELEASE_VERSION", "dev")
+    release_id = os.environ.get("OMI_RELEASE_ID", "")
     fields = [
         ("station_id", station_id),
         ("program_id", program_id),
         ("station_location", os.environ.get("OMI_STATION_LOCATION", "")),
-        ("version", "1.0.0"),
+        ("release_version", release_version),
     ]
+    if release_id:
+        fields.append(("release_id", release_id))
     body = b""
     for k, v in fields:
         body += f"--{boundary}\r\n".encode()
