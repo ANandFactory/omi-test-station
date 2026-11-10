@@ -21,6 +21,7 @@ func CmdAll(args []string) error {
 	configPath := fs.String("config", "config.toml", "Config file path")
 	timeout := fs.Int("timeout", 120, "Test timeout in seconds")
 	noFlash := fs.Bool("no-flash", false, "Skip flash step")
+	preserveUICR := fs.Bool("preserve-uicr", false, "Use --sectorerase + --no-recover to preserve provisioned serial in UICR")
 	noUpload := fs.Bool("no-upload", false, "Skip upload step")
 	serverURL := fs.String("server", "", "Override upload server URL")
 	fs.Parse(args)
@@ -52,6 +53,9 @@ func CmdAll(args []string) error {
 		flashArgs := []string{"--config", *configPath}
 		if *jlink != "" {
 			flashArgs = append(flashArgs, "--jlink", *jlink)
+		}
+		if *preserveUICR {
+			flashArgs = append(flashArgs, "--preserve-uicr", "--no-recover")
 		}
 		if err := CmdFlash(flashArgs); err != nil {
 			return fmt.Errorf("flash step: %w", err)

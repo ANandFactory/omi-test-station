@@ -122,6 +122,15 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 		hasNetHex = true
 	}
 
+	preserve := len(preserveUICR) > 0 && preserveUICR[0]
+	if !preserve && doRecover {
+		if provisioned := checkProvisionedUICR(serial); provisioned {
+			fmt.Println("  Device has provisioned serial in UICR — auto-switching to --sectorerase")
+			preserve = true
+			doRecover = false
+		}
+	}
+
 	if doRecover {
 		recoverCores := []string{"CP_APPLICATION"}
 		if hasNetHex {
@@ -151,7 +160,7 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 	}
 
 	eraseFlag := "--chiperase"
-	if len(preserveUICR) > 0 && preserveUICR[0] {
+	if preserve {
 		eraseFlag = "--sectorerase"
 		fmt.Println("  Using --sectorerase (preserving UICR serial from provisioning)")
 	}
@@ -184,6 +193,22 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 
 	fmt.Println("\n=== Flash complete ===")
 	return nil
+}
+
+func checkProvisionedUICR(jlinkSerial string) bool {
+	out, err := RunNrfjprog("--memrd", "0x00FF8200", "--n", "4", "-f", "NRF53", "--snr", jlinkSerial)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "0x00FF8200:") {
+			parts := strings.Fields(strings.SplitN(line, ":", 2)[1])
+			if len(parts) > 0 && strings.TrimSpace(strings.Split(parts[0], "|")[0]) == "4F4D4931" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func RunNrfjprog(args ...string) (string, error) {
