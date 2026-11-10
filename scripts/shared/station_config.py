@@ -344,10 +344,8 @@ def device_fields():
         if key in ficr:
             hw_ids[key] = ficr[key]
 
-    device_id = serial if serial else (ficr.get("device_id") or detect_device_id())
-
     return {
-        "device_id": device_id,
+        "device_id": ficr.get("device_id") or detect_device_id(),
         "chip_uid": chip_uid,
         "serial": serial,
         "hardware_ids": hw_ids,

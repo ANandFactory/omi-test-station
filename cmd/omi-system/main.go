@@ -460,11 +460,7 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 		elapsed += e
 	}
 
-	deviceID := base["device_id"]
 	serialNumber, _ := base["serial_number"].(string)
-	if sn, ok := base["serial_number"].(string); ok && sn != "" {
-		deviceID = sn
-	}
 
 	manifest := map[string]interface{}{
 		"run_id":           runID,
@@ -473,7 +469,7 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 		"stage":            "system",
 		"purpose":          "Production firmware system tests — BLE host + OTA chain",
 		"firmware":         fw,
-		"device_id":        deviceID,
+		"device_id":        base["device_id"],
 		"serial_number":    serialNumber,
 		"board":            base["board"],
 		"host":             base["host"],

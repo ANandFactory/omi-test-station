@@ -488,17 +488,13 @@ def main():
     if device_id == "UNKNOWN":
         device_id = dev.get("chip_uid") or detect_device_id()
 
-    serial = dev.get("serial", "")
-    if serial:
-        device_id = serial
-
     manifest = {
         "run_id": run_id,
         "timestamp": now_ts,
         "stage": "rf",
         "purpose": "RF — Radio Validation Tests",
         "device_id": device_id,
-        "serial_number": serial,
+        "serial_number": dev.get("serial", ""),
         "hardware_ids": dev.get("hardware_ids", {}),
         "board": "Omi CV1",
         "firmware": args.fw_version,

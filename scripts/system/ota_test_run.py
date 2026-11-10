@@ -703,8 +703,7 @@ def generate_manifest(run_id, paths, elapsed_s, timestamp):
     """Produce manifest.json in FCT-compatible format with gates/files."""
     stn = station_fields()
     dev = device_fields()
-    serial = dev.get("serial", "")
-    device_id = serial if serial else (dev.get("chip_uid") or detect_device_id())
+    device_id = dev.get("chip_uid") or detect_device_id()
 
     all_steps = [s for p in paths for s in p.steps]
     passed = sum(1 for s in all_steps if s.verdict == "PASS")

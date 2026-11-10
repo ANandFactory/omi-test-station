@@ -550,7 +550,6 @@ func cmdRun(args []string) error {
 		}
 		if hwIDs.Serial != "" {
 			serialNumber = hwIDs.Serial
-			deviceID = hwIDs.Serial
 		}
 	}
 
