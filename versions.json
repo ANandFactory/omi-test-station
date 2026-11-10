@@ -1,9 +1,9 @@
 {
-  "station": "2.1.0",
-  "firmware": "3.0.21",
+  "station": "2.2.0",
+  "firmware": "3.0.27",
   "phases": {
     "provision": "1.0.0",
-    "fct": "2.0.0",
+    "fct": "2.1.0",
     "rf": "2.1.0",
     "acoustic": "2.0.0",
     "slt": "2.0.0",
