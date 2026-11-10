@@ -246,6 +246,7 @@ func CmdRun(args []string) error {
 		}
 		if hwIDs.Serial != "" {
 			serialNumber = hwIDs.Serial
+			deviceID = hwIDs.Serial
 		}
 	}
 
@@ -266,7 +267,7 @@ func CmdRun(args []string) error {
 		Location:     StationLocation,
 		PartNumber:   "OMI-CV1-NRF5340",
 		ProductName:  FirstNonEmpty(ProductName, cfg.ProductName, "Omi CV1 Wearable"),
-		ReleaseVersion: ProgramVersionString(),
+		ReleaseVersion: ReleaseVersionString(),
 		ProgramVer:    ProgramVersionString(),
 		StationVer:    StationVersionString(),
 		Overall:      summary.Verdict,
@@ -563,6 +564,13 @@ func ProgramVersionString() string {
 	return name + " dev"
 }
 
+func ReleaseVersionString() string {
+	if ProgramVersion != "" {
+		return "v" + strings.TrimPrefix(ProgramVersion, "v")
+	}
+	return "dev"
+}
+
 func StationVersionString() string {
 	if StationVersion != "" {
 		return "omi-test-station v" + strings.TrimPrefix(StationVersion, "v")
@@ -600,7 +608,7 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string, cfg *Config) 
 		Location:    StationLocation,
 		PartNumber:  "OMI-CV1-NRF5340",
 		ProductName: FirstNonEmpty(ProductName, cfg.ProductName, "Omi CV1 Wearable"),
-		ReleaseVersion: ProgramVersionString(),
+		ReleaseVersion: ReleaseVersionString(),
 		ProgramVer:     ProgramVersionString(),
 		StationVer:     StationVersionString(),
 		Overall:        "ERROR",

@@ -194,6 +194,9 @@ func stationEnv(runsDir, fwDir string) []string {
 		"OMI_STATION_LOCATION="+station.StationLocation,
 		"OMI_OPERATOR="+station.StationOperator,
 		"OMI_HOST="+station.StationID,
+		"OMI_PROGRAM_VERSION="+station.ProgramVersionString(),
+		"OMI_RELEASE_VERSION="+station.ReleaseVersionString(),
+		"OMI_STATION_VERSION="+station.StationVersionString(),
 	)
 	if runsDir != "" {
 		env = append(env, "OMI_RUNS_DIR="+runsDir)
@@ -457,23 +460,31 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 		elapsed += e
 	}
 
+	deviceID := base["device_id"]
+	serialNumber, _ := base["serial_number"].(string)
+	if sn, ok := base["serial_number"].(string); ok && sn != "" {
+		deviceID = sn
+	}
+
 	manifest := map[string]interface{}{
-		"run_id":          runID,
-		"timestamp":       time.Now().UTC().Format("2006-01-02T15:04:05Z"),
-		"program_id":      station.ProgramID,
-		"stage":           "system",
-		"purpose":         "Production firmware system tests — BLE host + OTA chain",
-		"firmware":        fw,
-		"device_id":       base["device_id"],
-		"board":           base["board"],
-		"host":            base["host"],
-		"location":        base["location"],
-		"station_id":      base["station_id"],
-		"operator":        base["operator"],
-		"part_number":     "OMI-CV1-NRF5340",
-		"product_name":    "Omi CV1 Wearable",
-		"program_version": station.ProgramVersionString(),
-		"station_version": station.StationVersionString(),
+		"run_id":           runID,
+		"timestamp":        time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		"program_id":       station.ProgramID,
+		"stage":            "system",
+		"purpose":          "Production firmware system tests — BLE host + OTA chain",
+		"firmware":         fw,
+		"device_id":        deviceID,
+		"serial_number":    serialNumber,
+		"board":            base["board"],
+		"host":             base["host"],
+		"location":         base["location"],
+		"station_id":       base["station_id"],
+		"operator":         base["operator"],
+		"part_number":      "OMI-CV1-NRF5340",
+		"product_name":     "Omi CV1 Wearable",
+		"release_version":  station.ReleaseVersionString(),
+		"program_version":  station.ProgramVersionString(),
+		"station_version":  station.StationVersionString(),
 		"overall":         overall,
 		"verdict":         overall,
 		"passed":          passed,

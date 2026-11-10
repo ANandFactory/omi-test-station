@@ -488,13 +488,17 @@ def main():
     if device_id == "UNKNOWN":
         device_id = dev.get("chip_uid") or detect_device_id()
 
+    serial = dev.get("serial", "")
+    if serial:
+        device_id = serial
+
     manifest = {
         "run_id": run_id,
         "timestamp": now_ts,
         "stage": "rf",
         "purpose": "RF — Radio Validation Tests",
         "device_id": device_id,
-        "serial_number": dev.get("serial", ""),
+        "serial_number": serial,
         "hardware_ids": dev.get("hardware_ids", {}),
         "board": "Omi CV1",
         "firmware": args.fw_version,
@@ -504,6 +508,9 @@ def main():
         "location": stn["location"],
         "part_number": "OMI-CV1-NRF5340",
         "product_name": "Omi CV1 Wearable",
+        "release_version": stn.get("release_version", ""),
+        "program_version": stn.get("program_version", ""),
+        "station_version": stn.get("station_version", ""),
         "overall": overall,
         "passed": pass_count,
         "failed": fail_count,

@@ -301,6 +301,23 @@ def scan_ble_address(device_names=("Omi", "Omi CV1"), timeout=15):
     return None, None
 
 
+PROGRAM_VERSION = os.environ.get("OMI_PROGRAM_VERSION", "dev")
+RELEASE_VERSION = os.environ.get("OMI_RELEASE_VERSION", "")
+STATION_VERSION = os.environ.get("OMI_STATION_VERSION", "dev")
+
+
+def release_version():
+    """Return release version matching platform format (e.g. 'v2.1.0')."""
+    if RELEASE_VERSION:
+        return RELEASE_VERSION
+    v = PROGRAM_VERSION
+    if " v" in v:
+        v = v.split(" v", 1)[1]
+    if v and v != "dev" and not v.startswith("v"):
+        v = "v" + v
+    return v
+
+
 def station_fields():
     """Return dict of station/device fields to merge into any test manifest."""
     return {
@@ -310,6 +327,9 @@ def station_fields():
         "station_mac": STATION_MAC,
         "operator": OPERATOR,
         "jlink_serial": get_jlink_serial(),
+        "release_version": release_version(),
+        "program_version": PROGRAM_VERSION,
+        "station_version": STATION_VERSION,
     }
 
 
@@ -324,8 +344,10 @@ def device_fields():
         if key in ficr:
             hw_ids[key] = ficr[key]
 
+    device_id = serial if serial else (ficr.get("device_id") or detect_device_id())
+
     return {
-        "device_id": ficr.get("device_id", detect_device_id()),
+        "device_id": device_id,
         "chip_uid": chip_uid,
         "serial": serial,
         "hardware_ids": hw_ids,

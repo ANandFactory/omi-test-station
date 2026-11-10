@@ -550,6 +550,7 @@ func cmdRun(args []string) error {
 		}
 		if hwIDs.Serial != "" {
 			serialNumber = hwIDs.Serial
+			deviceID = hwIDs.Serial
 		}
 	}
 
@@ -570,6 +571,7 @@ func cmdRun(args []string) error {
 		Location:     station.StationLocation,
 		PartNumber:   "OMI-CV1-NRF5340",
 		ProductName:  station.FirstNonEmpty(station.ProductName, cfg.ProductName, "Omi CV1 Wearable"),
+		ReleaseVersion: station.ReleaseVersionString(),
 		ProgramVer:   station.ProgramVersionString(),
 		StationVer:   station.StationVersionString(),
 		Overall:      summary.Verdict,

@@ -620,12 +620,15 @@ async def run_acoustic_tests(args):
     stn = station_fields()
     dev = device_fields()
 
+    serial = dev.get("serial", "")
+    device_id = serial if serial else (dev.get("chip_uid") or detect_device_id())
+
     manifest = {
         "run_id": run_id,
         "stage": "acoustic",
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "device_id": dev.get("chip_uid") or detect_device_id(),
-        "serial_number": dev.get("serial", ""),
+        "device_id": device_id,
+        "serial_number": serial,
         "hardware_ids": dev.get("hardware_ids", {}),
         "board_name": BOARD_NAME,
         "board": BOARD_NAME,
@@ -637,6 +640,9 @@ async def run_acoustic_tests(args):
         "host": stn["host"],
         "location": stn["location"],
         "station_id": stn["station_id"],
+        "release_version": stn.get("release_version", ""),
+        "program_version": stn.get("program_version", ""),
+        "station_version": stn.get("station_version", ""),
         "artifacts": artifacts,
         "overall": "FAIL" if total_fail > 0 else "PASS",
         "verdict": "FAIL" if total_fail > 0 else "PASS",

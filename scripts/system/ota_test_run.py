@@ -703,7 +703,8 @@ def generate_manifest(run_id, paths, elapsed_s, timestamp):
     """Produce manifest.json in FCT-compatible format with gates/files."""
     stn = station_fields()
     dev = device_fields()
-    device_id = dev.get("chip_uid") or detect_device_id()
+    serial = dev.get("serial", "")
+    device_id = serial if serial else (dev.get("chip_uid") or detect_device_id())
 
     all_steps = [s for p in paths for s in p.steps]
     passed = sum(1 for s in all_steps if s.verdict == "PASS")
@@ -732,7 +733,7 @@ def generate_manifest(run_id, paths, elapsed_s, timestamp):
         "purpose": "OTA Firmware Update Verification",
         "firmware": fw_str,
         "device_id": device_id,
-        "serial_number": dev.get("serial", ""),
+        "serial_number": serial,
         "hardware_ids": dev.get("hardware_ids", {}),
         "board": BOARD_NAME,
         "host": stn["host"],
@@ -742,6 +743,9 @@ def generate_manifest(run_id, paths, elapsed_s, timestamp):
         "operator": stn["operator"],
         "part_number": "OMI-CV1-NRF5340",
         "product_name": "Omi CV1 Wearable",
+        "release_version": stn.get("release_version", ""),
+        "program_version": stn.get("program_version", ""),
+        "station_version": stn.get("station_version", ""),
         "overall": overall,
         "verdict": overall,
         "passed": passed,

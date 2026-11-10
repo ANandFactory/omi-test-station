@@ -28,8 +28,11 @@ import time
 from datetime import datetime, timedelta, timezone
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+SHARED_DIR = os.path.join(os.path.dirname(TESTS_DIR), "shared")
 sys.path.insert(0, TESTS_DIR)
-from station_config import station_fields, detect_device_id
+sys.path.insert(0, SHARED_DIR)
+from station_config import station_fields, detect_device_id, device_fields
+from ble_device_cache import read_dis_version
 
 REPO_DIR = os.path.dirname(TESTS_DIR)
 RUNS_DIR = os.environ.get("OMI_RUNS_DIR") or os.path.join(REPO_DIR, "runs")
@@ -478,6 +481,7 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
 
     peer_name = BLE_DEVICE_NAME
     print(f"  [BLE] Using peer: {peer_name}")
+
     dur = int((time.time() - t_step) * 1000)
     r.add_step("ble_scan", verdict="PASS",
                 is_boolean=True, measured=1,
@@ -637,6 +641,24 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
                 units="bool", lower_limit=1, upper_limit=1,
                 duration_ms=dur, detail=detail)
 
+    # Step 9: DIS version check (acceptance — verify the right app is running)
+    t_step = time.time()
+    dis_ver = read_dis_version()
+    dur = int((time.time() - t_step) * 1000)
+    expected = target_fw.get("version", target_ver_display)
+    if dis_ver:
+        matches = dis_ver == expected
+        r.add_step("dis_version", verdict="PASS" if matches else "FAIL",
+                    measured=dis_ver, units="version",
+                    lower_limit=expected, upper_limit=expected,
+                    comp_type="EQ", duration_ms=dur,
+                    detail=f"DIS={dis_ver}, expected={expected}")
+    else:
+        r.add_step("dis_version", verdict="FAIL",
+                    measured="N/A", units="version",
+                    lower_limit=expected, upper_limit=expected,
+                    duration_ms=dur, detail="BLE DIS read failed")
+
     # Overall duration step
     total_s = round((time.time() - t0), 1)
     r.add_step("total_duration", verdict="PASS" if total_s < 600 else "FAIL",
@@ -680,7 +702,9 @@ def generate_results_json(paths, timestamp):
 def generate_manifest(run_id, paths, elapsed_s, timestamp):
     """Produce manifest.json in FCT-compatible format with gates/files."""
     stn = station_fields()
-    device_id = detect_device_id()
+    dev = device_fields()
+    serial = dev.get("serial", "")
+    device_id = serial if serial else (dev.get("chip_uid") or detect_device_id())
 
     all_steps = [s for p in paths for s in p.steps]
     passed = sum(1 for s in all_steps if s.verdict == "PASS")
@@ -709,6 +733,8 @@ def generate_manifest(run_id, paths, elapsed_s, timestamp):
         "purpose": "OTA Firmware Update Verification",
         "firmware": fw_str,
         "device_id": device_id,
+        "serial_number": serial,
+        "hardware_ids": dev.get("hardware_ids", {}),
         "board": BOARD_NAME,
         "host": stn["host"],
         "location": stn["location"],
@@ -717,6 +743,9 @@ def generate_manifest(run_id, paths, elapsed_s, timestamp):
         "operator": stn["operator"],
         "part_number": "OMI-CV1-NRF5340",
         "product_name": "Omi CV1 Wearable",
+        "release_version": stn.get("release_version", ""),
+        "program_version": stn.get("program_version", ""),
+        "station_version": stn.get("station_version", ""),
         "overall": overall,
         "verdict": overall,
         "passed": passed,
