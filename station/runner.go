@@ -242,11 +242,11 @@ func CmdRun(args []string) error {
 		hwIDs.FlashKB = ficr.FlashKB
 		hwIDs.RAMKB = ficr.RAMKB
 		hwIDs.BTAddr = ficr.BTAddr
-		if hwIDs.ChipUID != "" {
-			deviceID = hwIDs.ChipUID
-		}
 		if hwIDs.Serial != "" {
 			serialNumber = hwIDs.Serial
+			deviceID = hwIDs.Serial
+		} else if hwIDs.ChipUID != "" {
+			deviceID = hwIDs.ChipUID
 		}
 	}
 
