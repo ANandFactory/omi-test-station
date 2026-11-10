@@ -249,15 +249,24 @@ def main():
     args = parser.parse_args()
 
     ts_start = time.time()
-    results = {"tests": [], "summary": {"total": 0, "pass": 0, "fail": 0, "skip": 0}}
+    results = {"results": [], "summary": {"total": 0, "pass": 0, "fail": 0, "skip": 0}}
 
     def step(name, passed, detail=""):
-        status = "PASS" if passed else "FAIL"
-        results["tests"].append({"test": name, "status": status, "detail": detail})
+        verdict = "PASS" if passed else "FAIL"
+        results["results"].append({
+            "test_id": name,
+            "verdict": verdict,
+            "measured": 1 if passed else 0,
+            "lower_limit": 1,
+            "upper_limit": 1,
+            "units": "bool",
+            "duration_ms": 0,
+            "detail": detail,
+        })
         results["summary"]["total"] += 1
         results["summary"]["pass" if passed else "fail"] += 1
         sym = "+" if passed else "!"
-        print(f"  [{sym}] {name}: {status}  {detail}")
+        print(f"  [{sym}] {name}: {verdict}  {detail}")
         return passed
 
     print("=" * 60)
@@ -391,10 +400,12 @@ def _save_results(results, ts_start, args=None):
     if args:
         station_id = os.environ.get("OMI_STATION_ID", "")
         program_id = os.environ.get("OMI_PROGRAM_ID", "")
+        program_version = os.environ.get("OMI_PROGRAM_VERSION", "")
         manifest = {
             "run_id": run_id,
             "timestamp": results["timestamp"],
             "program_id": program_id,
+            "release_version": program_version,
             "stage": "provision",
             "purpose": "Device provisioning - chip UID, serial mint, UICR write",
             "device_id": results.get("chip_uid", ""),

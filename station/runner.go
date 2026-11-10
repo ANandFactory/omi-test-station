@@ -67,6 +67,7 @@ type RunManifest struct {
 	Location       string            `json:"location"`
 	PartNumber     string            `json:"part_number"`
 	ProductName    string            `json:"product_name"`
+	ReleaseVersion string            `json:"release_version,omitempty"`
 	ProgramVer     string            `json:"program_version"`
 	StationVer     string            `json:"station_version"`
 	Overall        string            `json:"overall"`
@@ -265,8 +266,9 @@ func CmdRun(args []string) error {
 		Location:     StationLocation,
 		PartNumber:   "OMI-CV1-NRF5340",
 		ProductName:  FirstNonEmpty(ProductName, cfg.ProductName, "Omi CV1 Wearable"),
-		ProgramVer:   ProgramVersionString(),
-		StationVer:   StationVersionString(),
+		ReleaseVersion: ProgramVersionString(),
+		ProgramVer:    ProgramVersionString(),
+		StationVer:    StationVersionString(),
 		Overall:      summary.Verdict,
 		Passed:       summary.Pass,
 		Failed:       summary.Fail,
@@ -598,9 +600,10 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string, cfg *Config) 
 		Location:    StationLocation,
 		PartNumber:  "OMI-CV1-NRF5340",
 		ProductName: FirstNonEmpty(ProductName, cfg.ProductName, "Omi CV1 Wearable"),
-		ProgramVer:  ProgramVersionString(),
-		StationVer:  StationVersionString(),
-		Overall:     "ERROR",
+		ReleaseVersion: ProgramVersionString(),
+		ProgramVer:     ProgramVersionString(),
+		StationVer:     StationVersionString(),
+		Overall:        "ERROR",
 		ErrorDetail: errMsg,
 	}
 
