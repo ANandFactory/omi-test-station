@@ -76,7 +76,7 @@ func UploadFile(agePath, serverURL, token string) error {
 	writer.WriteField("release_version", ReleaseVersionString())
 	rid := ReleaseIDString()
 	if rid != "" {
-		writer.WriteField("release_id", rid)
+		writer.WriteField("program_release_id", rid)
 	}
 
 	if err := writer.Close(); err != nil {

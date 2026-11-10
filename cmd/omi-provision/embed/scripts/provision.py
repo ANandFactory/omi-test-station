@@ -496,7 +496,7 @@ def _upload_run(run_dir, run_id, upload_url, age_pubkey, auth_token, station_id,
         ("release_version", release_version),
     ]
     if release_id:
-        fields.append(("release_id", release_id))
+        fields.append(("program_release_id", release_id))
     body = b""
     for k, v in fields:
         body += f"--{boundary}\r\n".encode()
