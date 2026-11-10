@@ -117,6 +117,11 @@ func CmdRun(args []string) error {
 	if jlinkSerial == "" {
 		jlinkSerial = cfg.JLink
 	}
+	if jlinkSerial == "" {
+		if detected, err := DetectJLink(); err == nil && detected != "" {
+			jlinkSerial = detected
+		}
+	}
 
 	port := *uart
 	if port == "" {
