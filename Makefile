@@ -24,6 +24,8 @@ UPLOAD_URL       ?=
 AGE_PUBLIC       ?=
 AUTH_TOKEN        ?=
 PROGRAM_ID       ?=
+AF_PRODUCT_ID    ?= a503ef31-8b58-4b47-a693-8e2075728b71
+AF_REVISION_ID   ?= ab97a79f-52ad-43d6-a115-ba89e9a53835
 STATION_ONLY     ?=
 
 # Base ldflags shared by all phases (phase-specific ProgramVersion added per-target)
@@ -39,6 +41,8 @@ BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.AgePublicKey=$(AGE_PUBLIC)' \
   -X '$(GOMOD)/station.AuthToken=$(AUTH_TOKEN)' \
   -X '$(GOMOD)/station.ProgramID=$(PROGRAM_ID)' \
+  -X '$(GOMOD)/station.AFProductID=$(AF_PRODUCT_ID)' \
+  -X '$(GOMOD)/station.AFRevisionID=$(AF_REVISION_ID)' \
   -X '$(GOMOD)/station.StationOnlyFlag=$(STATION_ONLY)'
 
 # Per-phase ldflags (adds ProgramVersion)
@@ -259,12 +263,11 @@ provision:
 	OMI_PROGRAM_ID="$(PROVISION_PROGRAM)" \
 	OMI_UPLOAD_URL="$(UPLOAD_URL)" \
 	OMI_AGE_PUBLIC_KEY="$(AGE_PUBLIC)" \
-	OMI_AUTH_TOKEN="$(AUTH_TOKEN)" \
+	OMI_AUTH_TOKEN="$(PROVISION_TOKEN)" \
+	OMI_PRODUCT_ID="$(PRODUCT_ID)" \
+	OMI_REVISION_ID="$(REVISION_ID)" \
 	python3 -u $(PROVISION_SCRIPT) \
-		--platform-url $(PLATFORM_URL) \
-		--token $(PROVISION_TOKEN) \
-		--product-id $(PRODUCT_ID) \
-		--revision-id $(REVISION_ID)
+		--platform-url $(PLATFORM_URL)
 
 # --- AnandFactory Platform Operations ---
 # Full lifecycle: release, sync, build, download, run.

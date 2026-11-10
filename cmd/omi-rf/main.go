@@ -459,7 +459,7 @@ func cmdRun(args []string) error {
 	fmt.Printf("  Run:     %s\n", runName)
 	fmt.Println()
 
-	runDir := filepath.Join(*outputDir, runName)
+	runDir, _ := filepath.Abs(filepath.Join(*outputDir, runName))
 	if err := os.MkdirAll(runDir, 0755); err != nil {
 		return fmt.Errorf("create run dir: %w", err)
 	}

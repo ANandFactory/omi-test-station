@@ -37,7 +37,7 @@ func main() {
 	args := os.Args[2:]
 
 	switch cmd {
-	case "run":
+	case "run", "all":
 		if err := cmdRun(args); err != nil {
 			fmt.Fprintf(os.Stderr, "run: %v\n", err)
 			os.Exit(1)
@@ -153,6 +153,8 @@ func cmdRun(args []string) error {
 		"OMI_STATION_LOCATION": station.StationLocation,
 		"OMI_OPERATOR":         station.StationOperator,
 		"OMI_PROGRAM_ID":       station.ProgramID,
+		"OMI_PRODUCT_ID":       station.AFProductID,
+		"OMI_REVISION_ID":      station.AFRevisionID,
 		"OMI_UPLOAD_URL":       station.UploadURL,
 		"OMI_AGE_PUBLIC_KEY":   station.AgePublicKey,
 		"OMI_AUTH_TOKEN":       station.AuthToken,

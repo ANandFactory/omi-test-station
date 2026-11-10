@@ -239,14 +239,24 @@ def verify_serial_from_uicr():
 def main():
     parser = argparse.ArgumentParser(description="Omi CV1 device provisioning")
     parser.add_argument("--platform-url", default="https://platform.anandfactory.com")
-    parser.add_argument("--token", required=True, help="Platform auth token")
-    parser.add_argument("--product-id", required=True)
-    parser.add_argument("--revision-id", required=True)
+    parser.add_argument("--token", default=os.environ.get("OMI_AUTH_TOKEN", ""),
+                        help="Platform auth token (env: OMI_AUTH_TOKEN)")
+    parser.add_argument("--product-id", default=os.environ.get("OMI_PRODUCT_ID", ""),
+                        help="Product UUID (env: OMI_PRODUCT_ID)")
+    parser.add_argument("--revision-id", default=os.environ.get("OMI_REVISION_ID", ""),
+                        help="Revision UUID (env: OMI_REVISION_ID)")
     parser.add_argument("--skip-recover", action="store_true",
                         help="Skip recover (device already unlocked)")
     parser.add_argument("--dry-run", action="store_true",
                         help="Read UID and call API but don't write to UICR")
     args = parser.parse_args()
+
+    if not args.token:
+        parser.error("--token or OMI_AUTH_TOKEN required")
+    if not args.product_id:
+        parser.error("--product-id or OMI_PRODUCT_ID required")
+    if not args.revision_id:
+        parser.error("--revision-id or OMI_REVISION_ID required")
 
     ts_start = time.time()
     results = {"results": [], "summary": {"total": 0, "pass": 0, "fail": 0, "skip": 0}}
