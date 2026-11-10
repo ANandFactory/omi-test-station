@@ -42,9 +42,9 @@ dist/
 build/
 
 # Built binaries in root (stale copies)
-omi-fct
-omi-rf
-omi-provision
-omi-acoustic
-omi-slt
-omi-system
+/omi-fct
+/omi-rf
+/omi-provision
+/omi-acoustic
+/omi-slt
+/omi-system

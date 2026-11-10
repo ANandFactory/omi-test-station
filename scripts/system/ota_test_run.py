@@ -704,6 +704,7 @@ def generate_manifest(run_id, paths, elapsed_s, timestamp):
     stn = station_fields()
     dev = device_fields()
     device_id = dev.get("chip_uid") or detect_device_id()
+    serial = dev.get("serial", "")
 
     all_steps = [s for p in paths for s in p.steps]
     passed = sum(1 for s in all_steps if s.verdict == "PASS")
