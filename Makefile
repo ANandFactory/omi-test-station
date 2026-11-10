@@ -55,7 +55,8 @@ MOCK_VERSION ?= 3.0.999
 .PHONY: build build-provision build-fct build-rf build-acoustic build-slt build-system \
         build-all clean setup doctor \
         package-provision package-fct package-rf package-acoustic package-slt package-system \
-        fw-build fw-verify qualify provision
+        fw-build fw-verify qualify provision \
+        af-status af-releases af-download af-run af-release af-build af-sync af-update-programs release-all
 
 # --- Build individual binaries ---
 
@@ -264,4 +265,148 @@ provision:
 		--token $(PROVISION_TOKEN) \
 		--product-id $(PRODUCT_ID) \
 		--revision-id $(REVISION_ID)
+
+# --- AnandFactory Platform Operations ---
+# Full lifecycle: release, sync, build, download, run.
+#
+# Usage:
+#   make af-status                                 Show all programs + latest releases
+#   make af-releases PHASE=fct                     List all releases for a phase
+#   make af-release VERSION=v3.0.0 PHASE=fct       Create + publish release
+#   make release-all VERSION=v3.0.0                Release all phases at once
+#   make af-sync                                   Push code → VPS → triassic-4
+#   make af-build                                  Trigger platform build
+#   make af-download PHASE=fct                     Download latest binary
+#   make af-run PHASE=fct                          Extract + run downloaded binary
+#   make af-update-programs                        Update all program build configs
+
+AF_CLI        := $(HOME)/bin/anandfactory
+AF_LOOKUP     := scripts/af-lookup-pid.sh
+AF_REVISION   := ab97a79f-52ad-43d6-a115-ba89e9a53835
+AF_STATION    := 12321560-c45f-4da0-a9b2-ae534753b50b
+AF_REPO_PATH  := /var/lib/anandfactory/repos/omi-test-station.git
+AF_VPS_BARE   := /home/claude/git/omi-test-station.git
+AF_DL_DIR     := $(BUILDDIR)/downloads
+PHASE         ?= fct
+TARGET_OS     ?= darwin-arm64
+
+af-status:
+	@echo "=== AnandFactory — Revision 5.0 Programs ==="
+	@echo ""
+	@printf "  %-12s %-38s %-10s %s\n" "PHASE" "PROGRAM_ID" "LATEST" "STATUS"
+	@printf "  %-12s %-38s %-10s %s\n" "-----" "----------" "------" "------"
+	@for phase in provision fct rf acoustic slt system; do \
+		pid=$$($(AF_LOOKUP) $$phase); \
+		info=$$($(AF_CLI) releases latest "$$pid" --json 2>/dev/null \
+			| python3 -Ic "import sys,json; d=json.load(sys.stdin); print(d.get('version','—') + ' ' + d.get('status','—'))" 2>/dev/null \
+			|| echo "— —"); \
+		ver=$$(echo "$$info" | cut -d' ' -f1); \
+		st=$$(echo "$$info" | cut -d' ' -f2); \
+		printf "  %-12s %-38s %-10s %s\n" "$$phase" "$$pid" "$$ver" "$$st"; \
+	done
+	@echo ""
+	@echo "  Platform: https://platform.anandfactory.com/#revisions/$(AF_REVISION)"
+
+af-releases:
+	@pid=$$($(AF_LOOKUP) $(PHASE)); \
+	test -n "$$pid" || { echo "Usage: make af-releases PHASE=fct|rf|acoustic|slt|system|provision"; exit 1; }; \
+	echo "=== Releases for $(PHASE) ($$pid) ==="; \
+	$(AF_CLI) releases list "$$pid"
+
+af-release:
+	@test -n "$(VERSION)" || { echo "Usage: make af-release VERSION=v3.0.0 PHASE=fct [NOTES='...']"; exit 1; }
+	@pid=$$($(AF_LOOKUP) $(PHASE)); \
+	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
+	echo "=== Creating release $(PHASE) $(VERSION) ==="; \
+	REF=$$(git rev-parse HEAD 2>/dev/null || echo "$(VERSION)"); \
+	$(AF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" $(if $(NOTES),notes="$(NOTES)",) \
+		&& echo "  Release created." || { echo "  ERROR: Create failed (already exists?)"; exit 1; }; \
+	RID=$$($(AF_CLI) releases latest "$$pid" --json 2>/dev/null \
+		| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
+	echo "  Release ID: $$RID"; \
+	echo "  Publishing..."; \
+	$(AF_CLI) releases update "$$RID" status=published \
+		&& echo "  Published." || echo "  WARNING: Publish failed."
+
+release-all:
+	@test -n "$(VERSION)" || { echo "Usage: make release-all VERSION=v3.0.0"; exit 1; }
+	@for phase in provision fct rf acoustic slt system; do \
+		echo ""; echo "========== Releasing $$phase $(VERSION) =========="; \
+		pid=$$($(AF_LOOKUP) $$phase); \
+		REF=$$(git rev-parse HEAD); \
+		$(AF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" || { echo "  Skipped (exists?)"; continue; }; \
+		RID=$$($(AF_CLI) releases latest "$$pid" --json 2>/dev/null \
+			| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
+		$(AF_CLI) releases update "$$RID" status=published && echo "  Published."; \
+	done
+	@echo ""; echo "=== All phases released: $(VERSION) ==="
+
+af-sync:
+	@echo "=== Syncing omi-test-station → VPS → triassic-4 ==="
+	@echo "  [1/3] Pushing to VPS bare repo..."
+	@git push origin main --tags 2>&1 | sed 's/^/    /'
+	@echo "  [2/3] Syncing VPS → triassic-4..."
+	@ssh vps "cd $(AF_VPS_BARE) && git push triassic4 main --tags" 2>&1 | sed 's/^/    /'
+	@echo "  [3/3] Verifying triassic-4 HEAD..."
+	@LOCAL_HEAD=$$(git rev-parse --short HEAD); \
+	REMOTE_HEAD=$$(ssh vps "ssh triassic-4 'cd $(AF_REPO_PATH) && git log --oneline -1 main'" 2>/dev/null | cut -d' ' -f1); \
+	echo "    Local:     $$LOCAL_HEAD"; \
+	echo "    triassic4: $$REMOTE_HEAD"; \
+	if [ "$$LOCAL_HEAD" = "$$REMOTE_HEAD" ]; then \
+		echo "  SYNCED."; \
+	else \
+		echo "  WARNING: Heads differ — check push output above."; \
+	fi
+
+af-build:
+	@echo "=== Triggering build on station ($(TARGET_OS)) ==="
+	@$(AF_CLI) --org gettop stations build "$(AF_STATION)" "$(TARGET_OS)" \
+		&& echo "  Build triggered for $(TARGET_OS)." \
+		|| echo "  ERROR: Build trigger failed."
+
+af-download:
+	@mkdir -p $(AF_DL_DIR)
+	@echo "=== Downloading station build ($(TARGET_OS)) ==="
+	@cd $(AF_DL_DIR) && $(AF_CLI) --org gettop stations download "$(AF_STATION)" "$(TARGET_OS)" \
+		&& echo "  Saved to $(AF_DL_DIR)/" \
+		|| echo "  ERROR: Download failed — trigger a build first: make af-build"
+
+af-run:
+	@test -n "$(PHASE)" || { echo "Usage: make af-run PHASE=fct|rf|acoustic|slt|system"; exit 1; }; \
+	ZIP=$$(ls -t $(AF_DL_DIR)/station-*-$(TARGET_OS).zip 2>/dev/null | head -1); \
+	if [ -z "$$ZIP" ] || [ ! -f "$$ZIP" ]; then \
+		echo "No station build found in $(AF_DL_DIR)/"; \
+		echo "Run first: make af-download"; \
+		exit 1; \
+	fi; \
+	EXTRACT_DIR="$(AF_DL_DIR)/station-run"; \
+	rm -rf "$$EXTRACT_DIR"; \
+	unzip -qo "$$ZIP" -d "$$EXTRACT_DIR"; \
+	BIN=$$(find "$$EXTRACT_DIR" -name "omi-$(PHASE)" -o -name "omi-$(PHASE).exe" | head -1); \
+	if [ -z "$$BIN" ]; then \
+		echo "ERROR: omi-$(PHASE) not found in $$ZIP"; \
+		echo "Available binaries:"; \
+		find "$$EXTRACT_DIR" -type f -perm +111 | sed 's/^/  /'; \
+		exit 1; \
+	fi; \
+	chmod +x "$$BIN"; \
+	echo "=== Running omi-$(PHASE) ==="; \
+	echo "  Binary: $$BIN"; \
+	echo "  Source: $$ZIP"; \
+	echo ""; \
+	"$$BIN" doctor && echo "" && "$$BIN" all
+
+af-update-programs:
+	@echo "=== Updating program build configs on platform ==="
+	@for phase in fct rf acoustic slt system; do \
+		pid=$$($(AF_LOOKUP) $$phase); \
+		echo "  $$phase ($$pid):"; \
+		$(AF_CLI) programs update "$$pid" \
+			repo_url="$(AF_REPO_PATH)" \
+			repo_ref="main" \
+			build_cmd="make package-$$phase OUTPUT_PATH={{.OutputPath}} FW_VERSION={{.ReleaseVersion}}" \
+			2>&1 | sed 's/^/    /'; \
+	done
+	@echo ""
+	@echo "  Done. Provision is firmware-only (no build_cmd)."
 

@@ -7,7 +7,7 @@ If provisioning fails (bad chip, no UID readable), no further testing proceeds.
 Flow:
   1. Recover both cores (unlock APPROTECT on fresh devices)
   2. Read FICR.INFO.DEVICEID (64-bit chip UID, survives all erase operations)
-  3. POST /api/v1/devices/provision → platform mints serial (e.g. OMI-CV1-00001)
+  3. POST /api/v1/stations/:id/provision → platform mints serial (e.g. OMI-CV1-00001)
   4. Write serial to UICR.CUSTOMER registers (readable by production firmware)
   5. Verify serial readback from UICR
   6. Report results
@@ -142,8 +142,11 @@ def read_ficr_info():
 
 def call_provision_api(platform_url, token, product_id, revision_id, chip_uid,
                        hardware_ids=None, station_id=None):
-    """POST /api/v1/devices/provision and return the response dict."""
-    url = f"{platform_url}/api/v1/devices/provision"
+    """POST /api/v1/stations/:id/provision and return the response dict."""
+    if station_id:
+        url = f"{platform_url}/api/v1/stations/{station_id}/provision"
+    else:
+        url = f"{platform_url}/api/v1/devices/provision"
     hw = {"chip_uid": chip_uid}
     if hardware_ids:
         hw.update(hardware_ids)
@@ -154,8 +157,6 @@ def call_provision_api(platform_url, token, product_id, revision_id, chip_uid,
         "persistent_id": chip_uid,
         "hardware_ids": hw,
     }
-    if station_id:
-        payload["station_id"] = station_id
     body = json.dumps(payload).encode()
 
     req = urllib.request.Request(
