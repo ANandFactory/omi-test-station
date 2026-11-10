@@ -96,7 +96,9 @@ func main() {
 	case "info":
 		station.PrintInfo()
 	case "version":
-		fmt.Printf("omi-system %s — %s\n", station.FwVersionString(), phase.FullName)
+		fmt.Printf("Program:  %s\n", station.ProgramVersionString())
+		fmt.Printf("Station:  %s\n", station.StationVersionString())
+		fmt.Printf("Firmware: %s\n", station.FwVersionString())
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -456,27 +458,29 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 	}
 
 	manifest := map[string]interface{}{
-		"run_id":       runID,
-		"timestamp":    time.Now().UTC().Format("2006-01-02T15:04:05Z"),
-		"program_id":   station.ProgramID,
-		"stage":        "system",
-		"purpose":      "Production firmware system tests — BLE host + OTA chain",
-		"firmware":     fw,
-		"device_id":    base["device_id"],
-		"board":        base["board"],
-		"host":         base["host"],
-		"location":     base["location"],
-		"station_id":   base["station_id"],
-		"operator":     base["operator"],
-		"part_number":  "OMI-CV1-NRF5340",
-		"product_name": "Omi CV1 Wearable",
-		"overall":      overall,
-		"verdict":      overall,
-		"passed":       passed,
-		"failed":       failed,
-		"skipped":      skipped,
-		"total":        len(allResults),
-		"elapsed_s":    elapsed,
+		"run_id":          runID,
+		"timestamp":       time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		"program_id":      station.ProgramID,
+		"stage":           "system",
+		"purpose":         "Production firmware system tests — BLE host + OTA chain",
+		"firmware":        fw,
+		"device_id":       base["device_id"],
+		"board":           base["board"],
+		"host":            base["host"],
+		"location":        base["location"],
+		"station_id":      base["station_id"],
+		"operator":        base["operator"],
+		"part_number":     "OMI-CV1-NRF5340",
+		"product_name":    "Omi CV1 Wearable",
+		"program_version": station.ProgramVersionString(),
+		"station_version": station.StationVersionString(),
+		"overall":         overall,
+		"verdict":         overall,
+		"passed":          passed,
+		"failed":          failed,
+		"skipped":         skipped,
+		"total":           len(allResults),
+		"elapsed_s":       elapsed,
 		"firmware_hashes": fwHashes,
 		"files": []map[string]string{
 			{"name": "system_results.json"},

@@ -98,7 +98,9 @@ func main() {
 	case "info":
 		station.PrintInfo()
 	case "version":
-		fmt.Printf("omi-rf %s — %s\n", station.FwVersionString(), phase.FullName)
+		fmt.Printf("Program:  %s\n", station.ProgramVersionString())
+		fmt.Printf("Station:  %s\n", station.StationVersionString())
+		fmt.Printf("Firmware: %s\n", station.FwVersionString())
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -568,6 +570,8 @@ func cmdRun(args []string) error {
 		Location:     station.StationLocation,
 		PartNumber:   "OMI-CV1-NRF5340",
 		ProductName:  station.FirstNonEmpty(station.ProductName, cfg.ProductName, "Omi CV1 Wearable"),
+		ProgramVer:   station.ProgramVersionString(),
+		StationVer:   station.StationVersionString(),
 		Overall:      summary.Verdict,
 		Passed:       summary.Pass,
 		Failed:       summary.Fail,

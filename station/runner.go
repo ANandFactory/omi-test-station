@@ -51,31 +51,33 @@ type HardwareIDs struct {
 }
 
 type RunManifest struct {
-	RunID        string            `json:"run_id"`
-	Timestamp    string            `json:"timestamp"`
-	ProgramID    string            `json:"program_id"`
-	Stage        string            `json:"stage"`
-	Purpose      string            `json:"purpose"`
-	DeviceID     string            `json:"device_id"`
-	SerialNumber string            `json:"serial_number,omitempty"`
-	HWIDs        HardwareIDs       `json:"hardware_ids,omitempty"`
-	Board        string            `json:"board"`
-	Firmware     string            `json:"firmware"`
-	FWHash       string            `json:"fw_hash,omitempty"`
-	Host         string            `json:"host"`
-	Operator     string            `json:"operator"`
-	Location     string            `json:"location"`
-	PartNumber   string            `json:"part_number"`
-	ProductName  string            `json:"product_name"`
-	Overall      string            `json:"overall"`
-	ErrorDetail  string            `json:"error_detail,omitempty"`
-	Passed       int               `json:"passed"`
-	Failed       int               `json:"failed"`
-	Skipped      int               `json:"skipped"`
-	Total        int               `json:"total"`
-	ElapsedS     float64           `json:"elapsed_s"`
-	Gates        map[string]Gate   `json:"gates"`
-	Meta         map[string]string `json:"meta,omitempty"`
+	RunID          string            `json:"run_id"`
+	Timestamp      string            `json:"timestamp"`
+	ProgramID      string            `json:"program_id"`
+	Stage          string            `json:"stage"`
+	Purpose        string            `json:"purpose"`
+	DeviceID       string            `json:"device_id"`
+	SerialNumber   string            `json:"serial_number,omitempty"`
+	HWIDs          HardwareIDs       `json:"hardware_ids,omitempty"`
+	Board          string            `json:"board"`
+	Firmware       string            `json:"firmware"`
+	FWHash         string            `json:"fw_hash,omitempty"`
+	Host           string            `json:"host"`
+	Operator       string            `json:"operator"`
+	Location       string            `json:"location"`
+	PartNumber     string            `json:"part_number"`
+	ProductName    string            `json:"product_name"`
+	ProgramVer     string            `json:"program_version"`
+	StationVer     string            `json:"station_version"`
+	Overall        string            `json:"overall"`
+	ErrorDetail    string            `json:"error_detail,omitempty"`
+	Passed         int               `json:"passed"`
+	Failed         int               `json:"failed"`
+	Skipped        int               `json:"skipped"`
+	Total          int               `json:"total"`
+	ElapsedS       float64           `json:"elapsed_s"`
+	Gates          map[string]Gate   `json:"gates"`
+	Meta           map[string]string `json:"meta,omitempty"`
 }
 
 type Gate struct {
@@ -263,6 +265,8 @@ func CmdRun(args []string) error {
 		Location:     StationLocation,
 		PartNumber:   "OMI-CV1-NRF5340",
 		ProductName:  FirstNonEmpty(ProductName, cfg.ProductName, "Omi CV1 Wearable"),
+		ProgramVer:   ProgramVersionString(),
+		StationVer:   StationVersionString(),
 		Overall:      summary.Verdict,
 		Passed:       summary.Pass,
 		Failed:       summary.Fail,
@@ -548,6 +552,22 @@ func FwVersionString() string {
 	return base
 }
 
+func ProgramVersionString() string {
+	phase := ActivePhase()
+	name := fmt.Sprintf("omi-%s", phase.ID)
+	if ProgramVersion != "" {
+		return name + " v" + strings.TrimPrefix(ProgramVersion, "v")
+	}
+	return name + " dev"
+}
+
+func StationVersionString() string {
+	if StationVersion != "" {
+		return "omi-test-station v" + strings.TrimPrefix(StationVersion, "v")
+	}
+	return "omi-test-station dev"
+}
+
 func ReportErrorRun(errMsg string, dutID, board, outputDir string, cfg *Config) {
 	if UploadURL == "" || AgePublicKey == "" {
 		return
@@ -578,6 +598,8 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string, cfg *Config) 
 		Location:    StationLocation,
 		PartNumber:  "OMI-CV1-NRF5340",
 		ProductName: FirstNonEmpty(ProductName, cfg.ProductName, "Omi CV1 Wearable"),
+		ProgramVer:  ProgramVersionString(),
+		StationVer:  StationVersionString(),
 		Overall:     "ERROR",
 		ErrorDetail: errMsg,
 	}

@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const Version = "1.3.0"
+var Version = "1.3.0" // fallback; overridden by StationVersion at runtime
 
 func Run(phase PhaseConfig, app, net []byte) {
 	if StationOnlyFlag == "true" {
@@ -89,7 +89,9 @@ func Run(phase PhaseConfig, app, net []byte) {
 	case "info":
 		PrintInfo()
 	case "version":
-		fmt.Printf("%s %s — %s\n", phase.BinaryName, FwVersionString(), phase.FullName)
+		fmt.Printf("Program:  %s\n", ProgramVersionString())
+		fmt.Printf("Station:  %s\n", StationVersionString())
+		fmt.Printf("Firmware: %s\n", FwVersionString())
 	case "help", "-h", "--help":
 		PrintUsage()
 	default:
@@ -102,7 +104,8 @@ func Run(phase PhaseConfig, app, net []byte) {
 func PrintInfo() {
 	phase := ActivePhase()
 	bm := GetBuildManifest()
-	fmt.Printf("%s %s (phase: %s)\n\n", phase.BinaryName, Version, phase.FullName)
+	fmt.Printf("%s — %s\n", ProgramVersionString(), phase.FullName)
+	fmt.Printf("Station: %s\n\n", StationVersionString())
 
 	if StationID != "" {
 		fmt.Println("Station (burned at build time):")

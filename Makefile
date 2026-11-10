@@ -1,16 +1,20 @@
 # omi-test-station — Omi CV1 Manufacturing Test Station
 #
-# Separate binaries per phase (same CLI as omi-fwkit):
-#   omi-fct, omi-rf, omi-acoustic, omi-slt, omi-system
+# Separate binaries per phase:
+#   omi-provision, omi-fct, omi-rf, omi-acoustic, omi-slt, omi-system
 
-VERSION      ?= $(shell cat version.txt 2>/dev/null || echo "dev")
-FW_VERSION   ?= $(VERSION)
+VERSIONS_FILE := versions.json
+STATION_VER  ?= $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['station'])" 2>/dev/null || echo "dev")
+FW_VERSION   ?= $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['firmware'])" 2>/dev/null || echo "dev")
 GOMOD        := omi-test-station
 BUILDDIR     := build
 OUTPUT_PATH  ?=
 PRODUCT_NAME ?=
 GOOS         ?=
 GOARCH       ?=
+
+# Read per-phase version: $(call phase_ver,<phase>)
+phase_ver = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['phases'].get('$(1)','dev'))" 2>/dev/null || echo "dev")
 
 # Station identity — injected at build time via -ldflags
 STATION_ID       ?=
@@ -22,10 +26,12 @@ AUTH_TOKEN        ?=
 PROGRAM_ID       ?=
 STATION_ONLY     ?=
 
-LDFLAGS := -s -w \
+# Base ldflags shared by all phases (phase-specific ProgramVersion added per-target)
+BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.StationID=$(STATION_ID)' \
   -X '$(GOMOD)/station.StationLocation=$(STATION_LOCATION)' \
   -X '$(GOMOD)/station.StationOperator=$(STATION_OPERATOR)' \
+  -X '$(GOMOD)/station.StationVersion=$(STATION_VER)' \
   -X '$(GOMOD)/station.FwVersion=$(FW_VERSION)' \
   -X '$(GOMOD)/station.BuildTime=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)' \
   -X '$(GOMOD)/station.GitSHA=$(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)' \
@@ -35,44 +41,55 @@ LDFLAGS := -s -w \
   -X '$(GOMOD)/station.ProgramID=$(PROGRAM_ID)' \
   -X '$(GOMOD)/station.StationOnlyFlag=$(STATION_ONLY)'
 
+# Per-phase ldflags (adds ProgramVersion)
+ldflags_for = $(BASE_LDFLAGS) -X '$(GOMOD)/station.ProgramVersion=$(call phase_ver,$(1))'
+
+# Backward compat
+LDFLAGS = $(call ldflags_for,fct)
+
 FWKIT_DIR    := $(shell cd .. && pwd)/omi-fwkit
 FW_DIR       := $(CURDIR)/firmware
 QUALIFY_SCRIPT := scripts/system/golden_base_qualify.py
 MOCK_VERSION ?= 3.0.999
 
-.PHONY: build build-fct build-rf build-acoustic build-slt build-system \
+.PHONY: build build-provision build-fct build-rf build-acoustic build-slt build-system \
         build-all clean setup doctor \
-        package-fct package-rf package-acoustic package-slt package-system \
+        package-provision package-fct package-rf package-acoustic package-slt package-system \
         fw-build fw-verify qualify provision
 
 # --- Build individual binaries ---
 
+build-provision:
+	@mkdir -p $(BUILDDIR)
+	go build -ldflags "$(call ldflags_for,provision)" -o $(BUILDDIR)/omi-provision ./cmd/omi-provision/
+	@echo "Built: $(BUILDDIR)/omi-provision (v$(call phase_ver,provision))"
+
 build-fct:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(LDFLAGS)" -o $(BUILDDIR)/omi-fct ./cmd/omi-fct/
-	@echo "Built: $(BUILDDIR)/omi-fct"
+	go build -ldflags "$(call ldflags_for,fct)" -o $(BUILDDIR)/omi-fct ./cmd/omi-fct/
+	@echo "Built: $(BUILDDIR)/omi-fct (v$(call phase_ver,fct))"
 
 build-rf:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(LDFLAGS)" -o $(BUILDDIR)/omi-rf ./cmd/omi-rf/
-	@echo "Built: $(BUILDDIR)/omi-rf"
+	go build -ldflags "$(call ldflags_for,rf)" -o $(BUILDDIR)/omi-rf ./cmd/omi-rf/
+	@echo "Built: $(BUILDDIR)/omi-rf (v$(call phase_ver,rf))"
 
 build-acoustic:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(LDFLAGS)" -o $(BUILDDIR)/omi-acoustic ./cmd/omi-acoustic/
-	@echo "Built: $(BUILDDIR)/omi-acoustic"
+	go build -ldflags "$(call ldflags_for,acoustic)" -o $(BUILDDIR)/omi-acoustic ./cmd/omi-acoustic/
+	@echo "Built: $(BUILDDIR)/omi-acoustic (v$(call phase_ver,acoustic))"
 
 build-slt:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(LDFLAGS)" -o $(BUILDDIR)/omi-slt ./cmd/omi-slt/
-	@echo "Built: $(BUILDDIR)/omi-slt"
+	go build -ldflags "$(call ldflags_for,slt)" -o $(BUILDDIR)/omi-slt ./cmd/omi-slt/
+	@echo "Built: $(BUILDDIR)/omi-slt (v$(call phase_ver,slt))"
 
 build-system:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(LDFLAGS)" -o $(BUILDDIR)/omi-system ./cmd/omi-system/
-	@echo "Built: $(BUILDDIR)/omi-system"
+	go build -ldflags "$(call ldflags_for,system)" -o $(BUILDDIR)/omi-system ./cmd/omi-system/
+	@echo "Built: $(BUILDDIR)/omi-system (v$(call phase_ver,system))"
 
-build-all: build-fct build-rf build-acoustic build-slt build-system
+build-all: build-provision build-fct build-rf build-acoustic build-slt build-system
 	@echo ""
 	@echo "All binaries:"
 	@ls -lh $(BUILDDIR)/omi-*
@@ -88,7 +105,7 @@ setup:
 
 doctor:
 	@echo "Checking Go builds..."
-	@for phase in fct rf acoustic slt system; do \
+	@for phase in provision fct rf acoustic slt system; do \
 		go build -o /dev/null ./cmd/omi-$$phase/ && echo "  omi-$$phase: OK" || echo "  omi-$$phase: FAIL"; \
 	done
 	@echo "Checking Python deps..."
@@ -128,19 +145,20 @@ DISPLAY_NAMES := darwin-arm64=macOS-Apple-Silicon darwin-amd64=macOS-Intel \
 # Friendly display name for a GOOS-GOARCH pair
 os_display = $(or $(patsubst $(1)-$(2)=%,%,$(filter $(1)-$(2)=%,$(DISPLAY_NAMES))),$(1)-$(2))
 
-# Build one binary: $(call do_build,cmd_path,binary_name,goos,goarch)
+# Build one binary: $(call do_build,cmd_path,binary_name,goos,goarch,phase_id)
 define do_build
 	$(eval _suffix := $(if $(filter windows,$(3)),.exe,))
 	$(eval _display := $(call os_display,$(3),$(4)))
-	$(eval _dirname := $(2)-$(FW_VERSION)-$(_display))
+	$(eval _pver := $(call phase_ver,$(5)))
+	$(eval _dirname := $(2)-$(_pver)-$(_display))
 	$(eval _binname := $(2)$(_suffix))
 	@echo "  Building $(_dirname)..."
 	@_tmp=$$(mktemp -d) && \
 	mkdir -p "$$_tmp/$(_dirname)/runs" && \
-	GOOS=$(3) GOARCH=$(4) CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" \
+	GOOS=$(3) GOARCH=$(4) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,$(5))" \
 		-o "$$_tmp/$(_dirname)/$(_binname)" $(1) && \
-	printf 'Omi CV1 — %s\nVersion: %s\n\nSetup (macOS only — run once after download):\n  xattr -cr %s\n  chmod +x %s\n\nQuick start:\n  ./%s doctor\n  ./%s all\n' \
-		"$(2)" "$(FW_VERSION)" "$(_binname)" "$(_binname)" "$(_binname)" "$(_binname)" \
+	printf 'Omi CV1 — %s\nProgram: v%s  Station: v%s  Firmware: v%s\n\nSetup (macOS only — run once after download):\n  xattr -cr %s\n  chmod +x %s\n\nQuick start:\n  ./%s doctor\n  ./%s all\n' \
+		"$(2)" "$(_pver)" "$(STATION_VER)" "$(FW_VERSION)" "$(_binname)" "$(_binname)" "$(_binname)" "$(_binname)" \
 		> "$$_tmp/$(_dirname)/README.txt" && \
 	if [ -n "$(OUTPUT_PATH)" ]; then \
 		(cd "$$_tmp" && zip -rq "$(_dirname).zip" "$(_dirname)") && \
@@ -154,34 +172,37 @@ define do_build
 	rm -rf "$$_tmp"
 endef
 
-# Package a phase: $(call package_phase,cmd_path,binary_name)
+# Package a phase: $(call package_phase,cmd_path,binary_name,phase_id)
 define package_phase
-	@echo "=== Packaging $(2) ($(FW_VERSION)) ==="
+	@echo "=== Packaging $(2) v$(call phase_ver,$(3)) (station v$(STATION_VER), fw v$(FW_VERSION)) ==="
 	@echo "  Station: $(STATION_ID)"
 	@echo "  Program: $(PROGRAM_ID)"
 	@echo ""
 	@mkdir -p $(BUILDDIR)
 	$(if $(and $(GOOS),$(GOARCH)), \
-		$(call do_build,$(1),$(2),$(GOOS),$(GOARCH)), \
-		$(call do_build,$(1),$(2),darwin,arm64) \
-		$(call do_build,$(1),$(2),linux,amd64) \
-		$(call do_build,$(1),$(2),windows,amd64))
+		$(call do_build,$(1),$(2),$(GOOS),$(GOARCH),$(3)), \
+		$(call do_build,$(1),$(2),darwin,arm64,$(3)) \
+		$(call do_build,$(1),$(2),linux,amd64,$(3)) \
+		$(call do_build,$(1),$(2),windows,amd64,$(3)))
 endef
 
+package-provision:
+	$(call package_phase,./cmd/omi-provision,omi-provision,provision)
+
 package-fct:
-	$(call package_phase,./cmd/omi-fct,omi-fct)
+	$(call package_phase,./cmd/omi-fct,omi-fct,fct)
 
 package-rf:
-	$(call package_phase,./cmd/omi-rf,omi-rf)
+	$(call package_phase,./cmd/omi-rf,omi-rf,rf)
 
 package-acoustic:
-	$(call package_phase,./cmd/omi-acoustic,omi-acoustic)
+	$(call package_phase,./cmd/omi-acoustic,omi-acoustic,acoustic)
 
 package-slt:
-	$(call package_phase,./cmd/omi-slt,omi-slt)
+	$(call package_phase,./cmd/omi-slt,omi-slt,slt)
 
 package-system:
-	$(call package_phase,./cmd/omi-system,omi-system)
+	$(call package_phase,./cmd/omi-system,omi-system,system)
 
 # --- Firmware build + golden base qualification ---
 #
