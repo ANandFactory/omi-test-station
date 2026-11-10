@@ -412,11 +412,13 @@ def _save_results(results, ts_start, args=None):
         program_id = os.environ.get("OMI_PROGRAM_ID", "")
         program_version = os.environ.get("OMI_PROGRAM_VERSION", "")
         release_version = os.environ.get("OMI_RELEASE_VERSION", "")
+        release_id = os.environ.get("OMI_RELEASE_ID", "")
         manifest = {
             "run_id": run_id,
             "timestamp": results["timestamp"],
             "program_id": program_id,
             "release_version": release_version,
+            "release_id": release_id,
             "program_version": program_version,
             "stage": "provision",
             "purpose": "Device provisioning - chip UID, serial mint, UICR write",

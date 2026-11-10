@@ -196,6 +196,7 @@ func stationEnv(runsDir, fwDir string) []string {
 		"OMI_HOST="+station.StationID,
 		"OMI_PROGRAM_VERSION="+station.ProgramVersionString(),
 		"OMI_RELEASE_VERSION="+station.ReleaseVersionString(),
+		"OMI_RELEASE_ID="+station.ReleaseIDString(),
 		"OMI_STATION_VERSION="+station.StationVersionString(),
 	)
 	if runsDir != "" {
@@ -479,6 +480,7 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 		"part_number":      "OMI-CV1-NRF5340",
 		"product_name":     "Omi CV1 Wearable",
 		"release_version":  station.ReleaseVersionString(),
+		"release_id":       station.ReleaseIDString(),
 		"program_version":  station.ProgramVersionString(),
 		"station_version":  station.StationVersionString(),
 		"overall":         overall,

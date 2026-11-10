@@ -638,6 +638,7 @@ async def run_acoustic_tests(args):
         "location": stn["location"],
         "station_id": stn["station_id"],
         "release_version": stn.get("release_version", ""),
+        "release_id": stn.get("release_id", ""),
         "program_version": stn.get("program_version", ""),
         "station_version": stn.get("station_version", ""),
         "artifacts": artifacts,

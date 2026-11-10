@@ -744,6 +744,7 @@ def generate_manifest(run_id, paths, elapsed_s, timestamp):
         "part_number": "OMI-CV1-NRF5340",
         "product_name": "Omi CV1 Wearable",
         "release_version": stn.get("release_version", ""),
+        "release_id": stn.get("release_id", ""),
         "program_version": stn.get("program_version", ""),
         "station_version": stn.get("station_version", ""),
         "overall": overall,

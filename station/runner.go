@@ -68,6 +68,7 @@ type RunManifest struct {
 	PartNumber     string            `json:"part_number"`
 	ProductName    string            `json:"product_name"`
 	ReleaseVersion string            `json:"release_version,omitempty"`
+	ReleaseID      string            `json:"release_id,omitempty"`
 	ProgramVer     string            `json:"program_version"`
 	StationVer     string            `json:"station_version"`
 	Overall        string            `json:"overall"`
@@ -267,6 +268,7 @@ func CmdRun(args []string) error {
 		PartNumber:   "OMI-CV1-NRF5340",
 		ProductName:  FirstNonEmpty(ProductName, cfg.ProductName, "Omi CV1 Wearable"),
 		ReleaseVersion: ReleaseVersionString(),
+		ReleaseID:     ReleaseIDString(),
 		ProgramVer:    ProgramVersionString(),
 		StationVer:    StationVersionString(),
 		Overall:      summary.Verdict,
@@ -570,6 +572,13 @@ func ReleaseVersionString() string {
 	return "dev"
 }
 
+func ReleaseIDString() string {
+	if ReleaseID != "" {
+		return ReleaseID
+	}
+	return os.Getenv("OMI_RELEASE_ID")
+}
+
 func StationVersionString() string {
 	if StationVersion != "" {
 		return "omi-test-station v" + strings.TrimPrefix(StationVersion, "v")
@@ -608,6 +617,7 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string, cfg *Config) 
 		PartNumber:  "OMI-CV1-NRF5340",
 		ProductName: FirstNonEmpty(ProductName, cfg.ProductName, "Omi CV1 Wearable"),
 		ReleaseVersion: ReleaseVersionString(),
+		ReleaseID:      ReleaseIDString(),
 		ProgramVer:     ProgramVersionString(),
 		StationVer:     StationVersionString(),
 		Overall:        "ERROR",

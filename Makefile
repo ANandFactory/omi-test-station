@@ -30,6 +30,7 @@ PROGRAM_ID       ?=
 AF_PRODUCT_ID    ?= a503ef31-8b58-4b47-a693-8e2075728b71
 AF_REVISION_ID   ?= ab97a79f-52ad-43d6-a115-ba89e9a53835
 STATION_ONLY     ?=
+RELEASE_ID       ?=
 
 BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.StationID=$(STATION_ID)' \
@@ -45,7 +46,8 @@ BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.ProgramID=$(PROGRAM_ID)' \
   -X '$(GOMOD)/station.AFProductID=$(AF_PRODUCT_ID)' \
   -X '$(GOMOD)/station.AFRevisionID=$(AF_REVISION_ID)' \
-  -X '$(GOMOD)/station.StationOnlyFlag=$(STATION_ONLY)'
+  -X '$(GOMOD)/station.StationOnlyFlag=$(STATION_ONLY)' \
+  -X '$(GOMOD)/station.ReleaseID=$(RELEASE_ID)'
 
 ldflags_for = $(BASE_LDFLAGS) -X '$(GOMOD)/station.ProgramVersion=$(call phase_ver,$(1))'
 

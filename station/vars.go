@@ -24,6 +24,7 @@ var (
 	StationOnlyFlag string // "true" = hide dump/patch/releases; set via -ldflags
 	StationVersion  string // omi-test-station repo version (e.g. "2.1.0")
 	ProgramVersion  string // per-phase test program version (e.g. "2.1.0")
+	ReleaseID       string // AnandFactory release UUID — preferred over release_version for manifest linkage
 )
 
 // BaseURL derives the platform origin from UploadURL.

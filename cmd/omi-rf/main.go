@@ -571,6 +571,7 @@ func cmdRun(args []string) error {
 		PartNumber:   "OMI-CV1-NRF5340",
 		ProductName:  station.FirstNonEmpty(station.ProductName, cfg.ProductName, "Omi CV1 Wearable"),
 		ReleaseVersion: station.ReleaseVersionString(),
+		ReleaseID:     station.ReleaseIDString(),
 		ProgramVer:   station.ProgramVersionString(),
 		StationVer:   station.StationVersionString(),
 		Overall:      summary.Verdict,

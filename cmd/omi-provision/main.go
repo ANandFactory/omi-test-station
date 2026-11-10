@@ -160,6 +160,7 @@ func cmdRun(args []string) error {
 		"OMI_AUTH_TOKEN":       station.AuthToken,
 		"OMI_PROGRAM_VERSION":  station.ProgramVersionString(),
 		"OMI_RELEASE_VERSION":  station.ReleaseVersionString(),
+		"OMI_RELEASE_ID":       station.ReleaseIDString(),
 		"OMI_STATION_VERSION":  station.StationVersionString(),
 	}
 	for k, v := range envVars {

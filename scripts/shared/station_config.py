@@ -303,6 +303,7 @@ def scan_ble_address(device_names=("Omi", "Omi CV1"), timeout=15):
 
 PROGRAM_VERSION = os.environ.get("OMI_PROGRAM_VERSION", "dev")
 RELEASE_VERSION = os.environ.get("OMI_RELEASE_VERSION", "")
+RELEASE_ID = os.environ.get("OMI_RELEASE_ID", "")
 STATION_VERSION = os.environ.get("OMI_STATION_VERSION", "dev")
 
 
@@ -328,6 +329,7 @@ def station_fields():
         "operator": OPERATOR,
         "jlink_serial": get_jlink_serial(),
         "release_version": release_version(),
+        "release_id": RELEASE_ID,
         "program_version": PROGRAM_VERSION,
         "station_version": STATION_VERSION,
     }
