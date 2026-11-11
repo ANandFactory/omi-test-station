@@ -424,8 +424,12 @@ func runMarkedPhase(ser serial.Port, phase PhaseConfig, timeoutSecs int) ([]stri
 			continue
 		}
 
-		if strings.HasPrefix(line, "RESULT|") {
-			if r, ok := parseResultLine(line); ok {
+		resultLine := line
+		if idx := strings.Index(line, "RESULT|"); idx >= 0 {
+			resultLine = line[idx:]
+		}
+		if strings.HasPrefix(resultLine, "RESULT|") {
+			if r, ok := parseResultLine(resultLine); ok {
 				results = append(results, r)
 				lastResultTime = time.Now()
 			}
@@ -449,7 +453,6 @@ func runSequentialPhase(ser serial.Port, phase PhaseConfig, timeoutSecs int) ([]
 	if perCmdTimeout < 30 {
 		perCmdTimeout = 30
 	}
-
 	for _, cmd := range phase.Commands {
 		var player *AudioPlayer
 		if phase.AudioMap != nil {
@@ -485,8 +488,12 @@ func runSequentialPhase(ser serial.Port, phase PhaseConfig, timeoutSecs int) ([]
 			}
 			rawLines = append(rawLines, line)
 
-			if strings.HasPrefix(line, "RESULT|") {
-				if r, ok := parseResultLine(line); ok {
+			resultLine := line
+			if idx := strings.Index(line, "RESULT|"); idx >= 0 {
+				resultLine = line[idx:]
+			}
+			if strings.HasPrefix(resultLine, "RESULT|") {
+				if r, ok := parseResultLine(resultLine); ok {
 					results = append(results, r)
 					gotResult = true
 				}

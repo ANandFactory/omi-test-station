@@ -22,6 +22,9 @@ func PreflightProvisioning(jlinkSerial string) error {
 	fmt.Printf("  [OK]   J-Link probe — %s\n", jlinkSerial)
 
 	serial := ReadUICRSerial(jlinkSerial)
+	RunNrfjprog("--reset", "-f", "NRF53", "--snr", jlinkSerial)
+	KillJLink()
+
 	if serial != "" {
 		fmt.Printf("  [OK]   Device provisioned — %s\n", serial)
 		fmt.Println()
