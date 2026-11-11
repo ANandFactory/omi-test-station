@@ -12,6 +12,9 @@ var appHex []byte
 //go:embed embed/merged_CPUNET.hex
 var netHex []byte
 
+//go:embed embed/tone_1khz_5s.wav
+var toneWAV []byte
+
 func main() {
 	station.Run(station.PhaseConfig{
 		ID:         "acoustic",
@@ -24,5 +27,8 @@ func main() {
 		MetaPrefix: "",
 		Purpose:    "Acoustic — Microphone Quality Validation",
 		BinaryName: "omi-acoustic",
+		AudioMap: map[string]station.AudioPlayback{
+			"acoustic tone": {WAV: toneWAV, Name: "tone_1khz_5s.wav"},
+		},
 	}, appHex, netHex)
 }

@@ -447,6 +447,23 @@ func runSequentialPhase(ser serial.Port, phase PhaseConfig, timeoutSecs int) ([]
 	}
 
 	for _, cmd := range phase.Commands {
+		var player *AudioPlayer
+		if phase.AudioMap != nil {
+			for prefix, ap := range phase.AudioMap {
+				if strings.HasPrefix(cmd, prefix) {
+					fmt.Printf("  Playing %s...\n", ap.Name)
+					p, err := StartAudio(ap)
+					if err != nil {
+						fmt.Printf("  WARNING: audio playback failed: %v\n", err)
+					} else {
+						player = p
+						time.Sleep(500 * time.Millisecond)
+					}
+					break
+				}
+			}
+		}
+
 		fmt.Printf("Sending: %s\n", cmd)
 		ser.Write([]byte(cmd + "\r\n"))
 
@@ -470,6 +487,10 @@ func runSequentialPhase(ser serial.Port, phase PhaseConfig, timeoutSecs int) ([]
 					gotResult = true
 				}
 			}
+		}
+
+		if player != nil {
+			player.Stop()
 		}
 
 		if !gotResult {

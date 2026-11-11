@@ -33,7 +33,7 @@ RUNS_DIR = os.environ.get("OMI_RUNS_DIR") or os.path.join(FWKIT_DIR, "runs")
 
 PORT = "/dev/cu.usbmodem0000697303291"
 BAUD_PROD = 115200
-SPEECH_WAV = "/tmp/conv_speech.wav"
+SPEECH_WAV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio", "conv_speech_30s.wav")
 BOARD_NAME = "Omi CV1"
 
 # Only connect to production device names — reject FCT/test/dev names

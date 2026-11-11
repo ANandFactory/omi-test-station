@@ -11,5 +11,6 @@ type PhaseConfig struct {
 	MetaPrefix string
 	Purpose    string
 	BinaryName string
-	StationOnly bool // hide dump/patch/releases — station operators don't need them
+	StationOnly bool
+	AudioMap    map[string]AudioPlayback // command prefix → WAV to play during that command
 }

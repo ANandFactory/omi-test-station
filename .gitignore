@@ -9,6 +9,11 @@ runs/
 *.raw
 *.png
 
+# Allow embedded test audio assets
+!resources/audio/*.wav
+!cmd/*/embed/*.wav
+!cmd/*/embed/**/*.wav
+
 # Firmware build artifacts (transient)
 firmware/3.0.*
 firmware/*.hex
