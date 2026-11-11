@@ -123,6 +123,10 @@ func CmdRun(args []string) error {
 		}
 	}
 
+	if err := PreflightProvisioning(jlinkSerial); err != nil {
+		return err
+	}
+
 	port := *uart
 	if port == "" {
 		port = cfg.UART

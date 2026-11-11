@@ -167,18 +167,46 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 
 	for _, t := range targets {
 		fmt.Printf("Flashing %s core...\n", t.label)
-		out, err := RunNrfjprog("--program", t.hex, "-f", "NRF53",
-			"--coprocessor", t.coproc, eraseFlag, "--verify", "--snr", serial)
-		if err != nil {
-			if strings.Contains(out, "Verify successful") {
-				fmt.Printf("  %s: Verified OK (timeout in cleanup — expected with J-Link V9)\n", t.label)
-			} else {
-				return fmt.Errorf("flash %s: %w\nOutput: %s", t.label, err, out)
+		var flashErr error
+		maxAttempts := 1
+		if preserve {
+			maxAttempts = 3
+		}
+		for attempt := 1; attempt <= maxAttempts; attempt++ {
+			if attempt > 1 {
+				fmt.Printf("  Retrying --sectorerase (attempt %d/%d)...\n", attempt, maxAttempts)
+				KillJLink()
+				time.Sleep(2 * time.Second)
 			}
-		} else if strings.Contains(out, "Verify successful") {
-			fmt.Printf("  %s: Verified OK\n", t.label)
-		} else {
-			return fmt.Errorf("flash %s: verify not confirmed\nOutput: %s", t.label, out)
+			out, err := RunNrfjprog("--program", t.hex, "-f", "NRF53",
+				"--coprocessor", t.coproc, eraseFlag, "--verify", "--snr", serial)
+			if err != nil {
+				if strings.Contains(out, "Verify successful") {
+					fmt.Printf("  %s: Verified OK (timeout in cleanup — expected with J-Link V9)\n", t.label)
+					flashErr = nil
+					break
+				}
+				flashErr = fmt.Errorf("flash %s: %w\nOutput: %s", t.label, err, out)
+				if !preserve {
+					return flashErr
+				}
+				fmt.Printf("  %s: attempt %d failed — %v\n", t.label, attempt, err)
+				continue
+			}
+			if strings.Contains(out, "Verify successful") {
+				fmt.Printf("  %s: Verified OK\n", t.label)
+				flashErr = nil
+				break
+			}
+			flashErr = fmt.Errorf("flash %s: verify not confirmed\nOutput: %s", t.label, out)
+			if !preserve {
+				return flashErr
+			}
+		}
+		if flashErr != nil {
+			return fmt.Errorf("%w\n\n  UICR-safe flash failed after %d attempts.\n"+
+				"  The device serial would be lost with --chiperase.\n"+
+				"  Re-seat the J-Link probe and try again.", flashErr, maxAttempts)
 		}
 		KillJLink()
 	}

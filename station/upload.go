@@ -24,6 +24,10 @@ func CmdUpload(args []string) error {
 		return err
 	}
 
+	if err := PreflightProvisioning(""); err != nil {
+		return err
+	}
+
 	file := *agePath
 	if file == "" {
 		file = FindLatestAge("runs")

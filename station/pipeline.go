@@ -38,6 +38,15 @@ func CmdAll(args []string) error {
 		steps--
 	}
 
+	jlinkSerial := *jlink
+	if jlinkSerial == "" {
+		cfg := LoadConfig(*configPath)
+		jlinkSerial = cfg.JLink
+	}
+	if err := PreflightProvisioning(jlinkSerial); err != nil {
+		return err
+	}
+
 	start := time.Now()
 	fmt.Println(strings.Repeat("=", 60))
 	fmt.Printf("  %s — Full Pipeline  [Station: %s]\n", phase.BinaryName, StationID)
