@@ -66,6 +66,9 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 FWKIT_DIR = os.path.normpath(os.path.join(SCRIPT_DIR, "../.."))
 RUNS_DIR = os.path.join(FWKIT_DIR, "runs")
 
+sys.path.insert(0, os.path.join(SCRIPT_DIR, "..", "shared"))
+from station_config import ACOUSTIC_SPEAKER
+
 UART_PORT = "/dev/cu.usbmodem0000697303291"
 UART_BAUD = 230400
 CHAR_DELAY = 0.005
@@ -173,7 +176,8 @@ def ensure_tone_wav():
 
 
 def play_tone():
-    subprocess.run(["SwitchAudioSource", "-s", "Mac mini Speakers"],
+    speaker = ACOUSTIC_SPEAKER or "Mac mini Speakers"
+    subprocess.run(["SwitchAudioSource", "-s", speaker],
                    capture_output=True)
     ensure_tone_wav()
     return subprocess.Popen(["afplay", TONE_WAV],

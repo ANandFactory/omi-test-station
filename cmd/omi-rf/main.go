@@ -425,6 +425,11 @@ func cmdRun(args []string) error {
 	if jlinkSerial == "" {
 		jlinkSerial = cfg.JLink
 	}
+	if jlinkSerial == "" {
+		if detected, err := station.DetectJLink(); err == nil && detected != "" {
+			jlinkSerial = detected
+		}
+	}
 
 	port := *uart
 	if port == "" {

@@ -462,6 +462,7 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 	}
 
 	serialNumber, _ := base["serial_number"].(string)
+	hwIDs := base["hardware_ids"]
 
 	manifest := map[string]interface{}{
 		"run_id":           runID,
@@ -472,6 +473,7 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 		"firmware":         fw,
 		"device_id":        base["device_id"],
 		"serial_number":    serialNumber,
+		"hardware_ids":     hwIDs,
 		"board":            base["board"],
 		"host":             base["host"],
 		"location":         base["location"],

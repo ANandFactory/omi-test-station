@@ -39,6 +39,7 @@ type Config struct {
 	Operator    string
 	StationName string
 	ProductName string
+	Speaker     string
 }
 
 var (
@@ -87,6 +88,9 @@ func LoadConfig(path string) *Config {
 	}
 	if p, ok := sections["product"]; ok {
 		cfg.ProductName = p["name"]
+	}
+	if a, ok := sections["acoustic"]; ok {
+		cfg.Speaker = a["speaker"]
 	}
 	return cfg
 }

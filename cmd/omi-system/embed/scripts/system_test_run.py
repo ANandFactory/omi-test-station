@@ -524,15 +524,20 @@ class SystemTestRun:
         }
         self.save_artifact("system_results.json", results_payload)
 
-        from station_config import station_fields, detect_device_id
+        from station_config import station_fields, detect_device_id, device_fields
         stn = station_fields()
+        dev = device_fields()
+        dev_id = dev.get("chip_uid") or dev.get("device_id") or detect_device_id()
+        serial_num = dev.get("serial", "")
 
         manifest = {
             "run_id": self.run_id,
             "timestamp": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
             "stage": "system",
             "purpose": "Production firmware system tests — BLE services, audio stream, time sync, battery",
-            "device_id": detect_device_id(),
+            "device_id": dev_id,
+            "serial_number": serial_num,
+            "hardware_ids": dev.get("hardware_ids", {}),
             "board": BOARD_NAME,
             "firmware": f"v{self.fw_version}" if self.fw_version and not self.fw_version.startswith("MFG") else self.fw_version,
             "fw_hash": "",
