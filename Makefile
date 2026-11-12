@@ -411,9 +411,9 @@ af-releases:
 af-release:
 	@test -n "$(VERSION)" || { echo "Usage: make af-release PHASE=fct VERSION=v3.0.0 [NOTES='...']"; exit 1; }
 	@pid=$$($(AF_LOOKUP) $(PHASE)); \
-	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE). Valid: provision fct rf acoustic slt system"; exit 1; }; \
+	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE). Valid: provision fct rf acoustic slt system flash-golden"; exit 1; }; \
 	echo "=== Creating release $(PHASE) $(VERSION) ==="; \
-	REF=$$(ssh vps "ssh triassic-4 'cd $(AF_REPO_PATH) && git rev-parse HEAD'" 2>/dev/null); \
+	REF=$$(ssh vps "ssh triassic-4 'cd $(AF_REPO_PATH) && git rev-parse refs/heads/main'" 2>/dev/null); \
 	test -n "$$REF" || { echo "  ERROR: cannot resolve HEAD on triassic-4 — run make af-sync first"; exit 1; }; \
 	echo "  Commit: $$REF"; \
 	RID=$$($(AF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" $(if $(NOTES),notes="$(NOTES)",) 2>&1 \
@@ -426,7 +426,7 @@ af-release:
 
 af-release-all:
 	@test -n "$(VERSION)" || { echo "Usage: make af-release-all VERSION=v3.0.0"; exit 1; }
-	@REF=$$(ssh vps "ssh triassic-4 'cd $(AF_REPO_PATH) && git rev-parse HEAD'" 2>/dev/null); \
+	@REF=$$(ssh vps "ssh triassic-4 'cd $(AF_REPO_PATH) && git rev-parse refs/heads/main'" 2>/dev/null); \
 	test -n "$$REF" || { echo "ERROR: cannot resolve HEAD on triassic-4 — run make af-sync first"; exit 1; }; \
 	echo "Commit: $$REF"; \
 	for phase in provision fct rf acoustic slt system flash-golden; do \
