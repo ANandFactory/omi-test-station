@@ -209,15 +209,19 @@ When bumping versions: update `versions.json`, then rebuild. The Makefile reads 
 
 FCT tests (thresholds, logic, new tests) live in the **firmware** running on the nRF5340, not in the Go station binary. The station is a dumb reader — it sends `autotest` over UART and records what the firmware prints.
 
-### Repos Involved
+### Submodules
 
-| Repo | Role | Location (Mac Mini) |
-|------|------|---------------------|
-| **omi-fct-firmware** | Firmware C source — test logic, thresholds (`src/bom.h`), sensor drivers | `~/.local/omi-fct-firmware/` |
-| **omi-cv1-bsp** | Board Support Package — device tree, pin config, Opus library | `~/.local/omi-cv1-bsp/` |
-| **omi-test-station** | Go station binary — flash, read UART, package results, upload | `~/.local/omi-test-station/` |
+Firmware source lives as git submodules inside this repo:
+
+| Submodule | Path | Role |
+|-----------|------|------|
+| **omi-fct-firmware** | `firmware/fct/` | Firmware C source — test logic, thresholds (`src/bom.h`), sensor drivers |
+| **omi-cv1-bsp** | `firmware/bsp/` | Board Support Package — device tree, pin config, Opus library |
 
 VPS bare repos: `ssh://vps/home/claude/git/<name>.git`
+
+First-time clone: `git clone --recurse-submodules <repo-url>`
+After pull: `git submodule update --init`
 
 ### Build Toolchain (Mac Mini)
 
@@ -228,35 +232,30 @@ VPS bare repos: `ssh://vps/home/claude/git/<name>.git`
 ### Steps to Update FCT Tests
 
 ```bash
-# 1. Edit firmware source
-cd ~/.local/omi-fct-firmware
+# 1. Edit firmware source (inside submodule)
+cd firmware/fct
 vi src/bom.h              # change thresholds
-vi src/main.c             # change test logic
+vi src/autotest.c         # change test logic
 
-# 2. Build firmware (produces hex files)
-make build                # ~60s clean, ~10s incremental
-# Output: build/merged.hex + build/merged_CPUNET.hex
+# 2. Build firmware + embed hex (one command)
+cd ../..                  # back to station root
+make fw-build-fct         # builds from submodule, copies hex to embed/
 
-# 3. Copy hex files into station repo
-cp build/merged.hex       ~/.local/omi-test-station/cmd/omi-fct/embed/merged.hex
-cp build/merged_CPUNET.hex ~/.local/omi-test-station/cmd/omi-fct/embed/merged_CPUNET.hex
-
-# 4. Rebuild Go station binary
-cd ~/.local/omi-test-station
+# 3. Rebuild Go station binary
 make build-fct            # ~1s cached
 
-# 5. Test on hardware
-./build/omi-fct run       # flash + autotest on connected device
+# 4. Test on hardware
+./build/omi-fct all       # flash + autotest on connected device
 ```
 
 ### What Changes Where
 
 | Change | Edit | Needs FW Rebuild |
 |--------|------|-----------------|
-| Test threshold (e.g. mic_hum 30→50%) | `omi-fct-firmware/src/bom.h` | Yes |
-| New test or change test logic | `omi-fct-firmware/src/main.c` | Yes |
-| Station behavior (parsing, upload, pipeline) | `omi-test-station/station/*.go` | No — Go rebuild only |
-| Board definition, pin mapping | `omi-cv1-bsp/` | Yes |
+| Test threshold (e.g. mic_hum 30→50%) | `firmware/fct/src/bom.h` | Yes — `make fw-build-fct` |
+| New test or change test logic | `firmware/fct/src/autotest.c` | Yes — `make fw-build-fct` |
+| Station behavior (parsing, upload, pipeline) | `station/*.go` | No — `make build-fct` only |
+| Board definition, pin mapping | `firmware/bsp/` | Yes — `make fw-build-fct` |
 
 ## Formatting
 

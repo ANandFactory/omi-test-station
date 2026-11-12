@@ -74,7 +74,7 @@ MOCK_VERSION   ?= 3.0.999
         embed-system-firmware update-golden-fw \
         package-provision package-fct package-rf package-acoustic package-slt package-system package-flash-golden \
         package-mfg \
-        fw-build fw-verify qualify \
+        fw-build-fct fw-build fw-verify qualify \
         af-status af-releases af-download af-run af-release af-release-all \
         af-build af-sync af-update-programs af-pipeline
 
@@ -114,6 +114,7 @@ help:
 	@echo "  make af-run PHASE=fct    Extract + run from downloaded package"
 	@echo ""
 	@echo "Firmware:"
+	@echo "  make fw-build-fct                  Build FCT from submodule + embed hex"
 	@echo "  make fw-build FW_VERSION=3.0.24    Build with fwkit (custom MCUboot)"
 	@echo "  make fw-verify FW_VERSION=3.0.24   Verify firmware signature"
 	@echo "  make qualify FW_VERSION=3.0.24     Golden base qualification on HW"
@@ -259,6 +260,27 @@ doctor:
 	@echo "Checking tools..."
 	@which nrfjprog >/dev/null 2>&1 && echo "  nrfjprog: OK" || echo "  nrfjprog: NOT FOUND"
 	@which python3 >/dev/null 2>&1 && echo "  python3: OK" || echo "  python3: NOT FOUND"
+
+# ============================================================================
+#  Firmware Build from Submodules
+# ============================================================================
+#   make fw-build-fct   Build FCT firmware from firmware/fct submodule + embed hex
+#
+# Prerequisites: NCS v2.9.0 + Zephyr SDK 0.16.8 (see firmware/fct/Makefile doctor)
+# Submodules: firmware/fct (omi-fct-firmware), firmware/bsp (omi-cv1-bsp)
+
+FCT_FW_DIR  := firmware/fct
+FCT_BSP_DIR := $(CURDIR)/firmware/bsp
+FCT_EMBED   := cmd/omi-fct/embed
+
+fw-build-fct:
+	@test -f "$(FCT_FW_DIR)/Makefile" || { echo "ERROR: submodule not initialized — run: git submodule update --init"; exit 1; }
+	CMAKE_POLICY_VERSION_MINIMUM=3.5 $(MAKE) -C $(FCT_FW_DIR) build BSP_DIR=$(FCT_BSP_DIR)
+	cp $(FCT_FW_DIR)/build/merged.hex $(FCT_EMBED)/merged.hex
+	cp $(FCT_FW_DIR)/build/merged_CPUNET.hex $(FCT_EMBED)/merged_CPUNET.hex
+	@echo ""
+	@echo "=== FCT firmware built and embedded ==="
+	@ls -lh $(FCT_EMBED)/merged.hex $(FCT_EMBED)/merged_CPUNET.hex
 
 # ============================================================================
 #  Firmware Embedding
