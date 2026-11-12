@@ -233,7 +233,7 @@ func uploadMfgReport(phases []PhaseResult, verdict string, passed, failed int, e
 		},
 	}
 	resultsJSON, _ := json.MarshalIndent(resultsData, "", "  ")
-	os.WriteFile(filepath.Join(runDir, "mfg_results.json"), resultsJSON, 0644)
+	os.WriteFile(filepath.Join(runDir, "manufacturing_results.json"), resultsJSON, 0644)
 
 	manifest := station.RunManifest{
 		RunID:          runName,
