@@ -387,6 +387,11 @@ package-system:
 package-flash-golden:
 	$(call package_phase,./cmd/omi-flash-golden,omi-flash-golden,flash-golden)
 
+# Per-phase program IDs for mfg bundle — each sub-binary uploads to its own program.
+# The builder passes PROGRAM_ID=<Manufacturing program>, but sub-binaries need their own.
+# Go ldflags last-wins: appending a second -X for the same var overrides the first.
+mfg_pid_override = -X '$(GOMOD)/station.ProgramID=$$($(AF_LOOKUP) $(1))' -X '$(GOMOD)/station.ReleaseID='
+
 # $(call do_mfg_build,goos,goarch)
 define do_mfg_build
 	$(eval _suffix := $(if $(filter windows,$(1)),.exe,))
@@ -401,15 +406,20 @@ define do_mfg_build
 		_fgah=$$(sha256sum cmd/omi-flash-golden/embed/merged.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged.hex 2>/dev/null); _fgah=$${_fgah%% *}; \
 		_fgnh=$$(sha256sum cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null); _fgnh=$${_fgnh%% *}; \
 	fi; \
-	echo "    omi-provision..." && \
-	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,provision)" \
-		-o "$$_tmp/$(_dirname)/omi-provision$(_suffix)" ./cmd/omi-provision/ && \
-	echo "    omi-fct..." && \
-	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,fct)" \
-		-o "$$_tmp/$(_dirname)/omi-fct$(_suffix)" ./cmd/omi-fct/ && \
-	echo "    omi-flash-golden..." && \
+	_prov_pid=$$($(AF_LOOKUP) provision); \
+	_fct_pid=$$($(AF_LOOKUP) fct); \
+	_fg_pid=$$($(AF_LOOKUP) flash-golden); \
+	echo "    omi-provision (pid=$$_prov_pid)..." && \
 	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build \
-		-ldflags "$(call ldflags_for,flash-golden) -X '$(GOMOD)/station.HashAppHex=$$_fgah' -X '$(GOMOD)/station.HashNetHex=$$_fgnh'" \
+		-ldflags "$(call ldflags_for,provision) -X '$(GOMOD)/station.ProgramID=$$_prov_pid' -X '$(GOMOD)/station.ReleaseID='" \
+		-o "$$_tmp/$(_dirname)/omi-provision$(_suffix)" ./cmd/omi-provision/ && \
+	echo "    omi-fct (pid=$$_fct_pid)..." && \
+	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build \
+		-ldflags "$(call ldflags_for,fct) -X '$(GOMOD)/station.ProgramID=$$_fct_pid' -X '$(GOMOD)/station.ReleaseID='" \
+		-o "$$_tmp/$(_dirname)/omi-fct$(_suffix)" ./cmd/omi-fct/ && \
+	echo "    omi-flash-golden (pid=$$_fg_pid)..." && \
+	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build \
+		-ldflags "$(call ldflags_for,flash-golden) -X '$(GOMOD)/station.ProgramID=$$_fg_pid' -X '$(GOMOD)/station.ReleaseID=' -X '$(GOMOD)/station.HashAppHex=$$_fgah' -X '$(GOMOD)/station.HashNetHex=$$_fgnh'" \
 		-o "$$_tmp/$(_dirname)/omi-flash-golden$(_suffix)" ./cmd/omi-flash-golden/ && \
 	echo "    omi-mfg..." && \
 	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build -ldflags "-s -w -X 'main.Version=$(call phase_ver,mfg)'" \
