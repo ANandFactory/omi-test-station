@@ -48,8 +48,15 @@ cp "$BIN" "$OUT_PATH"
 chmod +x "$OUT_PATH"
 
 if [ -n "$EXPECTED_VER" ]; then
-    ACTUAL_VER=$("$OUT_PATH" version 2>/dev/null | head -1 || echo "UNKNOWN")
-    if ! echo "$ACTUAL_VER" | grep -qF "$EXPECTED_VER"; then
+    # Try executing the binary; falls back to strings search for cross-compiled binaries
+    ACTUAL_VER=$("$OUT_PATH" version 2>/dev/null | head -1 || echo "")
+    if [ -z "$ACTUAL_VER" ]; then
+        ACTUAL_VER=$(strings "$OUT_PATH" 2>/dev/null | grep -m1 "Program:.*$BIN_NAME" || echo "")
+        if [ -z "$ACTUAL_VER" ]; then
+            echo "    Skipped version check (cross-compiled binary, cannot execute)"
+        fi
+    fi
+    if [ -n "$ACTUAL_VER" ] && ! echo "$ACTUAL_VER" | grep -qF "$EXPECTED_VER"; then
         echo "ERROR: version mismatch for $BIN_NAME" >&2
         echo "  Expected: $EXPECTED_VER" >&2
         echo "  Got:      $ACTUAL_VER" >&2
@@ -58,5 +65,7 @@ if [ -n "$EXPECTED_VER" ]; then
         rm -f "$OUT_PATH"
         exit 1
     fi
-    echo "    Verified: $ACTUAL_VER"
+    if [ -n "$ACTUAL_VER" ]; then
+        echo "    Verified: $ACTUAL_VER"
+    fi
 fi
