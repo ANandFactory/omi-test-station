@@ -458,6 +458,19 @@ class SystemTestRun:
         collect_s = 10
 
         try:
+            # Verify service cache is populated, reconnect if not (macOS CoreBluetooth race)
+            try:
+                _ = self.client.services
+            except Exception:
+                print("  Service cache empty, reconnecting...")
+                try:
+                    await self.client.disconnect()
+                except Exception:
+                    pass
+                await asyncio.sleep(1)
+                await self._refresh_address()
+                self.client = await self._connect(timeout=30)
+
             codec_data = await self.client.read_gatt_char(AUDIO_CODEC_UUID)
             codec_id = codec_data[0] if codec_data else -1
 
@@ -624,6 +637,18 @@ class SystemTestRun:
             await asyncio.sleep(1)
 
             # Phase 4: Reconnect and sync stored audio
+            # BT toggle + debug reset to get a fresh advertising window (SD data survives reset).
+            # --reset (debug reset) works even with APPROTECT; --pinreset does NOT.
+            print("  [OFFLINE] BT toggle + debug reset for reconnection...")
+            subprocess.run(["blueutil", "--power", "0"], capture_output=True)
+            await asyncio.sleep(2)
+            subprocess.run(["blueutil", "--power", "1"], capture_output=True)
+            await asyncio.sleep(3)
+            subprocess.run(["nrfjprog", "--reset", "-f", "NRF53", "--coprocessor", "CP_APPLICATION"],
+                           capture_output=True)
+            subprocess.run(["pkill", "-9", "-f", "nrfjprog"], capture_output=True)
+            subprocess.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
+            await asyncio.sleep(6)
             print("  [OFFLINE] Reconnecting...")
             await self._refresh_address()
             self.client = await self._connect(timeout=30)
@@ -1071,16 +1096,19 @@ async def main():
     print("\n[1/8] Boot Log")
     run.test_boot_log()
 
-    # Reset device to restart the 20s BLE advertising window.
-    # Must happen AFTER UART (boot_log) and right BEFORE BLE scan
-    # to maximize the time available for scan + connect.
+    # Toggle BT (clears macOS CoreBluetooth stale cache) then debug-reset device
+    # (restarts 20s BLE advertising window; debug reset works even with APPROTECT).
     import subprocess as _sp
-    print("\n  Resetting device for BLE advertising window...")
+    print("\n  Toggling BT + resetting device...")
+    _sp.run(["blueutil", "--power", "0"], capture_output=True)
+    await asyncio.sleep(2)
+    _sp.run(["blueutil", "--power", "1"], capture_output=True)
+    await asyncio.sleep(2)
     _sp.run(["nrfjprog", "--reset", "-f", "NRF53", "--coprocessor", "CP_APPLICATION"],
             capture_output=True)
     _sp.run(["pkill", "-9", "-f", "nrfjprog"], capture_output=True)
     _sp.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
-    await asyncio.sleep(3)
+    await asyncio.sleep(5)
 
     print("\n[2/8] BLE Advertising")
     await run.test_ble_advertising()
