@@ -636,7 +636,7 @@ af-run:
 
 af-update-programs:
 	@echo "=== Updating program build configs on platform ==="
-	@for phase in fct rf acoustic slt system flash-golden; do \
+	@for phase in fct rf acoustic slt system flash-golden mfg; do \
 		pid=$$($(AF_LOOKUP) $$phase); \
 		if [ -z "$$pid" ]; then \
 			echo "  $$phase: (not registered — skipping)"; \

@@ -108,29 +108,31 @@ func cmdAll(args []string) int {
 		if configPath != "" && !phase.NoConfig {
 			phaseArgs = append(phaseArgs, "-config", configPath)
 		}
-		if station.AgePublicKey == "" && !phase.NoConfig {
-			phaseArgs = append(phaseArgs, "-no-upload")
-		}
 		for _, a := range args {
 			if a != "--config" && !strings.HasPrefix(a, "--config=") {
 				phaseArgs = append(phaseArgs, a)
 			}
 		}
 
-		exitCode := runBinary(binPath, phaseArgs)
+		result := runBinary(binPath, phaseArgs)
 		dur := time.Since(phaseStart)
 
 		r := PhaseResult{
 			Name:     phase.Name,
 			Binary:   phase.Binary,
 			Version:  getBinaryVersion(binPath),
-			ExitCode: exitCode,
+			ExitCode: result.ExitCode,
 			Duration: dur.Seconds(),
 		}
 
-		if exitCode != 0 {
+		phaseFailed := result.ExitCode != 0 || result.DetectedFail
+		if phaseFailed {
 			r.Verdict = "FAIL"
-			r.Error = fmt.Sprintf("exit code %d", exitCode)
+			if result.ExitCode != 0 {
+				r.Error = fmt.Sprintf("exit code %d", result.ExitCode)
+			} else {
+				r.Error = "test failures detected in output"
+			}
 			allPass = false
 			failed++
 		} else {
@@ -141,7 +143,7 @@ func cmdAll(args []string) int {
 		results = append(results, r)
 		fmt.Println()
 
-		if exitCode != 0 {
+		if phaseFailed {
 			fmt.Printf("  %s FAILED — stopping pipeline.\n\n", phase.Name)
 			break
 		}
@@ -176,7 +178,12 @@ func cmdAll(args []string) int {
 }
 
 func uploadMfgReport(phases []PhaseResult, verdict string, passed, failed int, elapsed time.Duration, startTime time.Time) {
-	if station.UploadURL == "" || station.AgePublicKey == "" {
+	if station.UploadURL == "" {
+		return
+	}
+	if station.AgePublicKey == "" {
+		fmt.Println("\n  Manufacturing report NOT uploaded — AGE key not embedded.")
+		fmt.Println("  Build omi-mfg through the platform to enable encrypted uploads.")
 		return
 	}
 
@@ -302,7 +309,14 @@ func runSinglePhase(phase PhaseSpec, args []string) int {
 		}
 	}
 
-	return runBinary(binPath, phaseArgs)
+	result := runBinary(binPath, phaseArgs)
+	if result.ExitCode != 0 {
+		return result.ExitCode
+	}
+	if result.DetectedFail {
+		return 1
+	}
+	return 0
 }
 
 func cmdDoctor(args []string) int {
@@ -355,9 +369,15 @@ func cmdDoctor(args []string) int {
 	}
 
 	if station.UploadURL != "" {
-		fmt.Printf("  [OK]   Upload — %s\n", station.UploadURL)
+		fmt.Printf("  [OK]   Upload URL — %s\n", station.UploadURL)
 	} else {
-		fmt.Printf("  [WARN] Upload — not configured (results won't upload)\n")
+		fmt.Printf("  [WARN] Upload URL — not configured (results won't upload)\n")
+	}
+
+	if station.AgePublicKey != "" {
+		fmt.Printf("  [OK]   AGE key — configured (mfg report will encrypt + upload)\n")
+	} else {
+		fmt.Printf("  [WARN] AGE key — not embedded (mfg report won't upload; sub-programs may still upload with their own keys)\n")
 	}
 
 	fmt.Println()
@@ -380,7 +400,12 @@ func cleanupJLink() {
 	time.Sleep(2 * time.Second)
 }
 
-func runBinary(binPath string, args []string) int {
+type RunResult struct {
+	ExitCode     int
+	DetectedFail bool
+}
+
+func runBinary(binPath string, args []string) RunResult {
 	cmd := exec.Command(binPath, args...)
 	cmd.Dir = filepath.Dir(binPath)
 	cmd.Env = append(os.Environ(), "OMI_MFG_ORCHESTRATED=1")
@@ -390,22 +415,28 @@ func runBinary(binPath string, args []string) int {
 
 	if err := cmd.Start(); err != nil {
 		fmt.Fprintf(os.Stderr, "  failed to start %s: %v\n", filepath.Base(binPath), err)
-		return 1
+		return RunResult{ExitCode: 1}
 	}
 
+	var result RunResult
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 	for scanner.Scan() {
-		fmt.Printf("  %s\n", scanner.Text())
+		line := scanner.Text()
+		fmt.Printf("  %s\n", line)
+		if strings.Contains(line, "Overall: FAIL") {
+			result.DetectedFail = true
+		}
 	}
 
 	if err := cmd.Wait(); err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
-			return exitErr.ExitCode()
+			result.ExitCode = exitErr.ExitCode()
+		} else {
+			result.ExitCode = 1
 		}
-		return 1
 	}
-	return 0
+	return result
 }
 
 func findBinDir() string {
