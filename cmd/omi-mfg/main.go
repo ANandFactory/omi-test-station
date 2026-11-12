@@ -398,6 +398,11 @@ func cleanupJLink() {
 	exec.Command("pkill", "-9", "-f", "jlinkarm").Run()
 	exec.Command("pkill", "-9", "-f", "JLinkGUIServer").Run()
 	time.Sleep(2 * time.Second)
+	// Read UICR to establish a fresh J-Link connection.
+	// A --reset would leave a firmware-less device (post-provision) in
+	// a bad state, causing UART timeouts in the next phase.
+	exec.Command("nrfjprog", "--memrd", "0x00FF8200", "--n", "4").Run()
+	time.Sleep(1 * time.Second)
 }
 
 type RunResult struct {
