@@ -1,10 +1,12 @@
 package station
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -71,6 +73,33 @@ func CmdDoctor() {
 			return fmt.Sprintf("%s (no version tag — dev build)", v), 1
 		}
 		return v, 0
+	})
+
+	check("Binary checksum", func() (string, int) {
+		exe, err := os.Executable()
+		if err != nil {
+			return fmt.Sprintf("cannot find own binary: %v", err), 1
+		}
+		exe, err = filepath.EvalSymlinks(exe)
+		if err != nil {
+			return fmt.Sprintf("cannot resolve path: %v", err), 1
+		}
+		data, err := os.ReadFile(exe)
+		if err != nil {
+			return fmt.Sprintf("cannot read binary: %v", err), 1
+		}
+		hash := fmt.Sprintf("%x", sha256.Sum256(data))
+		return fmt.Sprintf("sha256:%s (%s)", hash, filepath.Base(exe)), 0
+	})
+
+	check("Firmware integrity", func() (string, int) {
+		if HashAppHex == "" {
+			return "no hashes embedded (dev build — skipping verification)", 1
+		}
+		if err := VerifyEmbeddedAssets(); err != nil {
+			return fmt.Sprintf("MISMATCH — %v", err), 2
+		}
+		return fmt.Sprintf("APP sha256:%s… NET sha256:%s… — verified", HashAppHex[:16], HashNetHex[:16]), 0
 	})
 
 	check("nrfjprog", func() (string, int) {
