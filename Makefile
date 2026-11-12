@@ -269,8 +269,8 @@ doctor:
 # Prerequisites: NCS v2.9.0 + Zephyr SDK 0.16.8 (see firmware/fct/Makefile doctor)
 # Submodules: firmware/fct (omi-fct-firmware), firmware/bsp (omi-cv1-bsp)
 
-FCT_FW_DIR  := firmware/fct
-FCT_BSP_DIR := $(CURDIR)/firmware/bsp
+FCT_FW_DIR  := firmware/omi-fct-firmware
+FCT_BSP_DIR := $(CURDIR)/firmware/omi-cv1-bsp
 FCT_EMBED   := cmd/omi-fct/embed
 
 fw-build-fct:

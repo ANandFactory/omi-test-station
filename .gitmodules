@@ -1,6 +1,6 @@
-[submodule "firmware/fct"]
-	path = firmware/fct
+[submodule "firmware/omi-fct-firmware"]
+	path = firmware/omi-fct-firmware
 	url = ssh://vps/home/claude/git/omi-fct-firmware.git
-[submodule "firmware/bsp"]
-	path = firmware/bsp
+[submodule "firmware/omi-cv1-bsp"]
+	path = firmware/omi-cv1-bsp
 	url = ssh://vps/home/claude/git/omi-cv1-bsp.git

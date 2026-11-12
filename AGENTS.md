@@ -215,8 +215,8 @@ Firmware source lives as git submodules inside this repo:
 
 | Submodule | Path | Role |
 |-----------|------|------|
-| **omi-fct-firmware** | `firmware/fct/` | Firmware C source — test logic, thresholds (`src/bom.h`), sensor drivers |
-| **omi-cv1-bsp** | `firmware/bsp/` | Board Support Package — device tree, pin config, Opus library |
+| **omi-fct-firmware** | `firmware/omi-fct-firmware/` | Firmware C source — test logic, thresholds (`src/bom.h`), sensor drivers |
+| **omi-cv1-bsp** | `firmware/omi-cv1-bsp/` | Board Support Package — device tree, pin config, Opus library |
 
 VPS bare repos: `ssh://vps/home/claude/git/<name>.git`
 
@@ -233,7 +233,7 @@ After pull: `git submodule update --init`
 
 ```bash
 # 1. Edit firmware source (inside submodule)
-cd firmware/fct
+cd firmware/omi-fct-firmware
 vi src/bom.h              # change thresholds
 vi src/autotest.c         # change test logic
 
@@ -252,10 +252,10 @@ make build-fct            # ~1s cached
 
 | Change | Edit | Needs FW Rebuild |
 |--------|------|-----------------|
-| Test threshold (e.g. mic_hum 30→50%) | `firmware/fct/src/bom.h` | Yes — `make fw-build-fct` |
-| New test or change test logic | `firmware/fct/src/autotest.c` | Yes — `make fw-build-fct` |
+| Test threshold (e.g. mic_hum 30→50%) | `firmware/omi-fct-firmware/src/bom.h` | Yes — `make fw-build-fct` |
+| New test or change test logic | `firmware/omi-fct-firmware/src/autotest.c` | Yes — `make fw-build-fct` |
 | Station behavior (parsing, upload, pipeline) | `station/*.go` | No — `make build-fct` only |
-| Board definition, pin mapping | `firmware/bsp/` | Yes — `make fw-build-fct` |
+| Board definition, pin mapping | `firmware/omi-cv1-bsp/` | Yes — `make fw-build-fct` |
 
 ## Formatting
 
