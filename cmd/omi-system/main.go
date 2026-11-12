@@ -90,6 +90,8 @@ func main() {
 			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
 			os.Exit(1)
 		}
+	case "describe":
+		station.CmdDescribe()
 	case "doctor":
 		station.CmdDoctor()
 		checkPython()
