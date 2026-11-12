@@ -15,6 +15,7 @@ func CmdDoctor() {
 	phase := ActivePhase()
 	fmt.Printf("=== %s doctor (%s) ===\n\n", phase.BinaryName, phase.FullName)
 
+	isPlatform := AgePublicKey != "" || AuthToken != ""
 	pass, warn, fail := 0, 0, 0
 
 	check := func(name string, fn func() (string, int)) {
@@ -29,6 +30,8 @@ func CmdDoctor() {
 		case 2:
 			fmt.Printf("  [FAIL] %s — %s\n", name, detail)
 			fail++
+		case 3:
+			fmt.Printf("  [ — ]  %s — %s\n", name, detail)
 		}
 	}
 
@@ -48,21 +51,30 @@ func CmdDoctor() {
 
 	check("Encryption key", func() (string, int) {
 		if AgePublicKey == "" {
-			return "not set — results will NOT be encrypted (dev build)", 2
+			if isPlatform {
+				return "not set — results will NOT be encrypted", 2
+			}
+			return "local mode (platform builds encrypt automatically)", 3
 		}
 		return fmt.Sprintf("age X25519 (%s...)", AgePublicKey[:20]), 0
 	})
 
 	check("Upload URL", func() (string, int) {
 		if UploadURL == "" {
-			return "not set — results won't upload", 2
+			if isPlatform {
+				return "not set — results won't upload", 2
+			}
+			return "local mode (platform builds upload automatically)", 3
 		}
 		return UploadURL, 0
 	})
 
 	check("Auth token", func() (string, int) {
 		if AuthToken == "" {
-			return "not set — uploads will be rejected", 2
+			if isPlatform {
+				return "not set — uploads will be rejected", 2
+			}
+			return "local mode (platform builds include auth)", 3
 		}
 		return fmt.Sprintf("%s...%s", AuthToken[:8], AuthToken[len(AuthToken)-4:]), 0
 	})
@@ -154,7 +166,10 @@ func CmdDoctor() {
 
 	check("Server connectivity", func() (string, int) {
 		if UploadURL == "" {
-			return "skipped (no upload URL)", 1
+			if isPlatform {
+				return "skipped (no upload URL)", 1
+			}
+			return "local mode (no server needed)", 3
 		}
 		client := &http.Client{Timeout: 10 * time.Second}
 		base := strings.TrimSuffix(UploadURL, "/upload")

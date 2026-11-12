@@ -3,7 +3,7 @@
 # Quick start:
 #   make help              Show all targets
 #   make doctor            Check prerequisites
-#   make run-fct           Build + flash + run FCT tests (dev, no upload)
+#   make run-fct           Build + flash + run FCT tests
 #   make run-all           Run all 6 phases sequentially
 #   make af-build          Trigger AnandFactory platform build
 
@@ -90,7 +90,7 @@ help:
 	@echo "  make build-fct           Build omi-fct binary"
 	@echo "  make build-mfg           Build omi-mfg orchestrator"
 	@echo "  make build-all           Build all phase binaries + mfg"
-	@echo "  make run-fct             Build + flash + run FCT (no upload)"
+	@echo "  make run-fct             Build + flash + run FCT"
 	@echo "  make run-fct NO_FLASH=1  Build + run tests only (skip flash)"
 	@echo "  make run-rf              Build + flash + run RF"
 	@echo "  make run-acoustic        Build + flash + run Acoustic"
@@ -127,7 +127,7 @@ help:
 	@echo "  make clean               Remove build/"
 	@echo "  make embed-system-firmware  Copy FW + scripts into system embed dir"
 	@echo ""
-	@echo "Dev run defaults: NO_UPLOAD=1 (no upload). Override: make run-fct NO_UPLOAD="
+	@echo "Dev builds auto-skip encrypt + upload (no platform credentials)."
 	@echo "Results land in ./runs/"
 
 .DEFAULT_GOAL := help
@@ -192,15 +192,13 @@ build-all: build-provision build-fct build-rf build-acoustic build-slt build-sys
 build: build-all
 
 # ============================================================================
-#  Dev Run (build + run locally, no AnandFactory)
+#  Dev Run (build + run locally)
 # ============================================================================
 #
-# NO_UPLOAD=1 by default — dev runs don't upload to platform.
-# To upload:  make run-fct NO_UPLOAD=
+# Local builds auto-skip encrypt + upload (no platform credentials).
 # To skip flash: make run-fct NO_FLASH=1
 
 NO_FLASH  ?=
-NO_UPLOAD ?= 1
 DEV_ARGS  ?=
 
 define dev_run
@@ -209,7 +207,6 @@ define dev_run
 	$(MAKE) build-$(1)
 	$(BUILDDIR)/omi-$(1) all \
 		$(if $(NO_FLASH),--no-flash,) \
-		$(if $(filter 1,$(NO_UPLOAD)),--no-upload,) \
 		$(DEV_ARGS)
 endef
 
