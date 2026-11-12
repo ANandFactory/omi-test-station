@@ -594,9 +594,10 @@ af-download:
 	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE). Valid: fct rf acoustic slt system mfg"; exit 1; }; \
 	echo "=== Downloading $(PHASE) build ($(TARGET_OS)) ==="; \
 	$(AF_CLI) --org gettop stations download "$(AF_STATION)" "$(TARGET_OS)" --program "$$pid" 2>&1 | tail -1; \
-	mv -f station-$(AF_STATION_SHORT)-$(TARGET_OS).zip $(AF_DL_DIR)/station-$(PHASE)-$(TARGET_OS).zip 2>/dev/null \
-		&& echo "  Saved to $(AF_DL_DIR)/station-$(PHASE)-$(TARGET_OS).zip" \
-		|| { echo "  ERROR: Download failed — trigger a build first: make af-build"; exit 1; }
+	DL=$$(ls -t omi-*-$(PHASE)-*.zip station-$(AF_STATION_SHORT)-$(TARGET_OS).zip 2>/dev/null | head -1); \
+	test -n "$$DL" || { echo "  ERROR: Download failed — trigger a build first: make af-build"; exit 1; }; \
+	mv -f "$$DL" $(AF_DL_DIR)/station-$(PHASE)-$(TARGET_OS).zip \
+		&& echo "  Saved to $(AF_DL_DIR)/station-$(PHASE)-$(TARGET_OS).zip"
 
 af-run:
 	@test -n "$(PHASE)" || { echo "Usage: make af-run PHASE=fct|rf|acoustic|slt|system"; exit 1; }; \
