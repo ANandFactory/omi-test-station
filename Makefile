@@ -147,11 +147,13 @@ build-system:
 
 build-flash-golden:
 	@mkdir -p $(BUILDDIR)
-	$(eval FG_APP_HASH := $(shell (sha256sum cmd/omi-flash-golden/embed/merged.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged.hex 2>/dev/null) | cut -c1-64))
-	$(eval FG_NET_HASH := $(shell (sha256sum cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null) | cut -c1-64))
+	@FG_APP_HASH=$$(sha256sum cmd/omi-flash-golden/embed/merged.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged.hex 2>/dev/null); \
+	FG_APP_HASH=$${FG_APP_HASH%% *}; \
+	FG_NET_HASH=$$(sha256sum cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null); \
+	FG_NET_HASH=$${FG_NET_HASH%% *}; \
 	go build -ldflags "$(call ldflags_for,flash-golden) \
-	  -X '$(GOMOD)/station.HashAppHex=$(FG_APP_HASH)' \
-	  -X '$(GOMOD)/station.HashNetHex=$(FG_NET_HASH)'" \
+	  -X '$(GOMOD)/station.HashAppHex=$$FG_APP_HASH' \
+	  -X '$(GOMOD)/station.HashNetHex=$$FG_NET_HASH'" \
 	  -o $(BUILDDIR)/omi-flash-golden ./cmd/omi-flash-golden/
 	@echo "Built: $(BUILDDIR)/omi-flash-golden (v$(call phase_ver,flash-golden))"
 
