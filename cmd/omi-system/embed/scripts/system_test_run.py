@@ -701,17 +701,27 @@ class SystemTestRun:
                       f"used={ring_status['used_bytes']}, free={ring_status['free_bytes']}")
 
             # Then get detailed ring info via CMD_INFO (requires SD to be ready)
-            ring_info_result[0] = None
-            ack_event.clear()
-            await self.client.write_gatt_char(write_char, bytes([CMD_RING_INFO]))
-            try:
-                await asyncio.wait_for(ack_event.wait(), timeout=8)
-            except asyncio.TimeoutError:
-                pass
-            probe_info = parse_ring_info(ring_info_result[0]) if ring_info_result[0] else None
+            # Retry up to 5 times — firmware waits up to 5s per attempt for SD mount,
+            # and the mobile app has the same timeout. SD mount can take 10-15s after
+            # BLE connect triggers sd_request_power(true).
+            probe_info = None
+            for attempt in range(5):
+                ring_info_result[0] = None
+                ack_event.clear()
+                await self.client.write_gatt_char(write_char, bytes([CMD_RING_INFO]))
+                try:
+                    await asyncio.wait_for(ack_event.wait(), timeout=8)
+                except asyncio.TimeoutError:
+                    pass
+                probe_info = parse_ring_info(ring_info_result[0]) if ring_info_result[0] else None
+                if probe_info:
+                    break
+                if attempt < 4:
+                    print(f"  [OFFLINE] Ring info attempt {attempt+1} failed (SD still mounting?), retrying in 2s...")
+                    await asyncio.sleep(2)
             if not probe_info:
                 r.verdict = "SKIP"
-                r.details = "SD card not available (ring info probe timed out — hardware may not have SD card)"
+                r.details = "SD card not available (ring info probe failed after 5 attempts)"
                 r.duration_ms = int((time.time() - t0) * 1000)
                 await self.client.stop_notify(write_char)
                 self.add_result(r); return
@@ -747,9 +757,12 @@ class SystemTestRun:
             await asyncio.sleep(1)
 
             # Phase 4: Reconnect and sync stored audio
-            # BT toggle + debug reset to get a fresh advertising window (SD data survives reset).
-            # --reset (debug reset) works even with APPROTECT; --pinreset does NOT.
-            print("  [OFFLINE] BT toggle + debug reset for reconnection...")
+            # NO debug reset — hard reset kills unflushed SD batch buffers.
+            # The mobile app just disconnects and reconnects; the device keeps
+            # advertising after disconnect. BT toggle clears CoreBluetooth cache.
+            print("  [OFFLINE] Waiting for SD flush before reconnect...")
+            await asyncio.sleep(8)
+            print("  [OFFLINE] BT toggle for reconnection (no device reset)...")
             subprocess.run(["blueutil", "--power", "0"], capture_output=True)
             await asyncio.sleep(2)
             subprocess.run(["blueutil", "--power", "1"], capture_output=True)
@@ -758,11 +771,6 @@ class SystemTestRun:
                 _bt_check = subprocess.run(["blueutil", "--power"], capture_output=True, text=True)
                 if _bt_check.stdout.strip() == "1":
                     break
-            subprocess.run(["nrfjprog", "--reset", "-f", "NRF53", "--coprocessor", "CP_APPLICATION"],
-                           capture_output=True)
-            subprocess.run(["pkill", "-9", "-f", "nrfjprog"], capture_output=True)
-            subprocess.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
-            await asyncio.sleep(8)
             print("  [OFFLINE] Reconnecting...")
             await self._refresh_address()
             self.client = await self._connect(timeout=30)
@@ -1264,6 +1272,9 @@ async def main():
 
     print("\n[4/8] Device Information Service")
     await run.test_ble_dis()
+
+    subprocess.run(["SwitchAudioSource", "-s", "Mac mini Speakers"], capture_output=True)
+    subprocess.run(["osascript", "-e", "set volume output volume 70"], capture_output=True)
 
     print("\n[5/8] BLE Audio Stream (with speech + transcription)")
     await run.test_ble_audio_stream()
