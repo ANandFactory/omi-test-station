@@ -262,6 +262,7 @@ func parseResultLine(line string) (station.TestResult, bool) {
 	r.Measured = parseNumOrString(parts[3])
 	r.LowerLimit = parseNumOrString(parts[4])
 	r.UpperLimit = parseNumOrString(parts[5])
+	r.Comparator = station.InferComparator(r.Measured, r.LowerLimit, r.UpperLimit)
 
 	if d, err := strconv.Atoi(parts[7]); err == nil {
 		r.DurationMs = d
@@ -344,6 +345,7 @@ func runBLESuite(scriptsDir, uartPort, runDir, bleName string, packets, duration
 			Measured:   readKbps,
 			LowerLimit: 50,
 			UpperLimit: "",
+			Comparator: "GTE",
 			Units:      "kbps",
 			Detail:     fmt.Sprintf("read=%.1f write=%.1f kbps", readKbps, writeKbps),
 		})
@@ -359,6 +361,7 @@ func runBLESuite(scriptsDir, uartPort, runDir, bleName string, packets, duration
 			Measured:   perPct,
 			LowerLimit: "",
 			UpperLimit: 1.0,
+			Comparator: "LTE",
 			Units:      "%",
 			Detail:     fmt.Sprintf("%.0f/%.0f packets", received, sent),
 		})
@@ -373,6 +376,7 @@ func runBLESuite(scriptsDir, uartPort, runDir, bleName string, packets, duration
 			Measured:   durS,
 			LowerLimit: stab["target_s"],
 			UpperLimit: "",
+			Comparator: "GTE",
 			Units:      "s",
 			Detail:     fmt.Sprintf("%.1fs, %.1f%% writes OK", durS, successPct),
 		})
@@ -380,9 +384,10 @@ func runBLESuite(scriptsDir, uartPort, runDir, bleName string, packets, duration
 
 	if bond, ok := wats["bond_pair"].(map[string]interface{}); ok {
 		results = append(results, station.TestResult{
-			TestID:  "ble_bond",
-			Verdict: strVal(bond["verdict"]),
-			Detail:  "connect > pair > verify > disconnect > reconnect > verify > unbond",
+			TestID:     "ble_bond",
+			Verdict:    strVal(bond["verdict"]),
+			Comparator: "BOOL",
+			Detail:     "connect > pair > verify > disconnect > reconnect > verify > unbond",
 		})
 	}
 

@@ -57,6 +57,8 @@ func main() {
 			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
 			os.Exit(1)
 		}
+	case "describe":
+		station.CmdDescribe()
 	case "doctor":
 		station.CmdDoctor()
 		checkPython()
@@ -82,6 +84,7 @@ func printUsage() {
 	fmt.Println("  upload     Upload encrypted results")
 	fmt.Println("  releases   List releases")
 	fmt.Println("  ports      Show serial ports")
+	fmt.Println("  describe   Show embedded contents, versions, and checksums")
 	fmt.Println("  doctor     Check prerequisites")
 	fmt.Println("  info       Show station info")
 	fmt.Println("  version    Show version")

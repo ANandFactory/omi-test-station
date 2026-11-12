@@ -71,6 +71,8 @@ func main() {
 			fmt.Fprintf(os.Stderr, "upload: %v\n", err)
 			os.Exit(1)
 		}
+	case "describe":
+		station.CmdDescribe()
 	case "doctor":
 		station.CmdDoctor()
 	case "ports":
@@ -158,6 +160,7 @@ func cmdAll(args []string) error {
 			Measured:   appHashFull,
 			LowerLimit: appHashFull,
 			UpperLimit: appHashFull,
+			Comparator: "EQ",
 			Units:      "sha256",
 			DurationMs: flashDur,
 			Detail:     "APP core (MCUboot bootloader + application) flashed and verified via nrfjprog --verify",
@@ -168,6 +171,7 @@ func cmdAll(args []string) error {
 			Measured:   netHashFull,
 			LowerLimit: netHashFull,
 			UpperLimit: netHashFull,
+			Comparator: "EQ",
 			Units:      "sha256",
 			DurationMs: flashDur,
 			Detail:     "NET core flashed and verified via nrfjprog --verify",
@@ -179,6 +183,7 @@ func cmdAll(args []string) error {
 			Measured:   "failed",
 			LowerLimit: appHashFull,
 			UpperLimit: appHashFull,
+			Comparator: "EQ",
 			Units:      "sha256",
 			DurationMs: flashDur,
 			Detail:     flashErr.Error(),
@@ -189,6 +194,7 @@ func cmdAll(args []string) error {
 			Measured:   "failed",
 			LowerLimit: netHashFull,
 			UpperLimit: netHashFull,
+			Comparator: "EQ",
 			Units:      "sha256",
 			DurationMs: flashDur,
 			Detail:     flashErr.Error(),
@@ -210,6 +216,7 @@ func cmdAll(args []string) error {
 				Measured:   postFlashSerial,
 				LowerLimit: preFlashSerial,
 				UpperLimit: preFlashSerial,
+				Comparator: "EQ",
 				Units:      "serial",
 				DurationMs: int(time.Since(uicrStart).Milliseconds()),
 				Detail:     "UICR provisioned serial intact after golden flash",
@@ -221,6 +228,7 @@ func cmdAll(args []string) error {
 				Measured:   postFlashSerial,
 				LowerLimit: preFlashSerial,
 				UpperLimit: preFlashSerial,
+				Comparator: "EQ",
 				Units:      "serial",
 				DurationMs: int(time.Since(uicrStart).Milliseconds()),
 				Detail:     fmt.Sprintf("UICR serial changed: %s → %s", preFlashSerial, postFlashSerial),
@@ -232,6 +240,7 @@ func cmdAll(args []string) error {
 				Measured:   "empty",
 				LowerLimit: preFlashSerial,
 				UpperLimit: preFlashSerial,
+				Comparator: "EQ",
 				Units:      "serial",
 				DurationMs: int(time.Since(uicrStart).Milliseconds()),
 				Detail:     "UICR serial lost — device must be re-provisioned",
@@ -407,6 +416,7 @@ Commands:
   flash       Flash production firmware to device (preserves UICR serial)
   all         Full pipeline: flash → verify → encrypt → upload
   upload      Upload encrypted .age run to server
+  describe    Show embedded contents, firmware versions, and checksums
   doctor      Check prerequisites (nrfjprog, J-Link)
   ports       List available serial ports
   info        Show station identity, firmware hashes, security config

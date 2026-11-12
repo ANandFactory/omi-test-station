@@ -20,6 +20,7 @@ type TestResult struct {
 	Measured   any    `json:"measured"`
 	LowerLimit any    `json:"lower_limit"`
 	UpperLimit any    `json:"upper_limit"`
+	Comparator string `json:"comparator"`
 	Units      string `json:"units"`
 	DurationMs int    `json:"duration_ms"`
 	Detail     string `json:"detail"`
@@ -525,6 +526,7 @@ func parseResultLine(line string) (TestResult, bool) {
 	r.Measured = parseNumOrString(parts[3])
 	r.LowerLimit = parseNumOrString(parts[4])
 	r.UpperLimit = parseNumOrString(parts[5])
+	r.Comparator = InferComparator(r.Measured, r.LowerLimit, r.UpperLimit)
 
 	if d, err := strconv.Atoi(parts[7]); err == nil {
 		r.DurationMs = d
@@ -559,6 +561,29 @@ func parseNumOrString(s string) any {
 		return f
 	}
 	return s
+}
+
+func InferComparator(measured, lower, upper any) string {
+	ms := fmt.Sprintf("%v", measured)
+	ls := fmt.Sprintf("%v", lower)
+	us := fmt.Sprintf("%v", upper)
+
+	if ms == "true" || ms == "false" {
+		return "BOOL"
+	}
+	if ls == "" && us == "" {
+		return ""
+	}
+	if ls == us {
+		return "EQ"
+	}
+	if ls != "" && us != "" {
+		return "RANGE"
+	}
+	if ls != "" {
+		return "GTE"
+	}
+	return "LTE"
 }
 
 func FirstNonEmpty(vals ...string) string {

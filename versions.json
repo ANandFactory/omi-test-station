@@ -1,14 +1,14 @@
 {
-  "station": "2.9.0",
+  "station": "2.10.0",
   "firmware": "3.0.27",
   "phases": {
     "provision": "2.9.0",
-    "fct": "2.9.0",
+    "fct": "2.10.1",
     "rf": "2.9.0",
     "acoustic": "2.9.0",
     "slt": "2.9.0",
     "system": "2.9.0",
-    "flash-golden": "2.2.0",
+    "flash-golden": "2.3.0",
     "mfg": "1.0.6"
   },
   "programs": {
@@ -29,13 +29,13 @@
     },
     "fct": {
       "program_id": "8b2b4615-a514-49a0-9913-8035af1ce623",
-      "release_id": "473caf5e-1deb-4624-9f6c-ff7f7f91fe14",
-      "version": "v2.9.0"
+      "release_id": "4e4201bb-bc37-4cf9-8cfa-b3b979ac5e7b",
+      "version": "v2.10.1"
     },
     "flash-golden": {
       "program_id": "c5d1347c-f0b6-45db-aa51-3073c2a6b82e",
-      "release_id": "9a42a5ad-53c1-445c-be25-8742ad09d2f3",
-      "version": "v2.2.0"
+      "release_id": "ededf185-971d-4b87-9d8f-a600e48f2e6c",
+      "version": "v2.3.0"
     }
   }
 }

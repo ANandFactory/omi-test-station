@@ -130,17 +130,14 @@ func patchUpload(patches []string) error {
 
 	fmt.Printf("Uploading %d patch(es) for %s...\n", len(patches), phase.Name)
 
-	client := &http.Client{Timeout: 120 * time.Second}
-	req, err := http.NewRequest("POST", endpoint, &body)
-	if err != nil {
-		return err
+	headers := map[string]string{
+		"Content-Type": writer.FormDataContentType(),
 	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
 	if AuthToken != "" {
-		req.Header.Set("Authorization", "Bearer "+AuthToken)
+		headers["Authorization"] = "Bearer " + AuthToken
 	}
 
-	resp, err := client.Do(req)
+	resp, err := httpDoWithRetry("POST", endpoint, body.Bytes(), headers, 120*time.Second)
 	if err != nil {
 		return fmt.Errorf("upload failed: %w", err)
 	}

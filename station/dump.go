@@ -135,16 +135,12 @@ func dumpBinary(baseURL, token, phaseID, version, outputDir string) error {
 
 // downloadArtifact downloads a file and returns the saved path.
 func downloadArtifact(url, token, outputDir, filename string) (string, error) {
-	client := &http.Client{Timeout: 300 * time.Second}
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
-		return "", fmt.Errorf("create request: %w", err)
-	}
+	headers := map[string]string{}
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		headers["Authorization"] = "Bearer " + token
 	}
 
-	resp, err := client.Do(req)
+	resp, err := httpDoWithRetry("GET", url, nil, headers, 300*time.Second)
 	if err != nil {
 		return "", fmt.Errorf("download failed: %w", err)
 	}
@@ -259,16 +255,12 @@ func CmdReleases(args []string) error {
 	tpID := resolveProgramID(phase)
 	endpoint := fmt.Sprintf("%s/api/v1/programs/%s/releases", url, tpID)
 
-	client := &http.Client{Timeout: 30 * time.Second}
-	req, err := http.NewRequest("GET", endpoint, nil)
-	if err != nil {
-		return err
-	}
+	headers := map[string]string{}
 	if tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+		headers["Authorization"] = "Bearer " + tok
 	}
 
-	resp, err := client.Do(req)
+	resp, err := httpDoWithRetry("GET", endpoint, nil, headers, 30*time.Second)
 	if err != nil {
 		return fmt.Errorf("request failed: %w", err)
 	}

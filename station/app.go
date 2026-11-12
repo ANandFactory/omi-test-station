@@ -84,6 +84,8 @@ func Run(phase PhaseConfig, app, net []byte) {
 			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
 			os.Exit(1)
 		}
+	case "describe":
+		CmdDescribe()
 	case "doctor":
 		CmdDoctor()
 	case "info":
@@ -187,7 +189,8 @@ Commands:
   run         Run %s tests over UART, encrypt + save to runs/
   all         Full pipeline: flash → run → encrypt → upload
   upload      Upload encrypted .age run to server
-%s  doctor      Check prerequisites (nrfjprog, J-Link, UART, server)
+%s  describe    Show embedded contents, firmware versions, and checksums
+  doctor      Check prerequisites (nrfjprog, J-Link, UART, server)
   ports       List available serial ports
   info        Show station identity, firmware hashes, security config
   version     Print version

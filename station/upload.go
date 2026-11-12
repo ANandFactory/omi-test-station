@@ -87,19 +87,16 @@ func UploadFile(agePath, serverURL, token string) error {
 		return fmt.Errorf("close multipart: %w", err)
 	}
 
-	client := &http.Client{Timeout: 120 * time.Second}
-	req, err := http.NewRequest("POST", serverURL, &body)
-	if err != nil {
-		return fmt.Errorf("create request: %w", err)
+	headers := map[string]string{
+		"Content-Type":  writer.FormDataContentType(),
+		"X-Station-ID":  StationID,
+		"X-FCT-Version": ReleaseVersionString(),
 	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.Header.Set("X-Station-ID", StationID)
-	req.Header.Set("X-FCT-Version", ReleaseVersionString())
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		headers["Authorization"] = "Bearer " + token
 	}
 
-	resp, err := client.Do(req)
+	resp, err := httpDoWithRetry("POST", serverURL, body.Bytes(), headers, 120*time.Second)
 	if err != nil {
 		return fmt.Errorf("upload failed: %w", err)
 	}

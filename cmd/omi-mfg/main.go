@@ -46,6 +46,8 @@ func main() {
 		os.Exit(runSinglePhase(mfgPhases[1], args))
 	case "flash-golden":
 		os.Exit(runSinglePhase(mfgPhases[2], args))
+	case "describe":
+		os.Exit(cmdDescribe(args))
 	case "doctor":
 		os.Exit(cmdDoctor(args))
 	case "version":
@@ -363,6 +365,53 @@ func cmdDoctor(args []string) int {
 	return 0
 }
 
+func cmdDescribe(args []string) int {
+	binDir := findBinDir()
+
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Println("  omi-mfg describe — Manufacturing Package Contents")
+	fmt.Println(strings.Repeat("=", 60))
+
+	fmt.Printf("\n  omi-mfg v%s\n", Version)
+	if exe, err := os.Executable(); err == nil {
+		if exe, err = filepath.EvalSymlinks(exe); err == nil {
+			if data, err := os.ReadFile(exe); err == nil {
+				hash := fmt.Sprintf("%x", sha256.Sum256(data))
+				fmt.Printf("  SHA256: %s\n", hash)
+				fmt.Printf("  Size:   %.1f KB\n", float64(len(data))/1024)
+			}
+		}
+	}
+	fmt.Printf("  Binary dir: %s\n", binDir)
+
+	for i, phase := range mfgPhases {
+		fmt.Printf("\n%s\n", strings.Repeat("-", 60))
+		fmt.Printf("  [%d/%d] %s (%s)\n", i+1, len(mfgPhases), phase.Name, phase.Binary)
+		fmt.Printf("%s\n\n", strings.Repeat("-", 60))
+
+		binPath := filepath.Join(binDir, phase.Binary)
+		if _, err := os.Stat(binPath); err != nil {
+			fmt.Printf("  [MISSING] %s not found\n", phase.Binary)
+			continue
+		}
+
+		if data, err := os.ReadFile(binPath); err == nil {
+			hash := fmt.Sprintf("%x", sha256.Sum256(data))
+			fmt.Printf("  SHA256: %s\n", hash)
+			fmt.Printf("  Size:   %.1f KB\n\n", float64(len(data))/1024)
+		}
+
+		cmd := exec.Command(binPath, "describe")
+		cmd.Dir = filepath.Dir(binPath)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		cmd.Run()
+	}
+
+	fmt.Printf("\n%s\n", strings.Repeat("=", 60))
+	return 0
+}
+
 func cleanupJLink() {
 	exec.Command("pkill", "-9", "-f", "nrfjprog").Run()
 	exec.Command("pkill", "-9", "-f", "jlinkarm").Run()
@@ -486,6 +535,7 @@ Commands:
   provision      Run only the Provision phase
   fct            Run only the FCT phase
   flash-golden   Run only the Flash Golden phase
+  describe       Show contents of all binaries (versions, checksums, firmware)
   doctor         Check all prerequisites (calls each sub-program's doctor)
   version        Print version of omi-mfg and all phase binaries
   help           Print this help
