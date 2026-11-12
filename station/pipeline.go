@@ -104,12 +104,13 @@ func CmdAll(args []string) error {
 	if err != nil {
 		return fmt.Errorf("encrypt: %w", err)
 	}
-	fmt.Printf("  Encrypted: %s\n", agePath)
-
-	if err := os.RemoveAll(runDir); err != nil {
-		fmt.Fprintf(os.Stderr, "  warning: could not remove plaintext dir: %v\n", err)
-	} else {
-		fmt.Println("  Plaintext removed")
+	if agePath != runDir {
+		fmt.Printf("  Encrypted: %s\n", agePath)
+		if err := os.RemoveAll(runDir); err != nil {
+			fmt.Fprintf(os.Stderr, "  warning: could not remove plaintext dir: %v\n", err)
+		} else {
+			fmt.Println("  Plaintext removed")
+		}
 	}
 	fmt.Println()
 	step++

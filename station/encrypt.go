@@ -16,8 +16,8 @@ import (
 
 func EncryptRunDir(runDir string) (string, error) {
 	if AgePublicKey == "" {
-		return "", fmt.Errorf("no age public key burned into binary — cannot encrypt\n\n" +
-			"Build with: make package-fct ... AGE_PUBLIC_KEY=age1...")
+		fmt.Println("  No age key — skipping encryption (dev mode)")
+		return runDir, nil
 	}
 
 	recipient, err := age.ParseX25519Recipient(AgePublicKey)

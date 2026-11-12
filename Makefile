@@ -19,15 +19,20 @@ GOARCH       ?=
 # Read per-phase version: $(call phase_ver,<phase>)
 phase_ver = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['phases'].get('$(1)','dev'))" 2>/dev/null || echo "dev")
 
+# Read per-phase program ID: $(call program_id,<phase>)
+program_id = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['programs'].get('$(1)',''))" 2>/dev/null)
+
 # Read mfg_bundle config: $(call mfg_field,<sub-phase>,<field>)
 # e.g. $(call mfg_field,fct,program_id) → 8b2b4615-...
 #      $(call mfg_field,fct,version) → v2.9.0
 mfg_field = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['mfg_bundle']['$(1)']['$(2)'])" 2>/dev/null)
 
 # Station identity — injected at build time via -ldflags
-STATION_ID       ?=
-STATION_LOCATION ?=
-STATION_OPERATOR ?=
+# Defaults enable zero-friction local dev: `make run-fct` just works.
+# Override for production: make build-fct STATION_ID=FCT-SZ-01 ...
+STATION_ID       ?= DEV
+STATION_LOCATION ?= local
+STATION_OPERATOR ?= dev
 UPLOAD_URL       ?=
 AGE_PUBLIC       ?=
 AUTH_TOKEN       ?=
@@ -49,13 +54,14 @@ BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.UploadURL=$(UPLOAD_URL)' \
   -X '$(GOMOD)/station.AgePublicKey=$(AGE_PUBLIC)' \
   -X '$(GOMOD)/station.AuthToken=$(AUTH_TOKEN)' \
-  -X '$(GOMOD)/station.ProgramID=$(PROGRAM_ID)' \
   -X '$(GOMOD)/station.AFProductID=$(AF_PRODUCT_ID)' \
   -X '$(GOMOD)/station.AFRevisionID=$(AF_REVISION_ID)' \
   -X '$(GOMOD)/station.StationOnlyFlag=$(STATION_ONLY)' \
   -X '$(GOMOD)/station.ReleaseID=$(RELEASE_ID)'
 
-ldflags_for = $(BASE_LDFLAGS) -X '$(GOMOD)/station.ProgramVersion=$(if $(PROGRAM_VERSION),$(PROGRAM_VERSION),$(call phase_ver,$(1)))'
+ldflags_for = $(BASE_LDFLAGS) \
+  -X '$(GOMOD)/station.ProgramID=$(if $(PROGRAM_ID),$(PROGRAM_ID),$(call program_id,$(1)))' \
+  -X '$(GOMOD)/station.ProgramVersion=$(if $(PROGRAM_VERSION),$(PROGRAM_VERSION),$(call phase_ver,$(1)))'
 
 FWKIT_DIR      := $(shell cd .. && pwd)/omi-fwkit
 FW_DIR         := $(CURDIR)/firmware
