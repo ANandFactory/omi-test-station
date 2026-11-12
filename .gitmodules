@@ -4,3 +4,12 @@
 [submodule "firmware/omi-cv1-bsp"]
 	path = firmware/omi-cv1-bsp
 	url = ssh://vps/home/claude/git/omi-cv1-bsp.git
+[submodule "firmware/omi-rf-firmware"]
+	path = firmware/omi-rf-firmware
+	url = ssh://vps/home/claude/git/omi-rf-firmware.git
+[submodule "firmware/omi-acoustic-firmware"]
+	path = firmware/omi-acoustic-firmware
+	url = ssh://vps/home/claude/git/omi-acoustic-firmware.git
+[submodule "firmware/omi-slt-firmware"]
+	path = firmware/omi-slt-firmware
+	url = ssh://vps/home/claude/git/omi-slt-firmware.git

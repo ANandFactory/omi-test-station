@@ -74,7 +74,8 @@ MOCK_VERSION   ?= 3.0.999
         embed-system-firmware update-golden-fw \
         package-provision package-fct package-rf package-acoustic package-slt package-system package-flash-golden \
         package-mfg \
-        fw-build-fct fw-build fw-verify qualify \
+        fw-build-fct fw-build-rf fw-build-acoustic fw-build-slt fw-build-all \
+        fw-build fw-verify qualify \
         af-status af-releases af-download af-run af-release af-release-all \
         af-build af-sync af-update-programs af-pipeline
 
@@ -115,6 +116,10 @@ help:
 	@echo ""
 	@echo "Firmware:"
 	@echo "  make fw-build-fct                  Build FCT from submodule + embed hex"
+	@echo "  make fw-build-rf                   Build RF from submodule + embed hex"
+	@echo "  make fw-build-acoustic             Build Acoustic from submodule + embed hex"
+	@echo "  make fw-build-slt                  Build SLT from submodule + embed hex"
+	@echo "  make fw-build-all                  Build all 4 test firmwares"
 	@echo "  make fw-build FW_VERSION=3.0.24    Build with fwkit (custom MCUboot)"
 	@echo "  make fw-verify FW_VERSION=3.0.24   Verify firmware signature"
 	@echo "  make qualify FW_VERSION=3.0.24     Golden base qualification on HW"
@@ -264,23 +269,35 @@ doctor:
 # ============================================================================
 #  Firmware Build from Submodules
 # ============================================================================
-#   make fw-build-fct   Build FCT firmware from firmware/fct submodule + embed hex
+#   make fw-build-fct        Build FCT firmware + embed hex
+#   make fw-build-rf         Build RF firmware + embed hex
+#   make fw-build-acoustic   Build Acoustic firmware + embed hex
+#   make fw-build-slt        Build SLT firmware + embed hex
+#   make fw-build-all        Build all 4 test firmwares
 #
-# Prerequisites: NCS v2.9.0 + Zephyr SDK 0.16.8 (see firmware/fct/Makefile doctor)
-# Submodules: firmware/fct (omi-fct-firmware), firmware/bsp (omi-cv1-bsp)
+# Prerequisites: NCS v2.9.0 + Zephyr SDK 0.16.8 (see firmware/omi-fct-firmware/Makefile doctor)
+# Submodules: firmware/omi-{fct,rf,acoustic,slt}-firmware + firmware/omi-cv1-bsp
 
-FCT_FW_DIR  := firmware/omi-fct-firmware
-FCT_BSP_DIR := $(CURDIR)/firmware/omi-cv1-bsp
-FCT_EMBED   := cmd/omi-fct/embed
+BSP_DIR_ABS := $(CURDIR)/firmware/omi-cv1-bsp
 
-fw-build-fct:
-	@test -f "$(FCT_FW_DIR)/Makefile" || { echo "ERROR: submodule not initialized — run: git submodule update --init"; exit 1; }
-	CMAKE_POLICY_VERSION_MINIMUM=3.5 $(MAKE) -C $(FCT_FW_DIR) build BSP_DIR=$(FCT_BSP_DIR)
-	cp $(FCT_FW_DIR)/build/merged.hex $(FCT_EMBED)/merged.hex
-	cp $(FCT_FW_DIR)/build/merged_CPUNET.hex $(FCT_EMBED)/merged_CPUNET.hex
+# Generic build rule: $(1)=phase name, $(2)=submodule dir, $(3)=embed dir
+define fw_build_phase
+fw-build-$(1):
+	@test -f "firmware/$(2)/Makefile" || { echo "ERROR: submodule not initialized — run: git submodule update --init"; exit 1; }
+	CMAKE_POLICY_VERSION_MINIMUM=3.5 $$(MAKE) -C firmware/$(2) build BSP_DIR=$$(BSP_DIR_ABS)
+	cp firmware/$(2)/build/merged.hex cmd/omi-$(1)/embed/merged.hex
+	cp firmware/$(2)/build/merged_CPUNET.hex cmd/omi-$(1)/embed/merged_CPUNET.hex
 	@echo ""
-	@echo "=== FCT firmware built and embedded ==="
-	@ls -lh $(FCT_EMBED)/merged.hex $(FCT_EMBED)/merged_CPUNET.hex
+	@echo "=== $(1) firmware built and embedded ==="
+	@ls -lh cmd/omi-$(1)/embed/merged.hex cmd/omi-$(1)/embed/merged_CPUNET.hex
+endef
+
+$(eval $(call fw_build_phase,fct,omi-fct-firmware))
+$(eval $(call fw_build_phase,rf,omi-rf-firmware))
+$(eval $(call fw_build_phase,acoustic,omi-acoustic-firmware))
+$(eval $(call fw_build_phase,slt,omi-slt-firmware))
+
+fw-build-all: fw-build-fct fw-build-rf fw-build-acoustic fw-build-slt
 
 # ============================================================================
 #  Firmware Embedding
