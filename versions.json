@@ -9,7 +9,7 @@
     "slt": "2.9.0",
     "system": "2.9.0",
     "flash-golden": "2.2.0",
-    "mfg": "1.0.4"
+    "mfg": "1.0.5"
   },
   "programs": {
     "provision": "f7dc6a58-d754-4699-9890-207fd65735f5",
