@@ -109,11 +109,7 @@ func cmdAll(args []string) int {
 		if configPath != "" && !phase.NoConfig {
 			phaseArgs = append(phaseArgs, "-config", configPath)
 		}
-		for _, a := range args {
-			if a != "--config" && !strings.HasPrefix(a, "--config=") {
-				phaseArgs = append(phaseArgs, a)
-			}
-		}
+		phaseArgs = append(phaseArgs, filterArgs(args)...)
 
 		result := runBinary(binPath, phaseArgs)
 		dur := time.Since(phaseStart)
@@ -304,11 +300,7 @@ func runSinglePhase(phase PhaseSpec, args []string) int {
 	if configPath != "" && !phase.NoConfig {
 		phaseArgs = append(phaseArgs, "-config", configPath)
 	}
-	for _, a := range args {
-		if a != "--config" && !strings.HasPrefix(a, "--config=") {
-			phaseArgs = append(phaseArgs, a)
-		}
-	}
+	phaseArgs = append(phaseArgs, filterArgs(args)...)
 
 	result := runBinary(binPath, phaseArgs)
 	if result.ExitCode != 0 {
@@ -322,133 +314,61 @@ func runSinglePhase(phase PhaseSpec, args []string) int {
 
 func cmdDoctor(args []string) int {
 	binDir := findBinDir()
-	pass, warn, fail := 0, 0, 0
 
-	check := func(name string, fn func() (string, int)) {
-		detail, status := fn()
-		switch status {
-		case 0:
-			fmt.Printf("  [OK]   %s — %s\n", name, detail)
-			pass++
-		case 1:
-			fmt.Printf("  [WARN] %s — %s\n", name, detail)
-			warn++
-		case 2:
-			fmt.Printf("  [FAIL] %s — %s\n", name, detail)
-			fail++
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Println("  omi-mfg doctor — Manufacturing Pipeline Health Check")
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Printf("\n  Binary directory: %s\n\n", binDir)
+
+	// Self-check: version + checksum
+	fmt.Printf("  omi-mfg v%s\n", Version)
+	if exe, err := os.Executable(); err == nil {
+		if exe, err = filepath.EvalSymlinks(exe); err == nil {
+			if data, err := os.ReadFile(exe); err == nil {
+				hash := fmt.Sprintf("%x", sha256.Sum256(data))
+				fmt.Printf("  checksum: sha256:%s\n", hash)
+			}
 		}
 	}
 
-	fmt.Printf("=== omi-mfg doctor ===\n\n")
-	fmt.Printf("Binary directory: %s\n\n", binDir)
+	anyFail := false
 
-	check("omi-mfg version", func() (string, int) {
-		return fmt.Sprintf("v%s", Version), 0
-	})
+	for i, phase := range mfgPhases {
+		fmt.Printf("\n%s\n", strings.Repeat("-", 60))
+		fmt.Printf("  [%d/%d] %s (%s)\n", i+1, len(mfgPhases), phase.Name, phase.Binary)
+		fmt.Printf("%s\n\n", strings.Repeat("-", 60))
 
-	check("omi-mfg checksum", func() (string, int) {
-		exe, err := os.Executable()
-		if err != nil {
-			return fmt.Sprintf("cannot find own binary: %v", err), 1
+		binPath := filepath.Join(binDir, phase.Binary)
+		if _, err := os.Stat(binPath); err != nil {
+			fmt.Printf("  [FAIL] %s — binary not found at %s\n", phase.Binary, binPath)
+			anyFail = true
+			continue
 		}
-		exe, err = filepath.EvalSymlinks(exe)
-		if err != nil {
-			return fmt.Sprintf("cannot resolve path: %v", err), 1
-		}
-		data, err := os.ReadFile(exe)
-		if err != nil {
-			return fmt.Sprintf("cannot read binary: %v", err), 1
-		}
-		hash := fmt.Sprintf("%x", sha256.Sum256(data))
-		return fmt.Sprintf("sha256:%s", hash), 0
-	})
 
-	fmt.Println()
-	fmt.Println("Phase binaries:")
-
-	for _, phase := range mfgPhases {
-		check(phase.Binary+" version", func() (string, int) {
-			binPath := filepath.Join(binDir, phase.Binary)
-			if _, err := os.Stat(binPath); err != nil {
-				return "not found", 2
-			}
-			ver := getBinaryVersion(binPath)
-			return ver, 0
-		})
-		check(phase.Binary+" checksum", func() (string, int) {
-			binPath := filepath.Join(binDir, phase.Binary)
-			data, err := os.ReadFile(binPath)
-			if err != nil {
-				return "cannot read", 2
-			}
+		// Checksum
+		if data, err := os.ReadFile(binPath); err == nil {
 			hash := fmt.Sprintf("%x", sha256.Sum256(data))
-			return fmt.Sprintf("sha256:%s", hash), 0
-		})
+			fmt.Printf("  checksum: sha256:%s\n\n", hash)
+		}
+
+		// Run the sub-program's own doctor command
+		cmd := exec.Command(binPath, "doctor")
+		cmd.Dir = filepath.Dir(binPath)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			anyFail = true
+		}
 	}
 
-	fmt.Println()
-	fmt.Println("Tools:")
-
-	check("nrfjprog", func() (string, int) {
-		path, err := exec.LookPath("nrfjprog")
-		if err != nil {
-			return "not in PATH", 2
-		}
-		out, _ := exec.Command("nrfjprog", "--version").Output()
-		ver := strings.TrimSpace(strings.Split(string(out), "\n")[0])
-		if ver != "" {
-			return ver, 0
-		}
-		return path, 0
-	})
-
-	check("J-Link probe", func() (string, int) {
-		out, err := exec.Command("nrfjprog", "--ids").CombinedOutput()
-		if err != nil {
-			return "no probes detected", 2
-		}
-		ids := strings.TrimSpace(string(out))
-		if ids == "" {
-			return "no probes detected", 2
-		}
-		return fmt.Sprintf("S/N %s", strings.Split(ids, "\n")[0]), 0
-	})
-
-	fmt.Println()
-	fmt.Println("Configuration:")
-
-	check("Config file", func() (string, int) {
-		configPath := findConfig(args)
-		if configPath != "" {
-			return configPath, 0
-		}
-		return "no config.toml found (phases will use defaults)", 1
-	})
-
-	check("Upload URL", func() (string, int) {
-		if station.UploadURL != "" {
-			return station.UploadURL, 0
-		}
-		return "not configured (results won't upload)", 1
-	})
-
-	check("AGE key", func() (string, int) {
-		if station.AgePublicKey != "" {
-			return "configured (mfg report will encrypt + upload)", 0
-		}
-		return "not embedded (mfg report won't upload; sub-programs may still upload with their own keys)", 1
-	})
-
-	fmt.Printf("\n  %d passed, %d warnings, %d failed\n", pass, warn, fail)
-	if fail > 0 {
-		fmt.Println("\n  Fix FAIL items before running.")
+	fmt.Printf("\n%s\n", strings.Repeat("=", 60))
+	if anyFail {
+		fmt.Println("  Some sub-program checks failed — fix issues above.")
+		fmt.Println(strings.Repeat("=", 60))
 		return 1
 	}
-	if warn > 0 {
-		fmt.Println("\n  Ready to manufacture (warnings are non-blocking).")
-	} else {
-		fmt.Println("\n  All checks passed — ready to manufacture!")
-	}
+	fmt.Println("  All sub-programs healthy — ready to manufacture!")
+	fmt.Println(strings.Repeat("=", 60))
 	return 0
 }
 
@@ -538,6 +458,26 @@ func findConfig(args []string) string {
 	return ""
 }
 
+func filterArgs(args []string) []string {
+	var out []string
+	skip := false
+	for _, a := range args {
+		if skip {
+			skip = false
+			continue
+		}
+		if a == "--config" {
+			skip = true
+			continue
+		}
+		if strings.HasPrefix(a, "--config=") {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 func checkBinaries(binDir string) []string {
 	var missing []string
 	for _, phase := range mfgPhases {
@@ -598,12 +538,19 @@ Commands:
   provision      Run only the Provision phase
   fct            Run only the FCT phase
   flash-golden   Run only the Flash Golden phase
-  doctor         Check prerequisites (binaries, J-Link, config)
+  doctor         Check all prerequisites (calls each sub-program's doctor)
   version        Print version of omi-mfg and all phase binaries
   help           Print this help
 
-Options:
+Options (passed through to sub-programs):
   --config <file>   Config file path (default: config.toml in binary dir)
+  --jlink <serial>  J-Link serial number (auto-detected if not set)
+  --uart <port>     UART device path (auto-resolved from J-Link if not set)
+  --baud <rate>     UART baud rate (default: 230400)
+  --dut-id <id>     Device under test identifier (default: DUT001)
+  --board <name>    Board name for reports (default: "Omi CV1")
+  --output <dir>    Output directory for runs (default: ./runs)
+  --timeout <sec>   Test timeout in seconds (default: 120)
 
 The pipeline auto-detects J-Link, UART, and device serial.
 Each phase uploads its results independently to the platform.
