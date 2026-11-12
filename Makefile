@@ -56,11 +56,11 @@ FW_DIR         := $(CURDIR)/firmware
 QUALIFY_SCRIPT := scripts/system/golden_base_qualify.py
 MOCK_VERSION   ?= 3.0.999
 
-.PHONY: help build build-provision build-fct build-rf build-acoustic build-slt build-system \
+.PHONY: help build build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-all clean setup doctor \
-        run-provision run-fct run-rf run-acoustic run-slt run-system run-all \
+        run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden run-all \
         embed-system-firmware \
-        package-provision package-fct package-rf package-acoustic package-slt package-system \
+        package-provision package-fct package-rf package-acoustic package-slt package-system package-flash-golden \
         fw-build fw-verify qualify \
         af-status af-releases af-download af-run af-release af-release-all \
         af-build af-sync af-update-programs af-pipeline
@@ -75,14 +75,15 @@ help:
 	@echo "Dev workflow (local build, no platform):"
 	@echo "  make doctor              Check prerequisites (Go, Python, nrfjprog)"
 	@echo "  make build-fct           Build omi-fct binary"
-	@echo "  make build-all           Build all 6 phase binaries"
+	@echo "  make build-all           Build all 7 phase binaries"
 	@echo "  make run-fct             Build + flash + run FCT (no upload)"
 	@echo "  make run-fct NO_FLASH=1  Build + run tests only (skip flash)"
 	@echo "  make run-rf              Build + flash + run RF"
 	@echo "  make run-acoustic        Build + flash + run Acoustic"
 	@echo "  make run-slt             Build + flash + run SLT"
 	@echo "  make run-system          Build + flash + run System"
-	@echo "  make run-all             Run all 6 phases sequentially"
+	@echo "  make run-flash-golden    Build + flash golden production FW"
+	@echo "  make run-all             Run all 7 phases sequentially"
 	@echo ""
 	@echo "AnandFactory platform:"
 	@echo "  make af-pipeline PHASE=fct VERSION=v3.0.0"
@@ -144,7 +145,12 @@ build-system:
 	go build -ldflags "$(call ldflags_for,system)" -o $(BUILDDIR)/omi-system ./cmd/omi-system/
 	@echo "Built: $(BUILDDIR)/omi-system (v$(call phase_ver,system))"
 
-build-all: build-provision build-fct build-rf build-acoustic build-slt build-system
+build-flash-golden:
+	@mkdir -p $(BUILDDIR)
+	go build -ldflags "$(call ldflags_for,flash-golden)" -o $(BUILDDIR)/omi-flash-golden ./cmd/omi-flash-golden/
+	@echo "Built: $(BUILDDIR)/omi-flash-golden (v$(call phase_ver,flash-golden))"
+
+build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden
 	@echo ""
 	@echo "All binaries:"
 	@ls -lh $(BUILDDIR)/omi-*
@@ -193,9 +199,12 @@ run-slt:
 run-system:
 	$(call dev_run,system)
 
-run-all: run-provision run-fct run-rf run-acoustic run-slt run-system
+run-flash-golden:
+	$(call dev_run,flash-golden)
+
+run-all: run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden
 	@echo ""
-	@echo "=== All 6 phases complete ==="
+	@echo "=== All 7 phases complete ==="
 
 # ============================================================================
 #  Setup / Doctor / Clean
@@ -210,7 +219,7 @@ setup:
 
 doctor:
 	@echo "Checking Go builds..."
-	@for phase in provision fct rf acoustic slt system; do \
+	@for phase in provision fct rf acoustic slt system flash-golden; do \
 		go build -o /dev/null ./cmd/omi-$$phase/ && echo "  omi-$$phase: OK" || echo "  omi-$$phase: FAIL"; \
 	done
 	@echo "Checking Python deps..."
@@ -307,6 +316,9 @@ package-slt:
 package-system:
 	$(call package_phase,./cmd/omi-system,omi-system,system)
 
+package-flash-golden:
+	$(call package_phase,./cmd/omi-flash-golden,omi-flash-golden,flash-golden)
+
 # ============================================================================
 #  Firmware Build + Golden Base Qualification
 # ============================================================================
@@ -374,14 +386,18 @@ af-status:
 	@echo ""
 	@printf "  %-12s %-38s %-10s %s\n" "PHASE" "PROGRAM_ID" "LATEST" "STATUS"
 	@printf "  %-12s %-38s %-10s %s\n" "-----" "----------" "------" "------"
-	@for phase in provision fct rf acoustic slt system; do \
+	@for phase in provision fct rf acoustic slt system flash-golden; do \
 		pid=$$($(AF_LOOKUP) $$phase); \
+		if [ -z "$$pid" ]; then \
+			printf "  %-14s %-38s %-10s %s\n" "$$phase" "(not registered)" "—" "—"; \
+			continue; \
+		fi; \
 		info=$$($(AF_CLI) releases latest "$$pid" --json 2>/dev/null \
 			| python3 -Ic "import sys,json; d=json.load(sys.stdin); print(d.get('version','—') + ' ' + d.get('status','—'))" 2>/dev/null \
 			|| echo "— —"); \
 		ver=$$(echo "$$info" | cut -d' ' -f1); \
 		st=$$(echo "$$info" | cut -d' ' -f2); \
-		printf "  %-12s %-38s %-10s %s\n" "$$phase" "$$pid" "$$ver" "$$st"; \
+		printf "  %-14s %-38s %-10s %s\n" "$$phase" "$$pid" "$$ver" "$$st"; \
 	done
 	@echo ""
 	@echo "  Platform: https://platform.anandfactory.com/#revisions/$(AF_REVISION)"
@@ -413,7 +429,7 @@ af-release-all:
 	@REF=$$(ssh vps "ssh triassic-4 'cd $(AF_REPO_PATH) && git rev-parse HEAD'" 2>/dev/null); \
 	test -n "$$REF" || { echo "ERROR: cannot resolve HEAD on triassic-4 — run make af-sync first"; exit 1; }; \
 	echo "Commit: $$REF"; \
-	for phase in provision fct rf acoustic slt system; do \
+	for phase in provision fct rf acoustic slt system flash-golden; do \
 		echo ""; echo "========== Releasing $$phase $(VERSION) =========="; \
 		pid=$$($(AF_LOOKUP) $$phase); \
 		RID=$$($(AF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" 2>&1 \
@@ -487,8 +503,12 @@ af-run:
 
 af-update-programs:
 	@echo "=== Updating program build configs on platform ==="
-	@for phase in fct rf acoustic slt system; do \
+	@for phase in fct rf acoustic slt system flash-golden; do \
 		pid=$$($(AF_LOOKUP) $$phase); \
+		if [ -z "$$pid" ]; then \
+			echo "  $$phase: (not registered — skipping)"; \
+			continue; \
+		fi; \
 		echo "  $$phase ($$pid):"; \
 		$(AF_CLI) programs update "$$pid" \
 			repo_url="$(AF_REPO_PATH)" \

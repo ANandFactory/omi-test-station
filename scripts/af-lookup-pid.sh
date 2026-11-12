@@ -7,6 +7,7 @@ case "$1" in
   rf)        echo "e096e63c-ee86-421d-a8f1-7894396ac479" ;;
   acoustic)  echo "0ca194b4-1d47-411f-a5ca-4354df503cb4" ;;
   slt)       echo "63e1d035-55a8-4f94-b9f7-5a2b85c6450c" ;;
-  system)    echo "e0da1973-c3e2-412f-8d00-8c5d3223d0d9" ;;
-  *)         echo "" ;;
+  system)        echo "e0da1973-c3e2-412f-8d00-8c5d3223d0d9" ;;
+  flash-golden)  echo "" ;;
+  *)             echo "" ;;
 esac
