@@ -224,15 +224,21 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 }
 
 func checkProvisionedUICR(jlinkSerial string) bool {
-	out, err := RunNrfjprog("--memrd", "0x00FF8200", "--n", "4", "-f", "NRF53", "--snr", jlinkSerial)
-	if err != nil {
-		return false
-	}
-	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, "0x00FF8200:") {
-			parts := strings.Fields(strings.SplitN(line, ":", 2)[1])
-			if len(parts) > 0 && strings.TrimSpace(strings.Split(parts[0], "|")[0]) == "4F4D4931" {
-				return true
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			time.Sleep(2 * time.Second)
+		}
+		out, err := RunNrfjprog("--memrd", "0x00FF8200", "--n", "4", "-f", "NRF53", "--snr", jlinkSerial)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "0x00FF8200:") {
+				parts := strings.Fields(strings.SplitN(line, ":", 2)[1])
+				if len(parts) > 0 && strings.TrimSpace(strings.Split(parts[0], "|")[0]) == "4F4D4931" {
+					return true
+				}
+				return false
 			}
 		}
 	}
