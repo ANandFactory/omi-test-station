@@ -11,7 +11,7 @@ Omi CV1 manufacturing test station. One repo, 8 binaries — each binary is a st
 | `omi-rf` | RF | MFG-RF | UART rf_test + BLE host suite |
 | `omi-acoustic` | Acoustic | MFG-ACOUSTIC | UART acoustic commands + speaker playback |
 | `omi-slt` | SLT | MFG-SLT | UART SLT commands (mic→SD, mic→BLE, SD→BLE) |
-| `omi-system` | System | production | BLE host + OTA chain (Python scripts) |
+| `omi-system` | System | production (golden-base) | Production feature tests (GATT, audio, DIS, time sync, battery) + OTA validation |
 | `omi-flash-golden` | Flash Golden | production | J-Link flash APP+NET, verify UICR preserved |
 | `omi-mfg` | Manufacturing | none | Orchestrates: Provision → FCT → Flash Golden |
 
@@ -170,7 +170,7 @@ All phases use APPROTECT-safe nRF5340 flash:
 | RF | yes (APP only) | yes | optional (BLE suite) | no |
 | Acoustic | yes (APP only) | yes | no | yes (tone playback) |
 | SLT | yes (APP+NET) | yes | yes (mic→BLE, SD→BLE) | yes (speech playback) |
-| System | yes (APP+NET) | no | yes (BLE central) | no |
+| System | yes (golden-base APP+NET) | optional (boot log) | yes (feature tests + OTA via BLE) | yes (audio stream test) |
 | Flash Golden | yes (APP+NET) | no | no | no |
 
 ### UICR Serial

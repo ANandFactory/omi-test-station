@@ -294,13 +294,13 @@ func cmdRun(args []string) error {
 	}
 	fmt.Println()
 
-	fmt.Println("--- [2/3] BLE Host Tests (on golden-base) ---")
+	fmt.Println("--- [2/3] Production Feature Tests (on golden-base) ---")
 	bleArgs := []string{
 		"--run-id", rid,
 		"--fw-version", ver,
 	}
 	if err := runPythonScript(workspace, "system_test_run.py", bleArgs, absOutput); err != nil {
-		fmt.Fprintf(os.Stderr, "WARNING: BLE host tests failed: %v\n", err)
+		fmt.Fprintf(os.Stderr, "WARNING: production feature tests failed: %v\n", err)
 	}
 	fmt.Println()
 
@@ -453,7 +453,7 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 		"timestamp":        time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		"program_id":       station.ProgramID,
 		"stage":            "system",
-		"purpose":          "Production firmware system tests — BLE host + OTA chain",
+		"purpose":          "Production firmware system tests — feature validation + OTA",
 		"firmware":         fw,
 		"device_id":        base["device_id"],
 		"serial_number":    serialNumber,
@@ -490,7 +490,7 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 		return err
 	}
 
-	fmt.Printf("  Merged: %d flash + %d BLE + %d OTA = %d total (%dP/%dF/%dS) → %s\n",
+	fmt.Printf("  Merged: %d flash + %d feature + %d OTA = %d total (%dP/%dF/%dS) → %s\n",
 		len(flashGoldenResults), len(bleResults), len(otaResults),
 		len(allResults), passed, failed, skipped, overall)
 	return nil
@@ -705,7 +705,7 @@ Usage:
 
 Commands:
   flash       Flash production firmware to device via nrfjprog + J-Link
-  run         Run System tests: flash golden → BLE host → OTA (golden → mock)
+  run         Run System tests: flash golden → feature tests → OTA (golden → mock)
   all         Full pipeline: run → encrypt → upload
   upload      Upload encrypted .age run to server
   dump        Download firmware or source from AnandFactory platform
