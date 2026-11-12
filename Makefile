@@ -500,10 +500,10 @@ qualify:
 #   make af-run PHASE=fct                    Extract + run from package
 #   make af-update-programs                  Update build configs on platform
 #
-# CLI runs on VPS via SSH (anandfactory binary is Linux-only).
-# Release creation uses full 40-char hash from triassic-4 builder repo.
+# CLI runs locally (darwin-arm64 binary at ~/bin/anandfactory).
+# Builder on triassic-4 clones directly from VPS bare repo.
 
-AF_CLI        := ssh vps /home/claude/bin/anandfactory
+AF_CLI        := $(HOME)/bin/anandfactory
 AF_LOOKUP     := scripts/af-lookup-pid.sh
 AF_REVISION   := ab97a79f-52ad-43d6-a115-ba89e9a53835
 AF_STATION    := 12321560-c45f-4da0-a9b2-ae534753b50b
@@ -544,10 +544,10 @@ af-releases:
 af-release:
 	@test -n "$(VERSION)" || { echo "Usage: make af-release PHASE=fct VERSION=v3.0.0 [NOTES='...']"; exit 1; }
 	@pid=$$($(AF_LOOKUP) $(PHASE)); \
-	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE). Valid: provision fct rf acoustic slt system flash-golden"; exit 1; }; \
+	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE). Valid: provision fct rf acoustic slt system flash-golden mfg"; exit 1; }; \
 	echo "=== Creating release $(PHASE) $(VERSION) ==="; \
-	REF=$$(ssh vps "ssh triassic-4 'cd $(AF_REPO_PATH) && git rev-parse refs/heads/main'" 2>/dev/null); \
-	test -n "$$REF" || { echo "  ERROR: cannot resolve HEAD on triassic-4 — run make af-sync first"; exit 1; }; \
+	REF=$$(ssh vps "cd $(AF_VPS_BARE) && git rev-parse refs/heads/main" 2>/dev/null); \
+	test -n "$$REF" || { echo "  ERROR: cannot resolve HEAD on VPS — push first"; exit 1; }; \
 	echo "  Commit: $$REF"; \
 	RID=$$($(AF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" $(if $(NOTES),notes="$(NOTES)",) 2>&1 \
 		| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
@@ -559,8 +559,8 @@ af-release:
 
 af-release-all:
 	@test -n "$(VERSION)" || { echo "Usage: make af-release-all VERSION=v3.0.0"; exit 1; }
-	@REF=$$(ssh vps "ssh triassic-4 'cd $(AF_REPO_PATH) && git rev-parse refs/heads/main'" 2>/dev/null); \
-	test -n "$$REF" || { echo "ERROR: cannot resolve HEAD on triassic-4 — run make af-sync first"; exit 1; }; \
+	@REF=$$(ssh vps "cd $(AF_VPS_BARE) && git rev-parse refs/heads/main" 2>/dev/null); \
+	test -n "$$REF" || { echo "ERROR: cannot resolve HEAD on VPS — push first"; exit 1; }; \
 	echo "Commit: $$REF"; \
 	for phase in provision fct rf acoustic slt system flash-golden; do \
 		echo ""; echo "========== Releasing $$phase $(VERSION) =========="; \
@@ -572,22 +572,9 @@ af-release-all:
 	done
 	@echo ""; echo "=== All phases released: $(VERSION) ==="
 
-af-sync:
-	@echo "=== Syncing omi-test-station → VPS → triassic-4 ==="
-	@echo "  [1/3] Pushing to VPS bare repo..."
-	@git push origin main --tags 2>&1 | sed 's/^/    /'
-	@echo "  [2/3] Syncing VPS → triassic-4..."
-	@ssh vps "cd $(AF_VPS_BARE) && git push triassic4 main --tags" 2>&1 | sed 's/^/    /'
-	@echo "  [3/3] Verifying triassic-4 HEAD..."
-	@LOCAL_HEAD=$$(git rev-parse --short HEAD); \
-	REMOTE_HEAD=$$(ssh vps "ssh triassic-4 'cd $(AF_REPO_PATH) && git log --oneline -1 main'" 2>/dev/null | cut -d' ' -f1); \
-	echo "    Local:     $$LOCAL_HEAD"; \
-	echo "    triassic4: $$REMOTE_HEAD"; \
-	if [ "$$LOCAL_HEAD" = "$$REMOTE_HEAD" ]; then \
-		echo "  SYNCED."; \
-	else \
-		echo "  WARNING: Heads differ — check push output above."; \
-	fi
+af-push:
+	@echo "=== Pushing to VPS ==="
+	@git push origin main --tags 2>&1 | sed 's/^/  /'
 
 af-build:
 	@pid=$$($(AF_LOOKUP) $(PHASE)); \
@@ -600,11 +587,10 @@ af-build:
 af-download:
 	@mkdir -p $(AF_DL_DIR)
 	@pid=$$($(AF_LOOKUP) $(PHASE)); \
-	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE). Valid: fct rf acoustic slt system"; exit 1; }; \
+	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE). Valid: fct rf acoustic slt system mfg"; exit 1; }; \
 	echo "=== Downloading $(PHASE) build ($(TARGET_OS)) ==="; \
-	ssh vps "rm -f /home/claude/station-$(AF_STATION_SHORT)-$(TARGET_OS).zip && \
-		/home/claude/bin/anandfactory --org gettop stations download $(AF_STATION) $(TARGET_OS) --program $$pid" 2>&1 | tail -1; \
-	scp vps:/home/claude/station-$(AF_STATION_SHORT)-$(TARGET_OS).zip $(AF_DL_DIR)/station-$(PHASE)-$(TARGET_OS).zip \
+	$(AF_CLI) --org gettop stations download "$(AF_STATION)" "$(TARGET_OS)" --program "$$pid" 2>&1 | tail -1; \
+	mv -f station-$(AF_STATION_SHORT)-$(TARGET_OS).zip $(AF_DL_DIR)/station-$(PHASE)-$(TARGET_OS).zip 2>/dev/null \
 		&& echo "  Saved to $(AF_DL_DIR)/station-$(PHASE)-$(TARGET_OS).zip" \
 		|| { echo "  ERROR: Download failed — trigger a build first: make af-build"; exit 1; }
 
@@ -634,9 +620,11 @@ af-run:
 	BINDIR=$$(dirname "$$BIN"); \
 	cd "$$BINDIR" && "./omi-$(PHASE)" doctor && echo "" && "./omi-$(PHASE)" all
 
+AF_VPS_REPO   := claude@100.125.36.102:$(AF_VPS_BARE)
+
 af-update-programs:
 	@echo "=== Updating program build configs on platform ==="
-	@for phase in fct rf acoustic slt system flash-golden mfg; do \
+	@for phase in provision fct rf acoustic slt system flash-golden; do \
 		pid=$$($(AF_LOOKUP) $$phase); \
 		if [ -z "$$pid" ]; then \
 			echo "  $$phase: (not registered — skipping)"; \
@@ -644,13 +632,22 @@ af-update-programs:
 		fi; \
 		echo "  $$phase ($$pid):"; \
 		$(AF_CLI) programs update "$$pid" \
-			repo_url="$(AF_REPO_PATH)" \
+			"repo_url=$(AF_VPS_REPO)" \
 			repo_ref="main" \
 			"build_cmd=make package-$$phase OUTPUT_PATH={{.OutputPath}} FW_VERSION={{.ReleaseVersion}}" \
 			2>&1 | sed 's/^/    /'; \
 	done
+	@pid=$$($(AF_LOOKUP) mfg); \
+	if [ -n "$$pid" ]; then \
+		echo "  mfg ($$pid):"; \
+		$(AF_CLI) programs update "$$pid" \
+			"repo_url=$(AF_VPS_REPO)" \
+			repo_ref="main" \
+			"build_cmd=make package-mfg OUTPUT_PATH={{.OutputPath}}" \
+			2>&1 | sed 's/^/    /'; \
+	fi
 	@echo ""
-	@echo "  Done. Provision is firmware-only (no build_cmd)."
+	@echo "  Done. Builder clones from VPS. Mfg reads FW_VERSION from versions.json."
 
 af-pipeline:
 	@test -n "$(VERSION)" || { echo "Usage: make af-pipeline PHASE=fct VERSION=v3.0.0"; exit 1; }
@@ -659,7 +656,7 @@ af-pipeline:
 	@echo "  af-pipeline: $(PHASE) $(VERSION) → $(TARGET_OS)"
 	@echo "============================================================"
 	@echo ""
-	$(MAKE) af-sync
+	$(MAKE) af-push
 	@echo ""
 	$(MAKE) af-release PHASE=$(PHASE) VERSION=$(VERSION) $(if $(NOTES),NOTES="$(NOTES)",)
 	@echo ""
