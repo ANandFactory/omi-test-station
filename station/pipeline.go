@@ -75,7 +75,7 @@ func CmdAll(args []string) error {
 			return fmt.Errorf("flash step: %w", err)
 		}
 		fmt.Println()
-		time.Sleep(3 * time.Second)
+		time.Sleep(1 * time.Second)
 		step++
 	}
 
@@ -87,6 +87,7 @@ func CmdAll(args []string) error {
 		"--output", *outputDir,
 		"--timeout", fmt.Sprintf("%d", *timeout),
 		"--no-encrypt",
+		"--skip-preflight",
 	}
 	if *uart != "" {
 		runArgs = append(runArgs, "--uart", *uart)

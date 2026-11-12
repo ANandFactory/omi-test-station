@@ -99,6 +99,7 @@ func CmdRun(args []string) error {
 	outputDir := fs.String("output", "runs", "Output directory")
 	timeout := fs.Int("timeout", 120, "Test timeout in seconds")
 	noEncrypt := fs.Bool("no-encrypt", false, "Skip encryption (pipeline handles it)")
+	skipPreflight := fs.Bool("skip-preflight", false, "Skip preflight (already done by pipeline)")
 	verbose := fs.Bool("verbose", true, "Show measured values and limits for each test")
 	fs.Parse(args)
 
@@ -117,8 +118,10 @@ func CmdRun(args []string) error {
 		}
 	}
 
-	if err := PreflightProvisioning(jlinkSerial); err != nil {
-		return err
+	if !*skipPreflight {
+		if err := PreflightProvisioning(jlinkSerial); err != nil {
+			return err
+		}
 	}
 
 	port := *uart

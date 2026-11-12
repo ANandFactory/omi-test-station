@@ -99,7 +99,7 @@ func KillJLink() {
 			exec.Command("pkill", "-9", "-f", proc).Run()
 		}
 	}
-	time.Sleep(2 * time.Second)
+	time.Sleep(500 * time.Millisecond)
 }
 
 func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserveUICR ...bool) error {
@@ -221,7 +221,7 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 func checkProvisionedUICR(jlinkSerial string) bool {
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
-			time.Sleep(2 * time.Second)
+			time.Sleep(500 * time.Millisecond)
 		}
 		out, err := RunNrfjprog("--memrd", "0x00FF8200", "--n", "4", "-f", "NRF53", "--snr", jlinkSerial)
 		if err != nil {
@@ -381,8 +381,8 @@ func toggleBluetooth() {
 	if _, err := exec.LookPath("blueutil"); err == nil {
 		fmt.Println("Toggling macOS Bluetooth...")
 		exec.Command("blueutil", "--power", "0").Run()
-		time.Sleep(2 * time.Second)
+		time.Sleep(1 * time.Second)
 		exec.Command("blueutil", "--power", "1").Run()
-		time.Sleep(3 * time.Second)
+		time.Sleep(1 * time.Second)
 	}
 }

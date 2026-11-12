@@ -27,9 +27,7 @@ func PreflightProvisioning(jlinkSerial string) error {
 	serial := ReadUICRSerial(jlinkSerial)
 	RunNrfjprog("--reset", "-f", "NRF53", "--snr", jlinkSerial)
 	KillJLink()
-	// nrfjprog --memrd halts the CPU; --reset restores it but the device
-	// needs time to complete Zephyr boot before UART is usable.
-	time.Sleep(3 * time.Second)
+	time.Sleep(1 * time.Second)
 
 	if serial != "" {
 		fmt.Printf("  [OK]   Device provisioned — %s\n", serial)
