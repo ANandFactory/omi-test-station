@@ -619,7 +619,7 @@ func ProgramVersionString() string {
 
 func ReleaseVersionString() string {
 	if ProgramVersion != "" {
-		return "v" + strings.TrimPrefix(ProgramVersion, "v")
+		return ProgramVersion
 	}
 	return "dev"
 }
