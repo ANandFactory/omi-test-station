@@ -213,7 +213,7 @@ func cmdAll(args []string) error {
 		Summary:   summary,
 	}
 	fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
-	if err := os.WriteFile(filepath.Join(runDir, "flash_golden_results.json"), fctJSON, 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(runDir, "flash-golden_results.json"), fctJSON, 0644); err != nil {
 		return fmt.Errorf("write results: %w", err)
 	}
 
