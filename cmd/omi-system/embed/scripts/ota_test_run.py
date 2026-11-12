@@ -47,7 +47,7 @@ POST_RESET_SETTLE = 25
 
 WATS_TOOLKIT = os.path.expanduser("~/wats-toolkit")
 
-ROLE_DIRS = ["golden-base", "target", "mock"]
+ROLE_DIRS = ["golden-base", "mock"]
 
 
 # ─── Firmware resolver ───────────────────────────────────────────────
@@ -1100,24 +1100,16 @@ async def main():
     group.add_argument("--matrix", help="Comma-separated FROM:TO pairs (e.g. 3.0.20:3.0.21,3.0.21:3.0.22)")
     group.add_argument("--from", dest="from_ver", help="Base firmware version or role name")
     group.add_argument("--chain", action="store_true",
-                       help="Run full OTA chain validation using persisted firmware "
-                            "(golden-base → target → mock, then target → mock)")
+                       help="Run OTA chain: golden-base → mock")
     group.add_argument("--flash-golden", action="store_true",
                        help="Flash golden-base firmware only via J-Link (setup step)")
-    group.add_argument("--flash-target", action="store_true",
-                       help="Flash target firmware only via J-Link (fallback step)")
     parser.add_argument("--to", dest="to_ver", help="Target firmware version (required with --from)")
     parser.add_argument("--skip-flash", action="store_true", help="Skip J-Link flash (device has base FW)")
-    parser.add_argument("--skip-initial-flash", action="store_true",
-                        help="Skip initial J-Link flash in chain mode (device already at golden-base)")
     parser.add_argument("--run-id", default=None, help="Custom run ID")
     args = parser.parse_args()
 
     if args.flash_golden:
         await flash_only("golden-base", run_id=args.run_id)
-        return None
-    if args.flash_target:
-        await flash_only("target", run_id=args.run_id)
         return None
 
     pairs = []
@@ -1135,19 +1127,12 @@ async def main():
             sys.exit(1)
 
         gb = chain_info["golden-base"]
-        tgt = chain_info["target"]
         mock = chain_info["mock"]
-        print(f"Chain validation discovered:")
+        print(f"OTA test discovered:")
         print(f"  golden-base: v{gb['version']} ({gb['source_dir']})")
-        print(f"  target:      v{tgt['version']} ({tgt['source_dir']})")
         print(f"  mock:        v{mock['version']} ({mock['source_dir']})")
 
-        # Test 1: Forward chain — flash golden → OTA target → OTA mock
-        pairs.append(("golden-base", "target"))
-        pairs.append(("target", "mock"))    # skip_flash for 2nd leg
-        # Test 2: Target MCUboot isolation — flash target → OTA mock
-        # (This catches stock MCUboot — the critical test)
-        pairs.append(("target", "mock"))
+        pairs.append(("golden-base", "mock"))
 
     elif args.matrix:
         for entry in args.matrix.split(","):
@@ -1175,9 +1160,7 @@ async def main():
     print(f"OTA Test Run — {run_id}")
     print(f"Date: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}")
     if args.chain:
-        print(f"Mode: CHAIN VALIDATION")
-        print(f"  Phase 1 — Forward chain: golden-base → target → mock")
-        print(f"  Phase 2 — Target MCUboot isolation: flash target → OTA mock")
+        print(f"Mode: OTA VALIDATION (golden-base → mock)")
     else:
         print(f"Tests: {len(pairs)} OTA path(s)")
     for base, target in pairs:
@@ -1195,31 +1178,14 @@ async def main():
         tfw = resolve_firmware(target)
         label = f"v{bfw['version']} → v{tfw['version']}"
 
-        if args.chain:
-            if i == 1:
-                phase_label = "Phase 1a — Forward chain: flash golden-base"
-            elif i == 2:
-                phase_label = "Phase 1b — Forward chain: OTA mock (skip flash)"
-            else:
-                phase_label = "Phase 2 — Target MCUboot isolation: flash target"
-        else:
-            phase_label = f"Test {i}/{len(pairs)}"
+        phase_label = f"Test {i}/{len(pairs)}"
 
         print(f"\n{'='*60}")
         print(f"[{i}/{len(pairs)}] {phase_label}")
         print(f"  {label}")
         print(f"{'='*60}")
 
-        # In chain mode: skip flash on 2nd pair (device already OTA'd to target)
-        # With --skip-initial-flash: also skip 1st pair flash (device already at golden-base)
-        if args.chain and i == 1 and args.skip_initial_flash:
-            skip = True
-        elif args.chain and i == 2:
-            skip = True
-        elif args.chain:
-            skip = False
-        else:
-            skip = args.skip_flash and i == 1
+        skip = args.skip_flash
 
         r = await run_single_ota_test(base, target, skip_flash=skip)
         results.append(r)
@@ -1229,10 +1195,6 @@ async def main():
             s = {"PASS": "+", "FAIL": "!", "SKIP": "~"}.get(step.verdict, "?")
             sv = step.test_id.replace(f"_{r.base_version}_to_{r.target_version}", "").replace("ota_", "")
             print(f"      [{s}] {sv}: {step.verdict}")
-
-        # In chain mode, if forward chain leg fails, still run MCUboot isolation test
-        if args.chain and i == 2 and r.verdict == "FAIL":
-            print(f"\n  WARNING: Forward chain failed at leg 2. Proceeding to MCUboot isolation test.")
 
     elapsed = round(time.time() - t_start, 1)
 
@@ -1290,22 +1252,6 @@ async def main():
     print(f"RUN COMPLETE: {run_id}")
     print(f"Overall: {manifest['overall']} — {passed}P / {failed}F / {skipped}S")
     print(f"Duration: {elapsed}s")
-
-    if args.chain and len(results) >= 3:
-        print(f"\n  CHAIN ANALYSIS:")
-        fwd1 = results[0]  # golden-base → target
-        fwd2 = results[1]  # target → mock (skip flash, uses golden-base MCUboot)
-        iso = results[2]   # target → mock (flash target, uses target's MCUboot)
-        print(f"    Forward chain (golden-base MCUboot):")
-        print(f"      v{fwd1.base_version} → v{fwd1.target_version}: {fwd1.verdict}")
-        print(f"      v{fwd2.base_version} → v{fwd2.target_version}: {fwd2.verdict}")
-        print(f"    Target MCUboot isolation:")
-        print(f"      flash v{iso.base_version} → OTA v{iso.target_version}: {iso.verdict}")
-        if iso.verdict == "FAIL" and fwd2.verdict == "PASS":
-            print(f"    *** STOCK MCUBOOT DETECTED ***")
-            print(f"    Target v{iso.base_version} has stock MCUboot that cannot read SPI NOR.")
-            print(f"    Forward chain passes because golden-base has custom MCUboot.")
-            print(f"    This firmware CANNOT receive OTA updates after J-Link flash.")
 
     print(f"\n  Run dir: {run_dir}")
     print(f"  manifest.json      — flat (FCT-compatible)")

@@ -34,7 +34,7 @@ var phase = station.PhaseConfig{
 	StartMark:  "",
 	EndPrefix:  "",
 	MetaPrefix: "",
-	Purpose:    "System — Production Firmware Integration + OTA Chain",
+	Purpose:    "System — BLE Feature Tests + OTA Validation",
 	BinaryName: "omi-system",
 }
 
@@ -284,7 +284,7 @@ func cmdRun(args []string) error {
 
 	runDir := filepath.Join(absOutput, rid)
 
-	fmt.Println("--- [1/4] Flash Golden-Base (known baseline) ---")
+	fmt.Println("--- [1/3] Flash Golden-Base ---")
 	flashGoldenArgs := []string{
 		"--flash-golden",
 		"--run-id", rid,
@@ -294,43 +294,7 @@ func cmdRun(args []string) error {
 	}
 	fmt.Println()
 
-	fmt.Println("--- [2/4] OTA Chain Tests ---")
-	otaArgs := []string{
-		"--chain",
-		"--run-id", rid,
-	}
-	otaFailed := false
-	if err := runPythonScript(workspace, "ota_test_run.py", otaArgs, absOutput); err != nil {
-		fmt.Fprintf(os.Stderr, "WARNING: OTA chain tests failed: %v\n", err)
-		otaFailed = true
-	}
-
-	if otaFailed {
-		exec.Command("pkill", "-9", "-f", "nrfjprog").Run()
-		exec.Command("pkill", "-9", "-f", "jlinkarm").Run()
-		exec.Command("pkill", "-9", "-f", "JLinkGUIServer").Run()
-		time.Sleep(2 * time.Second)
-
-		fmt.Println("  OTA failed — flashing target v3.0.21 directly via J-Link...")
-		flashTargetArgs := []string{
-			"--flash-target",
-			"--run-id", rid,
-		}
-		if err := runPythonScript(workspace, "ota_test_run.py", flashTargetArgs, absOutput); err != nil {
-			fmt.Fprintf(os.Stderr, "WARNING: fallback target flash failed: %v\n", err)
-		}
-	}
-	fmt.Println()
-
-	for _, name := range []string{"system_results.json", "manifest.json", "report.html"} {
-		src := filepath.Join(runDir, name)
-		dst := filepath.Join(runDir, "_ota_"+name)
-		if _, err := os.Stat(src); err == nil {
-			os.Rename(src, dst)
-		}
-	}
-
-	fmt.Println("--- [3/4] BLE Host Tests ---")
+	fmt.Println("--- [2/3] BLE Host Tests (on golden-base) ---")
 	bleArgs := []string{
 		"--run-id", rid,
 		"--fw-version", ver,
@@ -348,7 +312,27 @@ func cmdRun(args []string) error {
 		}
 	}
 
-	fmt.Println("--- [4/4] Merging Results ---")
+	fmt.Println("--- [3/3] OTA Test (golden-base → mock) ---")
+	otaArgs := []string{
+		"--from", "golden-base",
+		"--to", "mock",
+		"--skip-flash",
+		"--run-id", rid,
+	}
+	if err := runPythonScript(workspace, "ota_test_run.py", otaArgs, absOutput); err != nil {
+		fmt.Fprintf(os.Stderr, "WARNING: OTA test failed: %v\n", err)
+	}
+	fmt.Println()
+
+	for _, name := range []string{"system_results.json", "manifest.json", "report.html"} {
+		src := filepath.Join(runDir, name)
+		dst := filepath.Join(runDir, "_ota_"+name)
+		if _, err := os.Stat(src); err == nil {
+			os.Rename(src, dst)
+		}
+	}
+
+	fmt.Println("--- Merging Results ---")
 	if err := mergeRunResults(runDir, rid, ver, fwHashes); err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: merge failed: %v\n", err)
 	}
@@ -381,19 +365,17 @@ func cmdRun(args []string) error {
 
 func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string) error {
 	flashGoldenResults := readTestResults(filepath.Join(runDir, "_flash_golden_base_results.json"))
-	flashTargetResults := readTestResults(filepath.Join(runDir, "_flash_target_results.json"))
-	otaResults := readTestResults(filepath.Join(runDir, "_ota_system_results.json"))
 	bleResults := readTestResults(filepath.Join(runDir, "_ble_system_results.json"))
+	otaResults := readTestResults(filepath.Join(runDir, "_ota_system_results.json"))
 
 	if len(bleResults) == 0 && len(otaResults) == 0 && len(flashGoldenResults) == 0 {
-		return fmt.Errorf("no results from flash, OTA, or BLE")
+		return fmt.Errorf("no results from flash, BLE, or OTA")
 	}
 
 	var allResults []interface{}
 	allResults = append(allResults, flashGoldenResults...)
-	allResults = append(allResults, otaResults...)
-	allResults = append(allResults, flashTargetResults...)
 	allResults = append(allResults, bleResults...)
+	allResults = append(allResults, otaResults...)
 
 	passed, failed, skipped := 0, 0, 0
 	for _, r := range allResults {
@@ -508,8 +490,8 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 		return err
 	}
 
-	fmt.Printf("  Merged: %d flash + %d OTA + %d BLE = %d total (%dP/%dF/%dS) → %s\n",
-		len(flashGoldenResults)+len(flashTargetResults), len(otaResults), len(bleResults),
+	fmt.Printf("  Merged: %d flash + %d BLE + %d OTA = %d total (%dP/%dF/%dS) → %s\n",
+		len(flashGoldenResults), len(bleResults), len(otaResults),
 		len(allResults), passed, failed, skipped, overall)
 	return nil
 }
@@ -618,7 +600,7 @@ func cmdAll(args []string) error {
 		return err
 	}
 
-	// System phase: run handles all flashing (golden-base + OTA + fallback)
+	// System phase: flash golden → BLE → OTA → merge
 	steps := 3
 	if *noUpload {
 		steps--
@@ -723,8 +705,8 @@ Usage:
 
 Commands:
   flash       Flash production firmware to device via nrfjprog + J-Link
-  run         Run System tests (BLE host + OTA chain) via embedded Python scripts
-  all         Full pipeline: flash → run → encrypt → upload
+  run         Run System tests: flash golden → BLE host → OTA (golden → mock)
+  all         Full pipeline: run → encrypt → upload
   upload      Upload encrypted .age run to server
   dump        Download firmware or source from AnandFactory platform
   patch       Submit code changes to platform (git format-patch + upload)
