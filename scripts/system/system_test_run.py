@@ -87,6 +87,9 @@ OMI_FEATURE_OFFLINE_STORAGE = (1 << 6)
 WHISPER_MODEL = "mlx-community/whisper-small-mlx"
 REFERENCE_KEYWORDS = ["goal", "personal computers", "proud", "family", "friends", "ship"]
 
+AF_STT_PROVIDER = "1c3b89df-deaf-4a1e-afee-de5aac28d22c"
+AF_STT_PROGRAM  = "e0da1973-c3e2-412f-8d00-8c5d3223d0d9"
+
 
 def decode_opus_frames_to_wav(frames_data, output_path):
     decoder = opuslib.Decoder(OPUS_SAMPLE_RATE, OPUS_CHANNELS)
@@ -118,7 +121,22 @@ def decode_opus_frames_to_wav(frames_data, output_path):
 
 
 def transcribe_wav(wav_path, language="en"):
-    """Transcribe WAV using mlx_whisper (Apple Silicon optimized)."""
+    """Transcribe WAV via AnandFactory platform STT, fallback to local mlx_whisper."""
+    # Try platform STT first (HighPerfASR via anandfactory CLI)
+    try:
+        result = subprocess.run(
+            ["anandfactory", "ai", "transcribe", AF_STT_PROVIDER, AF_STT_PROGRAM, wav_path],
+            capture_output=True, text=True, timeout=30
+        )
+        if result.returncode == 0:
+            data = json.loads(result.stdout)
+            text = data.get("text", "").strip()
+            if text:
+                return {"text": text, "word_count": len(text.split()), "source": "platform"}
+    except (subprocess.TimeoutExpired, FileNotFoundError, json.JSONDecodeError):
+        pass
+
+    # Fallback: local mlx_whisper
     try:
         out_dir = os.path.dirname(wav_path)
         basename = os.path.splitext(os.path.basename(wav_path))[0]
@@ -133,12 +151,12 @@ def transcribe_wav(wav_path, language="en"):
             with open(json_path) as f:
                 data = json.load(f)
             text = data.get("text", "").strip()
-            return {"text": text, "word_count": len(text.split()) if text else 0}
+            return {"text": text, "word_count": len(text.split()) if text else 0, "source": "local"}
         return {"text": "", "word_count": 0, "error": f"No output: {result.stderr[:200]}"}
     except subprocess.TimeoutExpired:
         return {"text": "", "word_count": 0, "error": "Transcription timed out (120s)"}
     except FileNotFoundError:
-        return {"text": "", "word_count": 0, "error": "mlx_whisper not found"}
+        return {"text": "", "word_count": 0, "error": "No STT available (platform CLI and mlx_whisper both missing)"}
     except Exception as e:
         return {"text": "", "word_count": 0, "error": str(e)}
 
