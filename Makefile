@@ -646,7 +646,7 @@ af-update-programs:
 		$(AF_CLI) programs update "$$pid" \
 			repo_url="$(AF_REPO_PATH)" \
 			repo_ref="main" \
-			build_cmd="make package-$$phase OUTPUT_PATH={{.OutputPath}} FW_VERSION={{.ReleaseVersion}}" \
+			"build_cmd=make package-$$phase OUTPUT_PATH={{.OutputPath}} FW_VERSION={{.ReleaseVersion}}" \
 			2>&1 | sed 's/^/    /'; \
 	done
 	@echo ""
