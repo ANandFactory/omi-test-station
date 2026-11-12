@@ -122,6 +122,17 @@ The platform builder runs on triassic-4 (`100.88.68.3`). It fetches from VPS (`c
 - **`releases create` short hashes**: Work for branch/tag tips only (resolved via `ls-remote`). Non-tip commits need full 40-char hash (`git rev-parse HEAD`).
 - **Draft releases block version reuse**: If a draft exists for a version, creating another returns 409. Delete the draft first: `anandfactory releases delete <id>`.
 
+### Platform Build Integrity Gaps
+
+These are frictions in the platform build pipeline — the builder doesn't inject all available integrity fields.
+
+| # | Gap | Impact | Fix location |
+|---|-----|--------|-------------|
+| 1 | `RELEASE_ID` not injected | Manifest links by `release_version` string instead of UUID — fragile if version strings don't match exactly | Builder: pass `RELEASE_ID=<release_uuid>` in build_cmd |
+| 2 | `HASH_APP` / `HASH_NET` not injected | Doctor shows "no hashes embedded (dev build)" WARN — firmware integrity check skipped | Builder: compute sha256 of hex files post-build and pass `HASH_APP=<sha256>` `HASH_NET=<sha256>` |
+| 3 | FW_VERSION not in package-* targets | Platform builds use `PROGRAM_VERSION` but not `FW_VERSION` — FW version shows compile-time default from versions.json, not the release's firmware version | Makefile: `package-*` targets should accept `FW_VERSION` override |
+| 4 | `release_version` "v" prefix mismatch | FIXED (e79a816): `ReleaseVersionString()` no longer prepends "v" — platform version sent as-is |
+
 ## Hardware Testing
 
 ### Prerequisites
@@ -193,6 +204,59 @@ All versions tracked in `versions.json`:
 - `mfg_bundle.*` — release IDs for omi-mfg sub-programs
 
 When bumping versions: update `versions.json`, then rebuild. The Makefile reads versions from this file via `python3 -c "..."` shell calls.
+
+## Firmware Update Workflow
+
+FCT tests (thresholds, logic, new tests) live in the **firmware** running on the nRF5340, not in the Go station binary. The station is a dumb reader — it sends `autotest` over UART and records what the firmware prints.
+
+### Repos Involved
+
+| Repo | Role | Location (Mac Mini) |
+|------|------|---------------------|
+| **omi-fct-firmware** | Firmware C source — test logic, thresholds (`src/bom.h`), sensor drivers | `~/.local/omi-fct-firmware/` |
+| **omi-cv1-bsp** | Board Support Package — device tree, pin config, Opus library | `~/.local/omi-cv1-bsp/` |
+| **omi-test-station** | Go station binary — flash, read UART, package results, upload | `~/.local/omi-test-station/` |
+
+VPS bare repos: `ssh://vps/home/claude/git/<name>.git`
+
+### Build Toolchain (Mac Mini)
+
+- **NCS v2.9.0**: `~/ncs/v2.9.0/` (Nordic Connect SDK — Zephyr RTOS + Nordic HAL)
+- **Zephyr SDK 0.16.8**: `~/zephyr-sdk-0.16.8/` (cross-compiler: arm-zephyr-eabi-gcc)
+- **Tools**: cmake, ninja, dtc, gperf, west (all via Homebrew)
+
+### Steps to Update FCT Tests
+
+```bash
+# 1. Edit firmware source
+cd ~/.local/omi-fct-firmware
+vi src/bom.h              # change thresholds
+vi src/main.c             # change test logic
+
+# 2. Build firmware (produces hex files)
+make build                # ~60s clean, ~10s incremental
+# Output: build/merged.hex + build/merged_CPUNET.hex
+
+# 3. Copy hex files into station repo
+cp build/merged.hex       ~/.local/omi-test-station/cmd/omi-fct/embed/merged.hex
+cp build/merged_CPUNET.hex ~/.local/omi-test-station/cmd/omi-fct/embed/merged_CPUNET.hex
+
+# 4. Rebuild Go station binary
+cd ~/.local/omi-test-station
+make build-fct            # ~1s cached
+
+# 5. Test on hardware
+./build/omi-fct run       # flash + autotest on connected device
+```
+
+### What Changes Where
+
+| Change | Edit | Needs FW Rebuild |
+|--------|------|-----------------|
+| Test threshold (e.g. mic_hum 30→50%) | `omi-fct-firmware/src/bom.h` | Yes |
+| New test or change test logic | `omi-fct-firmware/src/main.c` | Yes |
+| Station behavior (parsing, upload, pipeline) | `omi-test-station/station/*.go` | No — Go rebuild only |
+| Board definition, pin mapping | `omi-cv1-bsp/` | Yes |
 
 ## Formatting
 
