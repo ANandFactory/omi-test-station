@@ -115,21 +115,11 @@ anandfactory configure --org andf --token <andf_token>
 
 ### Builder
 
-The platform builder runs on triassic-4 (`100.88.68.3`). It clones from VPS (`claude@100.125.36.102:/home/claude/git/omi-test-station.git`), checks out the ref, and runs the Makefile target.
-
-**Push to both remotes before building:**
-
-```bash
-git push origin main          # VPS bare repo
-git push triassic-4 main      # triassic-4 bare repo (builder cache)
-```
-
-The builder caches its working copy. If only VPS is updated, the builder may use stale code. Always push to both remotes.
+The platform builder runs on triassic-4 (`100.88.68.3`). It fetches from VPS (`claude@100.125.36.102:/home/claude/git/omi-test-station.git`) at build time, checks out the ref, and runs the Makefile target. Push to VPS (`git push origin main`) is sufficient — no need to push to triassic-4 separately.
 
 ### Known Issues
 
-- **Builder caching**: `stations build` may use a cached clone instead of fetching latest from VPS. Push to triassic-4 remote directly as workaround.
-- **`releases create` requires full commit hash**: Short hashes (7 chars) return "ref not found". Use `git rev-parse HEAD`.
+- **`releases create` requires full commit hash**: Short hashes can't be fetched by the builder's shallow clone. Use `git rev-parse HEAD`.
 - **Draft releases block version reuse**: If a draft exists for a version, creating another returns 409. Delete the draft first: `anandfactory releases delete <id>`.
 
 ## Hardware Testing

@@ -19,7 +19,7 @@ GOARCH       ?=
 # Read per-phase version: $(call phase_ver,<phase>)
 phase_ver = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['phases'].get('$(1)','dev'))" 2>/dev/null || echo "dev")
 
-# Read per-phase program ID: $(call program_id,<phase>)
+# Read per-phase program ID from versions.json (platform mode)
 program_id = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['programs'].get('$(1)',''))" 2>/dev/null)
 
 # Read mfg_bundle config: $(call mfg_field,<sub-phase>,<field>)
@@ -60,7 +60,7 @@ BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.ReleaseID=$(RELEASE_ID)'
 
 ldflags_for = $(BASE_LDFLAGS) \
-  -X '$(GOMOD)/station.ProgramID=$(if $(PROGRAM_ID),$(PROGRAM_ID),$(call program_id,$(1)))' \
+  -X '$(GOMOD)/station.ProgramID=$(if $(PROGRAM_ID),$(PROGRAM_ID),$(1)-dev)' \
   -X '$(GOMOD)/station.ProgramVersion=$(if $(PROGRAM_VERSION),$(PROGRAM_VERSION),$(call phase_ver,$(1)))'
 
 FWKIT_DIR      := $(shell cd .. && pwd)/omi-fwkit
@@ -106,7 +106,7 @@ help:
 	@echo "  make af-pipeline PHASE=fct VERSION=v3.0.0"
 	@echo "                           One command: sync → release → build → download → run"
 	@echo "  make af-status           Show programs + latest releases"
-	@echo "  make af-sync             Push code → VPS → triassic-4 builder"
+	@echo "  make af-sync             Push code to VPS"
 	@echo "  make af-release-all VERSION=v3.0.0"
 	@echo "                           Create + publish release for all phases"
 	@echo "  make af-build PHASE=fct  Trigger platform build for one phase"
@@ -501,14 +501,14 @@ qualify:
 #   make af-releases PHASE=fct               List releases for a phase
 #   make af-release PHASE=fct VERSION=v3.0.0 Create + publish one release
 #   make af-release-all VERSION=v3.0.0       Release all phases at once
-#   make af-sync                             Push code → VPS → triassic-4
+#   make af-sync                             Push code to VPS
 #   make af-build PHASE=fct                  Trigger platform build for one phase
 #   make af-download PHASE=fct               Download built binary via VPS → SCP
 #   make af-run PHASE=fct                    Extract + run from package
 #   make af-update-programs                  Update build configs on platform
 #
 # CLI runs locally (darwin-arm64 binary at ~/bin/anandfactory).
-# Builder on triassic-4 clones directly from VPS bare repo.
+# Builder on triassic-4 fetches from VPS bare repo at build time.
 
 AF_CLI        := $(HOME)/bin/anandfactory
 AF_LOOKUP     := scripts/af-lookup-pid.sh
@@ -650,11 +650,11 @@ af-update-programs:
 		$(AF_CLI) programs update "$$pid" \
 			"repo_url=$(AF_VPS_REPO)" \
 			repo_ref="main" \
-			"build_cmd=make package-mfg OUTPUT_PATH={{.OutputPath}}" \
+			"build_cmd=make package-mfg OUTPUT_PATH={{.OutputPath}} PROGRAM_VERSION={{.ProgramVersion}}" \
 			2>&1 | sed 's/^/    /'; \
 	fi
 	@echo ""
-	@echo "  Done. Builder clones from VPS. Mfg reads FW_VERSION from versions.json."
+	@echo "  Done. Builder fetches from VPS at build time."
 
 af-pipeline:
 	@test -n "$(VERSION)" || { echo "Usage: make af-pipeline PHASE=fct VERSION=v3.0.0"; exit 1; }

@@ -16,7 +16,6 @@ import (
 
 func EncryptRunDir(runDir string) (string, error) {
 	if AgePublicKey == "" {
-		fmt.Println("  No age key — skipping encryption (dev mode)")
 		return runDir, nil
 	}
 

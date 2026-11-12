@@ -132,7 +132,11 @@ func cmdAll(args []string) error {
 	fmt.Println(strings.Repeat("=", 60))
 	fmt.Println()
 
+	hasEncrypt := station.AgePublicKey != ""
 	steps := 3
+	if !hasEncrypt {
+		steps--
+	}
 	if *noUpload {
 		steps--
 	}
@@ -369,23 +373,25 @@ func cmdAll(args []string) error {
 		}
 	}
 
-	fmt.Printf("\n[%d/%d] Encrypt results\n", step, steps)
-	agePath, err := station.EncryptRunDir(runDir)
-	if err != nil {
-		return fmt.Errorf("encrypt: %w", err)
-	}
-	if agePath != runDir {
+	uploadPath := runDir
+	if hasEncrypt {
+		fmt.Printf("\n[%d/%d] Encrypt results\n", step, steps)
+		agePath, err := station.EncryptRunDir(runDir)
+		if err != nil {
+			return fmt.Errorf("encrypt: %w", err)
+		}
 		fmt.Printf("  Encrypted: %s\n", agePath)
 		if err := os.RemoveAll(runDir); err != nil {
 			fmt.Fprintf(os.Stderr, "  warning: could not remove plaintext dir: %v\n", err)
 		}
+		uploadPath = agePath
+		fmt.Println()
+		step++
 	}
-	fmt.Println()
-	step++
 
 	if !*noUpload {
 		fmt.Printf("[%d/%d] Upload to server\n", step, steps)
-		uploadArgs := []string{"--file", agePath}
+		uploadArgs := []string{"--file", uploadPath}
 		if *serverURL != "" {
 			uploadArgs = append(uploadArgs, "--server", *serverURL)
 		}

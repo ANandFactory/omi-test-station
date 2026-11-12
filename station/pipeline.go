@@ -29,8 +29,12 @@ func CmdAll(args []string) error {
 		return err
 	}
 
+	hasEncrypt := AgePublicKey != ""
 	steps := 4
 	if *noFlash {
+		steps--
+	}
+	if !hasEncrypt {
 		steps--
 	}
 	if *noUpload {
@@ -95,29 +99,31 @@ func CmdAll(args []string) error {
 	fmt.Println()
 	step++
 
-	fmt.Printf("[%d/%d] Encrypt results\n", step, steps)
 	runDir, err := findLatestRun(*outputDir, *dutID, phase.ID)
 	if err != nil {
 		return fmt.Errorf("find run dir: %w", err)
 	}
-	agePath, err := EncryptRunDir(runDir)
-	if err != nil {
-		return fmt.Errorf("encrypt: %w", err)
-	}
-	if agePath != runDir {
+	uploadPath := runDir
+	if hasEncrypt {
+		fmt.Printf("[%d/%d] Encrypt results\n", step, steps)
+		agePath, err := EncryptRunDir(runDir)
+		if err != nil {
+			return fmt.Errorf("encrypt: %w", err)
+		}
 		fmt.Printf("  Encrypted: %s\n", agePath)
 		if err := os.RemoveAll(runDir); err != nil {
 			fmt.Fprintf(os.Stderr, "  warning: could not remove plaintext dir: %v\n", err)
 		} else {
 			fmt.Println("  Plaintext removed")
 		}
+		uploadPath = agePath
+		fmt.Println()
+		step++
 	}
-	fmt.Println()
-	step++
 
 	if !*noUpload {
 		fmt.Printf("[%d/%d] Upload to server\n", step, steps)
-		uploadArgs := []string{"--file", agePath}
+		uploadArgs := []string{"--file", uploadPath}
 		if *serverURL != "" {
 			uploadArgs = append(uploadArgs, "--server", *serverURL)
 		}
