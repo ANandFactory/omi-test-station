@@ -84,7 +84,6 @@ RAW_AUDIO_PACKET_BYTES = RAW_AUDIO_TIMESTAMP_BYTES + MAX_WRITE_SIZE
 
 OMI_FEATURE_OFFLINE_STORAGE = (1 << 6)
 
-WHISPER_MODEL = "mlx-community/whisper-small-mlx"
 REFERENCE_KEYWORDS = ["goal", "personal computers", "proud", "family", "friends", "ship"]
 
 AF_STT_PROVIDER = "1c3b89df-deaf-4a1e-afee-de5aac28d22c"
@@ -121,8 +120,7 @@ def decode_opus_frames_to_wav(frames_data, output_path):
 
 
 def transcribe_wav(wav_path, language="en"):
-    """Transcribe WAV via AnandFactory platform STT, fallback to local mlx_whisper."""
-    # Try platform STT first (HighPerfASR via anandfactory CLI)
+    """Transcribe WAV via AnandFactory platform STT (HighPerfASR)."""
     try:
         result = subprocess.run(
             ["anandfactory", "ai", "transcribe", AF_STT_PROVIDER, AF_STT_PROGRAM, wav_path],
@@ -131,32 +129,14 @@ def transcribe_wav(wav_path, language="en"):
         if result.returncode == 0:
             data = json.loads(result.stdout)
             text = data.get("text", "").strip()
-            if text:
-                return {"text": text, "word_count": len(text.split()), "source": "platform"}
-    except (subprocess.TimeoutExpired, FileNotFoundError, json.JSONDecodeError):
-        pass
-
-    # Fallback: local mlx_whisper
-    try:
-        out_dir = os.path.dirname(wav_path)
-        basename = os.path.splitext(os.path.basename(wav_path))[0]
-        result = subprocess.run(
-            ["mlx_whisper", "--model", WHISPER_MODEL,
-             "--language", language, "--output-format", "json",
-             "--output-dir", out_dir, wav_path],
-            capture_output=True, text=True, timeout=120
-        )
-        json_path = os.path.join(out_dir, basename + ".json")
-        if os.path.exists(json_path):
-            with open(json_path) as f:
-                data = json.load(f)
-            text = data.get("text", "").strip()
-            return {"text": text, "word_count": len(text.split()) if text else 0, "source": "local"}
-        return {"text": "", "word_count": 0, "error": f"No output: {result.stderr[:200]}"}
+            return {"text": text, "word_count": len(text.split()) if text else 0}
+        return {"text": "", "word_count": 0, "error": f"Platform STT failed: {result.stderr[:200]}"}
     except subprocess.TimeoutExpired:
-        return {"text": "", "word_count": 0, "error": "Transcription timed out (120s)"}
+        return {"text": "", "word_count": 0, "error": "Platform STT timed out (30s)"}
     except FileNotFoundError:
-        return {"text": "", "word_count": 0, "error": "No STT available (platform CLI and mlx_whisper both missing)"}
+        return {"text": "", "word_count": 0, "error": "anandfactory CLI not found"}
+    except json.JSONDecodeError:
+        return {"text": "", "word_count": 0, "error": "Platform STT returned invalid JSON"}
     except Exception as e:
         return {"text": "", "word_count": 0, "error": str(e)}
 
