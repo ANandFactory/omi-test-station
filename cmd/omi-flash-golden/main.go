@@ -111,6 +111,16 @@ func cmdAll(args []string) error {
 		return err
 	}
 
+	if jlinkSerial == "" {
+		if detected, err := station.DetectJLink(); err == nil {
+			jlinkSerial = detected
+		}
+	}
+	preFlashSerial := ""
+	if jlinkSerial != "" {
+		preFlashSerial = station.ReadUICRSerial(jlinkSerial)
+	}
+
 	start := time.Now()
 	fmt.Println(strings.Repeat("=", 60))
 	fmt.Printf("  omi-flash-golden — Flash Production Firmware\n")
@@ -137,27 +147,27 @@ func cmdAll(args []string) error {
 	var results []station.TestResult
 
 	flashDur := int(time.Since(start).Milliseconds())
-	appHash := station.HashAppHex
-	netHash := station.HashNetHex
-	if len(appHash) > 12 {
-		appHash = appHash[:12]
-	}
-	if len(netHash) > 12 {
-		netHash = netHash[:12]
-	}
+	appHashFull := station.HashAppHex
+	netHashFull := station.HashNetHex
 
 	if flashErr == nil {
 		results = append(results, station.TestResult{
 			TestID:     "flash_app_core",
 			Verdict:    "PASS",
-			Measured:   "sha256:" + appHash,
+			Measured:   appHashFull,
+			LowerLimit: appHashFull,
+			UpperLimit: appHashFull,
+			Units:      "sha256",
 			DurationMs: flashDur,
 			Detail:     "APP core (MCUboot bootloader + application) flashed and verified via nrfjprog --verify",
 		})
 		results = append(results, station.TestResult{
 			TestID:     "flash_net_core",
 			Verdict:    "PASS",
-			Measured:   "sha256:" + netHash,
+			Measured:   netHashFull,
+			LowerLimit: netHashFull,
+			UpperLimit: netHashFull,
+			Units:      "sha256",
 			DurationMs: flashDur,
 			Detail:     "NET core flashed and verified via nrfjprog --verify",
 		})
@@ -166,6 +176,9 @@ func cmdAll(args []string) error {
 			TestID:     "flash_app_core",
 			Verdict:    "FAIL",
 			Measured:   "failed",
+			LowerLimit: appHashFull,
+			UpperLimit: appHashFull,
+			Units:      "sha256",
 			DurationMs: flashDur,
 			Detail:     flashErr.Error(),
 		})
@@ -173,6 +186,9 @@ func cmdAll(args []string) error {
 			TestID:     "flash_net_core",
 			Verdict:    "FAIL",
 			Measured:   "failed",
+			LowerLimit: netHashFull,
+			UpperLimit: netHashFull,
+			Units:      "sha256",
 			DurationMs: flashDur,
 			Detail:     flashErr.Error(),
 		})
@@ -185,20 +201,37 @@ func cmdAll(args []string) error {
 	}
 	if jlinkSerial != "" {
 		uicrStart := time.Now()
-		serial := station.ReadUICRSerial(jlinkSerial)
-		if serial != "" {
+		postFlashSerial := station.ReadUICRSerial(jlinkSerial)
+		if postFlashSerial != "" && postFlashSerial == preFlashSerial {
 			results = append(results, station.TestResult{
 				TestID:     "uicr_preserved",
 				Verdict:    "PASS",
-				Measured:   serial,
+				Measured:   postFlashSerial,
+				LowerLimit: preFlashSerial,
+				UpperLimit: preFlashSerial,
+				Units:      "serial",
 				DurationMs: int(time.Since(uicrStart).Milliseconds()),
 				Detail:     "UICR provisioned serial intact after golden flash",
+			})
+		} else if postFlashSerial != "" {
+			results = append(results, station.TestResult{
+				TestID:     "uicr_preserved",
+				Verdict:    "FAIL",
+				Measured:   postFlashSerial,
+				LowerLimit: preFlashSerial,
+				UpperLimit: preFlashSerial,
+				Units:      "serial",
+				DurationMs: int(time.Since(uicrStart).Milliseconds()),
+				Detail:     fmt.Sprintf("UICR serial changed: %s → %s", preFlashSerial, postFlashSerial),
 			})
 		} else {
 			results = append(results, station.TestResult{
 				TestID:     "uicr_preserved",
 				Verdict:    "FAIL",
 				Measured:   "empty",
+				LowerLimit: preFlashSerial,
+				UpperLimit: preFlashSerial,
+				Units:      "serial",
 				DurationMs: int(time.Since(uicrStart).Milliseconds()),
 				Detail:     "UICR serial lost — device must be re-provisioned",
 			})
@@ -307,14 +340,22 @@ func cmdAll(args []string) error {
 		if icon == "" {
 			icon = "?"
 		}
-		detail := ""
-		if r.Measured != nil && r.Measured != "" {
-			detail = fmt.Sprintf("%v", r.Measured)
+		measured := fmt.Sprintf("%v", r.Measured)
+		expected := fmt.Sprintf("%v", r.LowerLimit)
+		if r.Units == "sha256" && len(measured) > 12 {
+			measured = measured[:12]
 		}
-		if detail != "" {
-			fmt.Printf("  [%s] %-25s — %s\n", icon, r.TestID, detail)
+		if r.Units == "sha256" && len(expected) > 12 {
+			expected = expected[:12]
+		}
+		if expected != "" && expected != "<nil>" {
+			eq := "=="
+			if measured != expected {
+				eq = "!="
+			}
+			fmt.Printf("  [%s] %-20s  expected: %s %s measured: %s\n", icon, r.TestID, expected, eq, measured)
 		} else {
-			fmt.Printf("  [%s] %s\n", icon, r.TestID)
+			fmt.Printf("  [%s] %-20s  %s\n", icon, r.TestID, measured)
 		}
 	}
 
