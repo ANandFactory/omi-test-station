@@ -1,0 +1,15 @@
+{
+  "firmware_version": "3.0.18",
+  "source": "firmware/golden-base/v3.0.18",
+  "app_hex": {
+    "file": "merged.hex",
+    "source_name": "Omi_CV1_v3.0.18.hex",
+    "sha256": "4164263209b438abc1fd85fe54d987fe30778dbb3b38dee6153a2889742a9bf3"
+  },
+  "net_hex": {
+    "file": "merged_CPUNET.hex",
+    "source_name": "Omi_CV1_v3.0.18_CPUNET.hex",
+    "sha256": "be570364a2ac27dde7679d1d0f21c8613cfd362d20d0aab9481587ba880c25a2"
+  },
+  "updated_at": "2026-11-12"
+}

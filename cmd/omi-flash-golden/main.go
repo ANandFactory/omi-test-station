@@ -19,6 +19,9 @@ var appHex []byte
 //go:embed embed/merged_CPUNET.hex
 var netHex []byte
 
+//go:embed embed/golden.json
+var goldenJSON []byte
+
 var phase = station.PhaseConfig{
 	ID:         "flash-golden",
 	Name:       "Flash Golden",
@@ -33,6 +36,11 @@ func main() {
 		phase.StationOnly = true
 	}
 	station.Init(phase, appHex, netHex)
+
+	if err := station.VerifyGoldenManifest(goldenJSON, appHex, netHex); err != nil {
+		fmt.Fprintf(os.Stderr, "GOLDEN INTEGRITY ERROR: %v\n", err)
+		os.Exit(99)
+	}
 
 	if err := station.VerifyEmbeddedAssets(); err != nil {
 		fmt.Fprintf(os.Stderr, "INTEGRITY ERROR: %v\n", err)

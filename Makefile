@@ -59,7 +59,7 @@ MOCK_VERSION   ?= 3.0.999
 .PHONY: help build build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-all clean setup doctor \
         run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden run-all \
-        embed-system-firmware \
+        embed-system-firmware update-golden-fw \
         package-provision package-fct package-rf package-acoustic package-slt package-system package-flash-golden \
         fw-build fw-verify qualify \
         af-status af-releases af-download af-run af-release af-release-all \
@@ -100,6 +100,10 @@ help:
 	@echo "  make fw-build FW_VERSION=3.0.24    Build with fwkit (custom MCUboot)"
 	@echo "  make fw-verify FW_VERSION=3.0.24   Verify firmware signature"
 	@echo "  make qualify FW_VERSION=3.0.24     Golden base qualification on HW"
+	@echo ""
+	@echo "Golden firmware:"
+	@echo "  make update-golden-fw VERSION=3.0.18"
+	@echo "                           Update flash-golden embed from firmware/golden-base/"
 	@echo ""
 	@echo "Other:"
 	@echo "  make setup               Install Python + Go dependencies"
@@ -250,6 +254,46 @@ embed-system-firmware:
 	cp scripts/shared/*.py cmd/omi-system/embed/scripts/
 	cp scripts/slt/slt_ble_central.py cmd/omi-system/embed/scripts/
 	@echo "Done."
+
+# ============================================================================
+#  Golden Firmware Management
+# ============================================================================
+#   make update-golden-fw VERSION=3.0.18
+#   Copies hex files from firmware/golden-base/vVERSION/ into flash-golden embed/,
+#   updates golden.json manifest with hashes.
+
+GOLDEN_EMBED := cmd/omi-flash-golden/embed
+GOLDEN_JSON  := $(GOLDEN_EMBED)/golden.json
+
+update-golden-fw:
+	@test -n "$(VERSION)" || { echo "Usage: make update-golden-fw VERSION=3.0.18"; exit 1; }
+	@_src="firmware/golden-base/v$(VERSION)"; \
+	test -d "$$_src" || { echo "ERROR: $$_src not found. Available:"; ls firmware/golden-base/; exit 1; }; \
+	_app=""; _net=""; \
+	for f in "$$_src"/Omi_CV1_v$(VERSION).hex "$$_src"/merged.hex; do \
+		[ -f "$$f" ] && { _app="$$f"; break; }; \
+	done; \
+	for f in "$$_src"/Omi_CV1_v$(VERSION)_CPUNET.hex "$$_src"/merged_CPUNET.hex; do \
+		[ -f "$$f" ] && { _net="$$f"; break; }; \
+	done; \
+	test -n "$$_app" || { echo "ERROR: no APP hex in $$_src"; exit 1; }; \
+	test -n "$$_net" || { echo "ERROR: no NET hex in $$_src"; exit 1; }; \
+	echo "=== Updating golden firmware to v$(VERSION) ==="; \
+	echo "  Source:  $$_src"; \
+	echo "  APP hex: $$(basename $$_app)"; \
+	echo "  NET hex: $$(basename $$_net)"; \
+	cp "$$_app" "$(GOLDEN_EMBED)/merged.hex"; \
+	cp "$$_net" "$(GOLDEN_EMBED)/merged_CPUNET.hex"; \
+	_ah=$$(sha256sum $(GOLDEN_EMBED)/merged.hex 2>/dev/null || shasum -a 256 $(GOLDEN_EMBED)/merged.hex); _ah=$${_ah%% *}; \
+	_nh=$$(sha256sum $(GOLDEN_EMBED)/merged_CPUNET.hex 2>/dev/null || shasum -a 256 $(GOLDEN_EMBED)/merged_CPUNET.hex); _nh=$${_nh%% *}; \
+	_app_name=$$(basename "$$_app"); \
+	_net_name=$$(basename "$$_net"); \
+	_today=$$(date -u +%Y-%m-%d); \
+	printf '{\n  "firmware_version": "$(VERSION)",\n  "source": "firmware/golden-base/v$(VERSION)",\n  "app_hex": {\n    "file": "merged.hex",\n    "source_name": "%s",\n    "sha256": "%s"\n  },\n  "net_hex": {\n    "file": "merged_CPUNET.hex",\n    "source_name": "%s",\n    "sha256": "%s"\n  },\n  "updated_at": "%s"\n}\n' "$$_app_name" "$$_ah" "$$_net_name" "$$_nh" "$$_today" > $(GOLDEN_JSON); \
+	echo "  APP sha256: $$_ah"; \
+	echo "  NET sha256: $$_nh"; \
+	echo "  Updated: $(GOLDEN_JSON)"; \
+	echo "=== Golden firmware updated to v$(VERSION) ==="
 
 # ============================================================================
 #  Platform Packaging (used by AF build server + local distribution)

@@ -2,6 +2,7 @@ package station
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 )
 
@@ -36,6 +37,55 @@ func GetBuildManifest() BuildManifest {
 		FWNetSHA256: HashNetHex,
 		PublicKey:    AgePublicKey,
 	}
+}
+
+type GoldenManifest struct {
+	FirmwareVersion string         `json:"firmware_version"`
+	Source          string         `json:"source"`
+	AppHex          GoldenHexEntry `json:"app_hex"`
+	NetHex          GoldenHexEntry `json:"net_hex"`
+	Notes           string         `json:"notes,omitempty"`
+	UpdatedAt       string         `json:"updated_at,omitempty"`
+}
+
+type GoldenHexEntry struct {
+	File       string `json:"file"`
+	SourceName string `json:"source_name"`
+	SHA256     string `json:"sha256"`
+}
+
+var goldenManifest *GoldenManifest
+
+func GoldenFirmwareVersion() string {
+	if goldenManifest != nil {
+		return goldenManifest.FirmwareVersion
+	}
+	return ""
+}
+
+func VerifyGoldenManifest(manifestJSON, appData, netData []byte) error {
+	if len(manifestJSON) == 0 {
+		return nil
+	}
+	var m GoldenManifest
+	if err := json.Unmarshal(manifestJSON, &m); err != nil {
+		return fmt.Errorf("golden.json parse error: %w", err)
+	}
+	goldenManifest = &m
+
+	appHash := fmt.Sprintf("%x", sha256.Sum256(appData))
+	if appHash != m.AppHex.SHA256 {
+		return fmt.Errorf("golden firmware mismatch for %s (v%s):\n  golden.json: %s\n  actual:      %s\n  source: %s/%s",
+			m.AppHex.File, m.FirmwareVersion, m.AppHex.SHA256, appHash, m.Source, m.AppHex.SourceName)
+	}
+
+	netHash := fmt.Sprintf("%x", sha256.Sum256(netData))
+	if netHash != m.NetHex.SHA256 {
+		return fmt.Errorf("golden firmware mismatch for %s (v%s):\n  golden.json: %s\n  actual:      %s\n  source: %s/%s",
+			m.NetHex.File, m.FirmwareVersion, m.NetHex.SHA256, netHash, m.Source, m.NetHex.SourceName)
+	}
+
+	return nil
 }
 
 func VerifyEmbeddedAssets() error {

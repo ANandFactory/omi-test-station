@@ -121,6 +121,9 @@ func PrintInfo() {
 	fmt.Println()
 	fmt.Println("Firmware (embedded):")
 	fmt.Printf("  Version: %s\n", FwVersionString())
+	if gv := GoldenFirmwareVersion(); gv != "" {
+		fmt.Printf("  Golden:  v%s (from %s)\n", gv, goldenManifest.Source)
+	}
 	if bm.FWAppSHA256 != "" {
 		fmt.Printf("  APP hex: sha256:%s\n", bm.FWAppSHA256[:16]+"...")
 		fmt.Printf("  NET hex: sha256:%s\n", bm.FWNetSHA256[:16]+"...")
