@@ -257,6 +257,107 @@ make build-fct            # ~1s cached
 | Station behavior (parsing, upload, pipeline) | `station/*.go` | No — `make build-fct` only |
 | Board definition, pin mapping | `firmware/omi-cv1-bsp/` | Yes — `make fw-build-fct` |
 
+## System Test Workflow
+
+System tests validate **production firmware features** on the golden-base image. Unlike FCT/SLT (which use custom MFG firmware + UART), system tests run against the real shipping firmware over BLE — the same path a user's phone takes.
+
+### Architecture
+
+```
+omi-system (Go binary)
+  ├── embed/firmware/golden-base/   # production hex for J-Link flash
+  ├── embed/firmware/mock/          # DFU zip for OTA validation
+  └── embed/scripts/
+        ├── system_test_run.py      # BLE feature tests (Python + bleak)
+        ├── opus_walltime_decoder.py # Opus → WAV with wall-time alignment
+        ├── ota_test_run.py         # OTA chain validation
+        └── station_config.py       # shared manifest metadata
+```
+
+The Go binary orchestrates: flash golden-base → run Python feature tests → run OTA test → merge results.
+
+### Test Flow
+
+```
+[1/3] Flash Golden-Base (J-Link)
+  └── nrfjprog flash APP+NET hex → reset → wait for BLE advertising
+
+[2/3] Production Feature Tests (BLE)
+  ├── boot_log          — UART capture (optional, logging may be off)
+  ├── ble_advertising   — scan for "Omi" + connect
+  ├── ble_gatt_discovery — verify 7 GATT services present
+  ├── ble_dis           — read Device Information (model, FW, HW rev)
+  ├── ble_audio_stream  — online: subscribe notifications, capture Opus, decode WAV, transcribe
+  ├── ble_time_sync     — write epoch → read back → verify ≤2s drift
+  ├── offline_audio_sync — offline: disconnect → SD record → reconnect → BLE sync → decode → transcribe
+  └── ble_battery       — read BAS level 0-100%
+
+[3/3] OTA Validation (golden-base → mock)
+  └── mcumgr DFU upload → nrfjprog reset → verify hash changed + DIS version
+```
+
+### Two Audio Paths Tested
+
+| Path | Firmware behavior | Test method |
+|------|-------------------|-------------|
+| **Online** (real-time stream) | Mic → Opus encode → BLE GATT notify (Audio Data 19B10001) | Subscribe to audio char, capture 10s, decode Opus → WAV, transcribe via mlx_whisper |
+| **Offline** (SD record + sync) | Mic → Opus encode → SD card ring buffer (when BLE disconnected) | Disconnect BLE, play speech 15s, reconnect, sync via Storage Service (30295780), decode → WAV, transcribe |
+
+**Storage sync protocol (offline path):**
+- Service UUID: `30295780-4301-EABD-2904-2849ADFEAE43`
+- Write char `30295781`: send commands (CMD_RING_INFO=0x10, CMD_RING_READ=0x11, CMD_RING_ADVANCE=0x12)
+- Notifications on write char: NOTIFY_INFO (0x02), NOTIFY_DATA (0x03), NOTIFY_DONE (0x04)
+- Ring packets: 444 bytes each (4B timestamp + 440B packed Opus frames)
+- Packed Opus format: `[1B frame_len][opus_data...]` repeated
+
+### Steps to Update System Tests
+
+```bash
+# 1. Edit Python test script
+vi cmd/omi-system/embed/scripts/system_test_run.py
+
+# 2. Rebuild Go binary (embeds scripts)
+make build-system
+
+# 3. Test on hardware (device must have production FW flashed)
+./build/omi-system run
+
+# 4. Sync standalone copy (for direct Python testing)
+cp cmd/omi-system/embed/scripts/system_test_run.py scripts/system/
+```
+
+### What Changes Where (System)
+
+| Change | Edit | Needs Go Rebuild |
+|--------|------|-----------------|
+| Add/modify a BLE feature test | `cmd/omi-system/embed/scripts/system_test_run.py` | Yes — `make build-system` |
+| Change Opus decoder / wall-time logic | `cmd/omi-system/embed/scripts/opus_walltime_decoder.py` | Yes — `make build-system` |
+| Change OTA test (chain, hash check) | `cmd/omi-system/embed/scripts/ota_test_run.py` | Yes — `make build-system` |
+| Update golden-base firmware hex | `cmd/omi-system/embed/firmware/golden-base/` | Yes — `make build-system` |
+| Update mock DFU zip | `cmd/omi-system/embed/firmware/mock/` | Yes — `make build-system` |
+| Change Go orchestration (step order, merge) | `cmd/omi-system/main.go` | Yes — `make build-system` |
+| Station config (toml fields, manifest) | `cmd/omi-system/embed/scripts/station_config.py` | Yes — `make build-system` |
+
+### Prerequisites (System-specific)
+
+- **Speaker**: required for audio tests (plays reference speech clip via `afplay`)
+- **BLE**: Mac host with Bluetooth (bleak library, CoreBluetooth)
+- **Python deps**: `bleak`, `opuslib`, `numpy`, `pyserial` — installed in system Python
+- **mlx_whisper**: `/opt/homebrew/bin/mlx_whisper` — Apple Silicon Whisper for audio transcription
+- **Reference audio**: `embed/scripts/audio/conv_speech_30s.wav` — 30s speech clip played during tests
+
+### Known Friction
+
+| # | Issue | Impact | Workaround |
+|---|-------|--------|------------|
+| 1 | macOS CoreBluetooth caches stale device names by address | BLE scan finds "Omi FCT" name from previous MFG flash, rejects it | Use `advertisement_data.local_name` from packet, not `device.name` |
+| 2 | J-Link VCOM DTR line resets nRF53 | Opening pyserial with default DTR=True restarts device mid-test | Set `ser.dtr = False; ser.rts = False` before `ser.open()` |
+| 3 | CoreBluetooth `CentralManagerDelegate` binds to first event loop | Second `asyncio.run()` with BleakScanner returns empty | Run independent BLE ops in subprocess isolation |
+| 4 | T5838 AAD silences mic during quiet periods | Audio test captures 0 frames if no sound playing | Play speech WAV via speaker during capture; SKIP (not FAIL) on 0 frames |
+| 5 | BLE advertising window is 20s on fresh boot | Slow scan + connect misses the window | Reset via nrfjprog right before scan; minimize dead time |
+| 6 | `mlx_whisper` not available at Gettop factory | Transcription test cannot run | Transcription is best-effort — decode + frame count is the gate, transcription validates but doesn't block |
+| 7 | SD card remount delay after BLE reconnect | Storage sync CMD_RING_INFO returns NOT_READY | Firmware waits up to 5s (STORAGE_SD_READY_TIMEOUT_MS); test waits 3s before first command |
+
 ## Formatting
 
 | Language | Command |
