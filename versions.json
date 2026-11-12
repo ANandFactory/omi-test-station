@@ -10,5 +10,32 @@
     "system": "2.9.0",
     "flash-golden": "2.2.0",
     "mfg": "1.0.0"
+  },
+  "programs": {
+    "provision": "f7dc6a58-d754-4699-9890-207fd65735f5",
+    "fct": "8b2b4615-a514-49a0-9913-8035af1ce623",
+    "rf": "e096e63c-ee86-421d-a8f1-7894396ac479",
+    "acoustic": "0ca194b4-1d47-411f-a5ca-4354df503cb4",
+    "slt": "63e1d035-55a8-4f94-b9f7-5a2b85c6450c",
+    "system": "e0da1973-c3e2-412f-8d00-8c5d3223d0d9",
+    "flash-golden": "c5d1347c-f0b6-45db-aa51-3073c2a6b82e",
+    "mfg": "2dfa1489-56c3-4b68-a0d1-a3874287bac5"
+  },
+  "mfg_bundle": {
+    "provision": {
+      "program_id": "f7dc6a58-d754-4699-9890-207fd65735f5",
+      "release_id": "6140b9ab-5d97-4787-bfb0-3cf49b73d18f",
+      "version": "v2.9.0"
+    },
+    "fct": {
+      "program_id": "8b2b4615-a514-49a0-9913-8035af1ce623",
+      "release_id": "473caf5e-1deb-4624-9f6c-ff7f7f91fe14",
+      "version": "v2.9.0"
+    },
+    "flash-golden": {
+      "program_id": "c5d1347c-f0b6-45db-aa51-3073c2a6b82e",
+      "release_id": "9a42a5ad-53c1-445c-be25-8742ad09d2f3",
+      "version": "0506146"
+    }
   }
 }

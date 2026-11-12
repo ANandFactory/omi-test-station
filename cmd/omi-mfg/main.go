@@ -2,12 +2,15 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"omi-test-station/station"
 )
 
 var Version = "1.0.0"
@@ -57,13 +60,13 @@ func main() {
 }
 
 type PhaseResult struct {
-	Name     string
-	Passed   int
-	Failed   int
-	Skipped  int
-	Verdict  string
-	Duration time.Duration
-	Error    error
+	Name     string        `json:"name"`
+	Binary   string        `json:"binary"`
+	Version  string        `json:"version,omitempty"`
+	Verdict  string        `json:"verdict"`
+	ExitCode int           `json:"exit_code"`
+	Duration float64       `json:"duration_s"`
+	Error    string        `json:"error,omitempty"`
 }
 
 func cmdAll(args []string) int {
@@ -89,6 +92,7 @@ func cmdAll(args []string) int {
 
 	var results []PhaseResult
 	allPass := true
+	passed, failed := 0, 0
 
 	for i, phase := range mfgPhases {
 		phaseStart := time.Now()
@@ -111,15 +115,20 @@ func cmdAll(args []string) int {
 
 		r := PhaseResult{
 			Name:     phase.Name,
-			Duration: dur,
+			Binary:   phase.Binary,
+			Version:  getBinaryVersion(binPath),
+			ExitCode: exitCode,
+			Duration: dur.Seconds(),
 		}
 
 		if exitCode != 0 {
 			r.Verdict = "FAIL"
-			r.Error = fmt.Errorf("exit code %d", exitCode)
+			r.Error = fmt.Sprintf("exit code %d", exitCode)
 			allPass = false
+			failed++
 		} else {
 			r.Verdict = "PASS"
+			passed++
 		}
 
 		results = append(results, r)
@@ -141,7 +150,7 @@ func cmdAll(args []string) int {
 		if r.Verdict != "PASS" {
 			icon = "✗"
 		}
-		fmt.Printf("  %s %-20s %s  (%s)\n", icon, r.Name, r.Verdict, formatDuration(r.Duration))
+		fmt.Printf("  %s %-20s %s  (%.1fs)\n", icon, r.Name, r.Verdict, r.Duration)
 	}
 	fmt.Println(strings.Repeat("-", 60))
 	verdict := "PASS"
@@ -151,10 +160,120 @@ func cmdAll(args []string) int {
 	fmt.Printf("  Overall: %s  (%s)\n", verdict, formatDuration(elapsed))
 	fmt.Println(strings.Repeat("=", 60))
 
+	uploadMfgReport(results, verdict, passed, failed, elapsed, start)
+
 	if !allPass {
 		return 1
 	}
 	return 0
+}
+
+func uploadMfgReport(phases []PhaseResult, verdict string, passed, failed int, elapsed time.Duration, startTime time.Time) {
+	if station.UploadURL == "" || station.AgePublicKey == "" {
+		return
+	}
+
+	now := time.Now().UTC()
+	tsStr := now.Format("20060102-150405")
+
+	jlinkSerial, _ := station.DetectJLink()
+	deviceID := "UNKNOWN"
+	if jlinkSerial != "" {
+		uid := station.ReadChipUID(jlinkSerial)
+		if uid != "" {
+			deviceID = uid
+		}
+		serial := station.ReadUICRSerial(jlinkSerial)
+		if serial != "" {
+			deviceID = serial
+		}
+	}
+
+	runName := fmt.Sprintf("MFG-%s_%s", strings.ToUpper(strings.ReplaceAll(deviceID, " ", "-")), tsStr)
+	runDir := filepath.Join("runs", runName)
+	os.MkdirAll(runDir, 0755)
+
+	testResults := make([]map[string]interface{}, 0, len(phases))
+	for _, p := range phases {
+		tr := map[string]interface{}{
+			"name":     fmt.Sprintf("mfg_%s", strings.ToLower(strings.ReplaceAll(p.Name, " ", "_"))),
+			"verdict":  p.Verdict,
+			"measured": p.Duration,
+			"units":    "s",
+		}
+		if p.Error != "" {
+			tr["error"] = p.Error
+		}
+		testResults = append(testResults, tr)
+	}
+
+	resultsData := map[string]interface{}{
+		"phases":    phases,
+		"tests":     testResults,
+		"summary": map[string]interface{}{
+			"total":   passed + failed,
+			"passed":  passed,
+			"failed":  failed,
+			"skipped": 0,
+			"verdict": verdict,
+		},
+	}
+	resultsJSON, _ := json.MarshalIndent(resultsData, "", "  ")
+	os.WriteFile(filepath.Join(runDir, "mfg_results.json"), resultsJSON, 0644)
+
+	manifest := station.RunManifest{
+		RunID:          runName,
+		Timestamp:      now.Format(time.RFC3339),
+		ProgramID:      station.ProgramID,
+		Stage:          "manufacturing",
+		Purpose:        "Manufacturing pipeline — Provision + FCT + Flash Golden",
+		DeviceID:       deviceID,
+		Board:          "Omi CV1",
+		Firmware:       station.FwVersionString(),
+		Host:           station.StationID,
+		Operator:       station.StationOperator,
+		Location:       station.StationLocation,
+		PartNumber:     "OMI-CV1-NRF5340",
+		ProductName:    "Omi CV1 Wearable",
+		ReleaseVersion: station.ReleaseVersionString(),
+		ReleaseID:      station.ReleaseIDString(),
+		ProgramVer:     "omi-mfg v" + Version,
+		StationVer:     station.StationVersionString(),
+		Overall:        verdict,
+		Passed:         passed,
+		Failed:         failed,
+		Skipped:        0,
+		Total:          passed + failed,
+		ElapsedS:       elapsed.Seconds(),
+		Gates: map[string]station.Gate{
+			"provision":    {Verdict: phaseVerdict(phases, "Provision")},
+			"fct":          {Verdict: phaseVerdict(phases, "FCT")},
+			"flash-golden": {Verdict: phaseVerdict(phases, "Flash Golden")},
+		},
+	}
+	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
+	os.WriteFile(filepath.Join(runDir, "manifest.json"), manifestJSON, 0644)
+
+	fmt.Printf("\n  Report: %s\n", runDir)
+
+	agePath, err := station.EncryptRunDir(runDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "  WARNING: encrypt failed: %v\n", err)
+		return
+	}
+
+	if err := station.UploadFile(agePath, station.UploadURL, station.AuthToken); err != nil {
+		fmt.Fprintf(os.Stderr, "  WARNING: upload failed: %v\n", err)
+	}
+}
+
+func phaseVerdict(phases []PhaseResult, name string) string {
+	for _, p := range phases {
+		if p.Name == name {
+			return p.Verdict
+		}
+	}
+	return ""
 }
 
 func runSinglePhase(phase PhaseSpec, args []string) int {
@@ -226,6 +345,12 @@ func cmdDoctor(args []string) int {
 		fmt.Printf("  [OK]   Config — %s\n", configPath)
 	} else {
 		fmt.Printf("  [WARN] Config — no config.toml found (phases will use defaults)\n")
+	}
+
+	if station.UploadURL != "" {
+		fmt.Printf("  [OK]   Upload — %s\n", station.UploadURL)
+	} else {
+		fmt.Printf("  [WARN] Upload — not configured (results won't upload)\n")
 	}
 
 	fmt.Println()
@@ -373,7 +498,7 @@ Options:
 
 The pipeline auto-detects J-Link, UART, and device serial.
 Each phase uploads its results independently to the platform.
+The orchestrator uploads a manufacturing summary report.
 Pipeline stops on the first phase failure.
 `, Version)
 }
-

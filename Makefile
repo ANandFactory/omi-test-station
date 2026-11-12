@@ -19,6 +19,11 @@ GOARCH       ?=
 # Read per-phase version: $(call phase_ver,<phase>)
 phase_ver = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['phases'].get('$(1)','dev'))" 2>/dev/null || echo "dev")
 
+# Read mfg_bundle config: $(call mfg_field,<sub-phase>,<field>)
+# e.g. $(call mfg_field,fct,program_id) → 8b2b4615-...
+#      $(call mfg_field,fct,version) → v2.9.0
+mfg_field = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['mfg_bundle']['$(1)']['$(2)'])" 2>/dev/null)
+
 # Station identity — injected at build time via -ldflags
 STATION_ID       ?=
 STATION_LOCATION ?=
@@ -168,7 +173,7 @@ build-flash-golden:
 
 build-mfg:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "-s -w -X 'main.Version=$(call phase_ver,mfg)'" \
+	go build -ldflags "$(call ldflags_for,mfg) -X 'main.Version=$(call phase_ver,mfg)'" \
 		-o $(BUILDDIR)/omi-mfg ./cmd/omi-mfg/
 	@echo "Built: $(BUILDDIR)/omi-mfg (v$(call phase_ver,mfg))"
 
@@ -404,19 +409,20 @@ define do_mfg_build
 	$(eval _dirname := omi-mfg-$(_mver)-$(_display))
 	$(eval _target := $(1)-$(2))
 	@echo "  Assembling $(_dirname) (download 3 + build 1)..."
+	@echo "  Pinned sub-programs (from versions.json mfg_bundle):"
+	@echo "    provision:    $(call mfg_field,provision,version) ($(call mfg_field,provision,release_id))"
+	@echo "    fct:          $(call mfg_field,fct,version) ($(call mfg_field,fct,release_id))"
+	@echo "    flash-golden: $(call mfg_field,flash-golden,version) ($(call mfg_field,flash-golden,release_id))"
 	@_tmp=$$(mktemp -d) && \
 	mkdir -p "$$_tmp/$(_dirname)/runs" && \
-	_prov_pid=$$($(AF_LOOKUP) provision); \
-	_fct_pid=$$($(AF_LOOKUP) fct); \
-	_fg_pid=$$($(AF_LOOKUP) flash-golden); \
-	echo "    Downloading omi-provision ($$_prov_pid → $(_target))..." && \
-	$(AF_DOWNLOAD_BIN) "$$_prov_pid" "$(_target)" "omi-provision" "$$_tmp/$(_dirname)/omi-provision$(_suffix)" && \
-	echo "    Downloading omi-fct ($$_fct_pid → $(_target))..." && \
-	$(AF_DOWNLOAD_BIN) "$$_fct_pid" "$(_target)" "omi-fct" "$$_tmp/$(_dirname)/omi-fct$(_suffix)" && \
-	echo "    Downloading omi-flash-golden ($$_fg_pid → $(_target))..." && \
-	$(AF_DOWNLOAD_BIN) "$$_fg_pid" "$(_target)" "omi-flash-golden" "$$_tmp/$(_dirname)/omi-flash-golden$(_suffix)" && \
+	echo "    Downloading omi-provision ($(call mfg_field,provision,version) → $(_target))..." && \
+	$(AF_DOWNLOAD_BIN) "$(call mfg_field,provision,program_id)" "$(_target)" "omi-provision" "$$_tmp/$(_dirname)/omi-provision$(_suffix)" "$(call mfg_field,provision,version)" && \
+	echo "    Downloading omi-fct ($(call mfg_field,fct,version) → $(_target))..." && \
+	$(AF_DOWNLOAD_BIN) "$(call mfg_field,fct,program_id)" "$(_target)" "omi-fct" "$$_tmp/$(_dirname)/omi-fct$(_suffix)" "$(call mfg_field,fct,version)" && \
+	echo "    Downloading omi-flash-golden ($(call mfg_field,flash-golden,version) → $(_target))..." && \
+	$(AF_DOWNLOAD_BIN) "$(call mfg_field,flash-golden,program_id)" "$(_target)" "omi-flash-golden" "$$_tmp/$(_dirname)/omi-flash-golden$(_suffix)" "$(call mfg_field,flash-golden,version)" && \
 	echo "    Building omi-mfg (orchestrator only)..." && \
-	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build -ldflags "-s -w -X 'main.Version=$(call phase_ver,mfg)'" \
+	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,mfg) -X 'main.Version=$(call phase_ver,mfg)'" \
 		-o "$$_tmp/$(_dirname)/omi-mfg$(_suffix)" ./cmd/omi-mfg/ && \
 	printf 'Omi CV1 — Manufacturing Pipeline\nomi-mfg v%s\n\nIncludes: omi-provision, omi-fct, omi-flash-golden\n(Sub-binaries are pre-built platform artifacts — identical to standalone releases.)\n\nSetup (macOS only — run once after download):\n  xattr -cr omi-mfg omi-provision omi-fct omi-flash-golden\n  chmod +x omi-mfg omi-provision omi-fct omi-flash-golden\n\nQuick start:\n  ./omi-mfg doctor\n  ./omi-mfg all\n' \
 		"$(_mver)" > "$$_tmp/$(_dirname)/README.txt" && \
@@ -434,7 +440,10 @@ endef
 
 package-mfg:
 	@echo "=== Packaging omi-mfg v$(call phase_ver,mfg) (Provision + FCT + Flash Golden) ==="
-	@echo "  Station: $(STATION_ID)"
+	@echo "  Station:        $(STATION_ID)"
+	@echo "  Provision:      $(call mfg_field,provision,version)"
+	@echo "  FCT:            $(call mfg_field,fct,version)"
+	@echo "  Flash Golden:   $(call mfg_field,flash-golden,version)"
 	@echo ""
 	@mkdir -p $(BUILDDIR)
 	$(if $(and $(GOOS),$(GOARCH)), \

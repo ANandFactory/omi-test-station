@@ -1,9 +1,10 @@
 #!/bin/bash
-# Download a pre-built binary from the platform for a specific program + target OS.
-# Usage: af-download-binary.sh <program_id> <target_os> <binary_name> <output_path>
-# Example: af-download-binary.sh f7dc6a58-... darwin-arm64 omi-provision /tmp/out/omi-provision
+# Download a pre-built binary from the platform and verify its release version.
+# Usage: af-download-binary.sh <program_id> <target_os> <binary_name> <output_path> [expected_version]
+# Example: af-download-binary.sh f7dc6a58-... darwin-arm64 omi-provision /tmp/out/omi-provision v2.9.0
 #
 # Requires env vars: UPLOAD_URL, AUTH_TOKEN, STATION_ID
+# If expected_version is given, the downloaded binary's `version` output is checked.
 # Returns: 0 on success, 1 on failure
 set -euo pipefail
 
@@ -11,6 +12,7 @@ PID="$1"
 TARGET="$2"
 BIN_NAME="$3"
 OUT_PATH="$4"
+EXPECTED_VER="${5:-}"
 
 API_BASE="${UPLOAD_URL%/upload}"
 if [ -z "$API_BASE" ] || [ -z "$AUTH_TOKEN" ] || [ -z "$STATION_ID" ]; then
@@ -44,3 +46,17 @@ fi
 
 cp "$BIN" "$OUT_PATH"
 chmod +x "$OUT_PATH"
+
+if [ -n "$EXPECTED_VER" ]; then
+    ACTUAL_VER=$("$OUT_PATH" version 2>/dev/null | head -1 || echo "UNKNOWN")
+    if ! echo "$ACTUAL_VER" | grep -qF "$EXPECTED_VER"; then
+        echo "ERROR: version mismatch for $BIN_NAME" >&2
+        echo "  Expected: $EXPECTED_VER" >&2
+        echo "  Got:      $ACTUAL_VER" >&2
+        echo "  The platform's latest build doesn't match the pinned version in versions.json." >&2
+        echo "  Either update mfg_bundle in versions.json or rebuild the correct release." >&2
+        rm -f "$OUT_PATH"
+        exit 1
+    fi
+    echo "    Verified: $ACTUAL_VER"
+fi
