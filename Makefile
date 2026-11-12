@@ -387,10 +387,12 @@ package-system:
 package-flash-golden:
 	$(call package_phase,./cmd/omi-flash-golden,omi-flash-golden,flash-golden)
 
-# Per-phase program IDs for mfg bundle — each sub-binary uploads to its own program.
-# The builder passes PROGRAM_ID=<Manufacturing program>, but sub-binaries need their own.
+# Per-phase env vars for mfg bundle — each sub-binary gets its own real program ID
+# and release ID. The builder passes PROGRAM_ID=<Manufacturing program>, but
+# sub-binaries need their own. af-lookup-release.sh queries the platform API
+# at build time for the latest published release of each sub-program.
 # Go ldflags last-wins: appending a second -X for the same var overrides the first.
-mfg_pid_override = -X '$(GOMOD)/station.ProgramID=$$($(AF_LOOKUP) $(1))' -X '$(GOMOD)/station.ReleaseID='
+AF_LOOKUP_RELEASE := scripts/af-lookup-release.sh
 
 # $(call do_mfg_build,goos,goarch)
 define do_mfg_build
@@ -409,17 +411,20 @@ define do_mfg_build
 	_prov_pid=$$($(AF_LOOKUP) provision); \
 	_fct_pid=$$($(AF_LOOKUP) fct); \
 	_fg_pid=$$($(AF_LOOKUP) flash-golden); \
-	echo "    omi-provision (pid=$$_prov_pid)..." && \
+	_prov_rid=$$($(AF_LOOKUP_RELEASE) $$_prov_pid); \
+	_fct_rid=$$($(AF_LOOKUP_RELEASE) $$_fct_pid); \
+	_fg_rid=$$($(AF_LOOKUP_RELEASE) $$_fg_pid); \
+	echo "    omi-provision (pid=$$_prov_pid rid=$$_prov_rid)..." && \
 	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build \
-		-ldflags "$(call ldflags_for,provision) -X '$(GOMOD)/station.ProgramID=$$_prov_pid' -X '$(GOMOD)/station.ReleaseID='" \
+		-ldflags "$(call ldflags_for,provision) -X '$(GOMOD)/station.ProgramID=$$_prov_pid' -X '$(GOMOD)/station.ReleaseID=$$_prov_rid'" \
 		-o "$$_tmp/$(_dirname)/omi-provision$(_suffix)" ./cmd/omi-provision/ && \
-	echo "    omi-fct (pid=$$_fct_pid)..." && \
+	echo "    omi-fct (pid=$$_fct_pid rid=$$_fct_rid)..." && \
 	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build \
-		-ldflags "$(call ldflags_for,fct) -X '$(GOMOD)/station.ProgramID=$$_fct_pid' -X '$(GOMOD)/station.ReleaseID='" \
+		-ldflags "$(call ldflags_for,fct) -X '$(GOMOD)/station.ProgramID=$$_fct_pid' -X '$(GOMOD)/station.ReleaseID=$$_fct_rid'" \
 		-o "$$_tmp/$(_dirname)/omi-fct$(_suffix)" ./cmd/omi-fct/ && \
-	echo "    omi-flash-golden (pid=$$_fg_pid)..." && \
+	echo "    omi-flash-golden (pid=$$_fg_pid rid=$$_fg_rid)..." && \
 	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build \
-		-ldflags "$(call ldflags_for,flash-golden) -X '$(GOMOD)/station.ProgramID=$$_fg_pid' -X '$(GOMOD)/station.ReleaseID=' -X '$(GOMOD)/station.HashAppHex=$$_fgah' -X '$(GOMOD)/station.HashNetHex=$$_fgnh'" \
+		-ldflags "$(call ldflags_for,flash-golden) -X '$(GOMOD)/station.ProgramID=$$_fg_pid' -X '$(GOMOD)/station.ReleaseID=$$_fg_rid' -X '$(GOMOD)/station.HashAppHex=$$_fgah' -X '$(GOMOD)/station.HashNetHex=$$_fgnh'" \
 		-o "$$_tmp/$(_dirname)/omi-flash-golden$(_suffix)" ./cmd/omi-flash-golden/ && \
 	echo "    omi-mfg..." && \
 	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build -ldflags "-s -w -X 'main.Version=$(call phase_ver,mfg)'" \
