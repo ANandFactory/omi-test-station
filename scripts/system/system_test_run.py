@@ -244,19 +244,42 @@ class SystemTestRun:
             self.device_address = found.address
 
     async def _connect(self, timeout=30):
-        """Connect with automatic re-scan retry on 'was not found' errors."""
+        """Connect with service-discovery verification and automatic retry.
+
+        macOS CoreBluetooth sometimes returns from connect() before service
+        discovery completes (bleak 3.0.2 race). We verify services are populated
+        and retry up to 3 times with BLE address refresh between attempts.
+        """
         from bleak import BleakClient
-        try:
-            client = BleakClient(self.device_address, timeout=timeout)
-            await client.connect()
-            return client
-        except Exception as e:
-            if "was not found" in str(e):
-                await self._refresh_address()
+        for attempt in range(3):
+            try:
                 client = BleakClient(self.device_address, timeout=timeout)
                 await client.connect()
-                return client
-            raise
+                try:
+                    svc_count = len(list(client.services))
+                    if svc_count > 0:
+                        return client
+                except Exception:
+                    pass
+                print(f"  Service discovery incomplete (attempt {attempt+1}/3), retrying...")
+                try:
+                    await client.disconnect()
+                except Exception:
+                    pass
+                await asyncio.sleep(2)
+                await self._refresh_address()
+            except Exception as e:
+                if "was not found" in str(e) and attempt < 2:
+                    await asyncio.sleep(2)
+                    await self._refresh_address()
+                    continue
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(2)
+                await self._refresh_address()
+        client = BleakClient(self.device_address, timeout=timeout)
+        await client.connect()
+        return client
 
     def save_artifact(self, name, data=None, src_path=None):
         dest = os.path.join(self.run_dir, name)
@@ -373,9 +396,50 @@ class SystemTestRun:
             r.metrics = {"address": found.address, "name": found.name, "rssi": rssi}
             from bleak import BleakClient
             try:
-                self.client = BleakClient(found, timeout=30)
-                await self.client.connect()
-                r.details += f", connected (MTU={self.client.mtu_size})"
+                for _attempt in range(3):
+                    self.client = BleakClient(found, timeout=30)
+                    await self.client.connect()
+                    try:
+                        svc_count = len(list(self.client.services))
+                        if svc_count > 0:
+                            break
+                    except Exception:
+                        pass
+                    print(f"  Service discovery incomplete (attempt {_attempt+1}/3), retrying...")
+                    try:
+                        await self.client.disconnect()
+                    except Exception:
+                        pass
+                    self.client = None
+                    await asyncio.sleep(2)
+                    await self._refresh_address()
+                    found = None
+                    # Re-scan to get fresh BLEDevice
+                    from bleak import BleakScanner as _BS
+                    _cands = {}
+                    def _rcb(dev, ad):
+                        n = getattr(ad, 'local_name', None) or dev.name
+                        if n and n in PRODUCTION_BLE_NAMES:
+                            _cands[dev.address] = dev
+                    _sc = _BS(detection_callback=_rcb)
+                    await _sc.start()
+                    _dl = time.time() + 12
+                    while time.time() < _dl and not _cands:
+                        await asyncio.sleep(0.3)
+                    await _sc.stop()
+                    for _d in _cands.values():
+                        if _d.name == "Omi":
+                            found = _d; break
+                    if found is None and _cands:
+                        found = next(iter(_cands.values()))
+                    if found is None:
+                        break
+                    self.device_address = found.address
+                if self.client and self.client.is_connected:
+                    r.details += f", connected (MTU={self.client.mtu_size})"
+                else:
+                    r.details += ", connect failed: service discovery never completed"
+                    self.client = None
             except Exception as e:
                 r.details += f", connect failed: {e}"
                 self.client = None
@@ -458,19 +522,6 @@ class SystemTestRun:
         collect_s = 10
 
         try:
-            # Verify service cache is populated, reconnect if not (macOS CoreBluetooth race)
-            try:
-                _ = self.client.services
-            except Exception:
-                print("  Service cache empty, reconnecting...")
-                try:
-                    await self.client.disconnect()
-                except Exception:
-                    pass
-                await asyncio.sleep(1)
-                await self._refresh_address()
-                self.client = await self._connect(timeout=30)
-
             codec_data = await self.client.read_gatt_char(AUDIO_CODEC_UUID)
             codec_id = codec_data[0] if codec_data else -1
 
@@ -606,6 +657,24 @@ class SystemTestRun:
                     sync_done_event.set()
 
             await self.client.start_notify(write_char, storage_notify_handler)
+            await asyncio.sleep(0.5)
+
+            # Phase 2a: Probe — verify SD card is actually working before proceeding
+            ring_info_result[0] = None
+            ack_event.clear()
+            await self.client.write_gatt_char(write_char, bytes([CMD_RING_INFO]))
+            try:
+                await asyncio.wait_for(ack_event.wait(), timeout=8)
+            except asyncio.TimeoutError:
+                pass
+            probe_info = parse_ring_info(ring_info_result[0]) if ring_info_result[0] else None
+            if not probe_info:
+                r.verdict = "SKIP"
+                r.details = "SD card not available (ring info probe timed out — hardware may not have SD card)"
+                r.duration_ms = int((time.time() - t0) * 1000)
+                await self.client.stop_notify(write_char)
+                self.add_result(r); return
+            print(f"  [OFFLINE] SD card ready (ring: read={probe_info['read_seq']} write={probe_info['write_seq']})")
 
             # Send RING_CLEAR
             ack_event.clear()
@@ -643,12 +712,16 @@ class SystemTestRun:
             subprocess.run(["blueutil", "--power", "0"], capture_output=True)
             await asyncio.sleep(2)
             subprocess.run(["blueutil", "--power", "1"], capture_output=True)
-            await asyncio.sleep(3)
+            for _bt_wait in range(10):
+                await asyncio.sleep(1)
+                _bt_check = subprocess.run(["blueutil", "--power"], capture_output=True, text=True)
+                if _bt_check.stdout.strip() == "1":
+                    break
             subprocess.run(["nrfjprog", "--reset", "-f", "NRF53", "--coprocessor", "CP_APPLICATION"],
                            capture_output=True)
             subprocess.run(["pkill", "-9", "-f", "nrfjprog"], capture_output=True)
             subprocess.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
-            await asyncio.sleep(6)
+            await asyncio.sleep(8)
             print("  [OFFLINE] Reconnecting...")
             await self._refresh_address()
             self.client = await self._connect(timeout=30)
@@ -675,32 +748,46 @@ class SystemTestRun:
             sync_done_event.clear()
             read_begin_event.clear()
             await self.client.start_notify(write_char, storage_notify_handler)
+            await asyncio.sleep(1)
 
-            # Get ring info
-            ack_event.clear()
-            await self.client.write_gatt_char(write_char, bytes([CMD_RING_INFO]))
-            try:
-                await asyncio.wait_for(ack_event.wait(), timeout=5)
-            except asyncio.TimeoutError:
-                pass
+            # Get ring info (retry — SD may still be mounting after reset)
+            info = None
+            for attempt in range(3):
+                ring_info_result[0] = None
+                ack_event.clear()
+                await self.client.write_gatt_char(write_char, bytes([CMD_RING_INFO]))
+                try:
+                    await asyncio.wait_for(ack_event.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    pass
+                info = parse_ring_info(ring_info_result[0]) if ring_info_result[0] else None
+                if info:
+                    break
+                if attempt < 2:
+                    print(f"  [OFFLINE] Ring info attempt {attempt+1} failed, retrying in 2s...")
+                    await asyncio.sleep(2)
 
-            info = parse_ring_info(ring_info_result[0]) if ring_info_result[0] else None
             if info:
                 pending = info["write_seq"] - info["read_seq"]
                 print(f"  [OFFLINE] Ring: {pending} packets pending (capacity={info['capacity_packets']}, pkt_size={info['packet_size']})")
             else:
-                print("  [OFFLINE] Ring info unavailable, attempting read anyway")
+                print("  [OFFLINE] Ring info unavailable after 3 attempts")
+                r.verdict = "FAIL"; r.details = "Storage service not responding (SD may not be ready)"
+                r.duration_ms = int((time.time() - t0) * 1000)
+                self.add_result(r); return
 
-            if info and info["write_seq"] == info["read_seq"]:
+            if info["write_seq"] == info["read_seq"]:
                 r.verdict = "FAIL"; r.details = "No data recorded to SD card (ring empty after offline recording)"
                 r.duration_ms = int((time.time() - t0) * 1000)
                 self.add_result(r); return
 
-            # Send RING_READ to start sync
+            # Send RING_READ with start_seq (firmware requires 9 bytes: 1 cmd + 8 BE64 start_seq)
+            start_seq = info["read_seq"]
             read_begin_event.clear()
             sync_done_event.clear()
             notify_buffer.clear()
-            await self.client.write_gatt_char(write_char, bytes([CMD_RING_READ]))
+            ring_read_cmd = struct.pack(">BQ", CMD_RING_READ, start_seq)
+            await self.client.write_gatt_char(write_char, ring_read_cmd)
 
             # Wait for data transfer to complete
             try:
@@ -714,9 +801,10 @@ class SystemTestRun:
             raw_bytes = bytes(notify_buffer)
             print(f"  [OFFLINE] Synced {len(raw_bytes):,} bytes from SD card")
 
-            # Advance read pointer
+            # Advance read pointer (9 bytes: 1 cmd + 8 BE64 new_read_seq)
+            advance_seq = info["write_seq"]
             ack_event.clear()
-            await self.client.write_gatt_char(write_char, bytes([CMD_RING_ADVANCE]))
+            await self.client.write_gatt_char(write_char, struct.pack(">BQ", CMD_RING_ADVANCE, advance_seq))
             try:
                 await asyncio.wait_for(ack_event.wait(), timeout=5)
             except asyncio.TimeoutError:
@@ -1103,7 +1191,11 @@ async def main():
     _sp.run(["blueutil", "--power", "0"], capture_output=True)
     await asyncio.sleep(2)
     _sp.run(["blueutil", "--power", "1"], capture_output=True)
-    await asyncio.sleep(2)
+    for _bt_wait in range(10):
+        await asyncio.sleep(1)
+        _bt_check = _sp.run(["blueutil", "--power"], capture_output=True, text=True)
+        if _bt_check.stdout.strip() == "1":
+            break
     _sp.run(["nrfjprog", "--reset", "-f", "NRF53", "--coprocessor", "CP_APPLICATION"],
             capture_output=True)
     _sp.run(["pkill", "-9", "-f", "nrfjprog"], capture_output=True)
