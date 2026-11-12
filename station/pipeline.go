@@ -18,7 +18,6 @@ func CmdAll(args []string) error {
 	dutID := fs.String("dut-id", "DUT001", "Device under test ID")
 	board := fs.String("board", "Omi CV1", "Board name")
 	outputDir := fs.String("output", "runs", "Output directory")
-	configPath := fs.String("config", "config.toml", "Config file path")
 	timeout := fs.Int("timeout", 120, "Test timeout in seconds")
 	noFlash := fs.Bool("no-flash", false, "Skip flash step")
 	preserveUICR := fs.Bool("preserve-uicr", false, "Use --sectorerase + --no-recover to preserve provisioned serial in UICR")
@@ -40,8 +39,9 @@ func CmdAll(args []string) error {
 
 	jlinkSerial := *jlink
 	if jlinkSerial == "" {
-		cfg := LoadConfig(*configPath)
-		jlinkSerial = cfg.JLink
+		if detected, err := DetectJLink(); err == nil && detected != "" {
+			jlinkSerial = detected
+		}
 	}
 	if err := PreflightProvisioning(jlinkSerial); err != nil {
 		return err
@@ -59,7 +59,7 @@ func CmdAll(args []string) error {
 
 	if !*noFlash {
 		fmt.Printf("[%d/%d] Flash %s firmware\n", step, steps, phase.Name)
-		flashArgs := []string{"--config", *configPath}
+		var flashArgs []string
 		if *jlink != "" {
 			flashArgs = append(flashArgs, "--jlink", *jlink)
 		}
@@ -80,7 +80,6 @@ func CmdAll(args []string) error {
 		"--dut-id", *dutID,
 		"--board", *board,
 		"--output", *outputDir,
-		"--config", *configPath,
 		"--timeout", fmt.Sprintf("%d", *timeout),
 		"--no-encrypt",
 	}

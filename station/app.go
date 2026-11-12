@@ -187,7 +187,7 @@ Commands:
   run         Run %s tests over UART, encrypt + save to runs/
   all         Full pipeline: flash → run → encrypt → upload
   upload      Upload encrypted .age run to server
-%s  doctor      Check prerequisites (nrfjprog, J-Link, UART, server, config)
+%s  doctor      Check prerequisites (nrfjprog, J-Link, UART, server)
   ports       List available serial ports
   info        Show station identity, firmware hashes, security config
   version     Print version
@@ -200,7 +200,6 @@ Options (apply to flash, run, all):
   --dut-id <id>       Device under test identifier (default: DUT001)
   --board <name>      Board name for reports (default: "Omi CV1")
   --output <dir>      Output directory for runs (default: ./runs)
-  --config <file>     Device config file (default: ./config.toml)
 
 Options (run):
   --no-encrypt        Skip encryption (pipeline handles it separately)

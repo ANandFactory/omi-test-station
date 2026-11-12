@@ -99,7 +99,6 @@ func cmdAll(args []string) error {
 	dutID := fs.String("dut-id", "DUT001", "Device under test ID")
 	board := fs.String("board", "Omi CV1", "Board name")
 	outputDir := fs.String("output", "runs", "Output directory")
-	configPath := fs.String("config", "config.toml", "Config file path")
 	noUpload := fs.Bool("no-upload", false, "Skip upload step")
 	serverURL := fs.String("server", "", "Override upload server URL")
 	fs.Parse(args)
@@ -108,13 +107,7 @@ func cmdAll(args []string) error {
 		return err
 	}
 
-	cfg := station.LoadConfig(*configPath)
-	station.ApplyConfigFallbacks(cfg)
-
 	jlinkSerial := *jlink
-	if jlinkSerial == "" {
-		jlinkSerial = cfg.JLink
-	}
 	if err := station.PreflightProvisioning(jlinkSerial); err != nil {
 		return err
 	}
@@ -144,7 +137,7 @@ func cmdAll(args []string) error {
 	step := 1
 
 	fmt.Printf("[%d/%d] Flash golden production firmware\n", step, steps)
-	flashArgs := []string{"--config", *configPath, "--preserve-uicr", "--no-recover"}
+	flashArgs := []string{"--preserve-uicr", "--no-recover"}
 	if *jlink != "" {
 		flashArgs = append(flashArgs, "--jlink", *jlink)
 	}
@@ -320,7 +313,7 @@ func cmdAll(args []string) error {
 		Operator:       station.StationOperator,
 		Location:       station.StationLocation,
 		PartNumber:     "OMI-CV1-NRF5340",
-		ProductName:    station.FirstNonEmpty(station.ProductName, cfg.ProductName, "Omi CV1 Wearable"),
+		ProductName:    station.FirstNonEmpty(station.ProductName, "Omi CV1 Wearable"),
 		ReleaseVersion: station.ReleaseVersionString(),
 		ReleaseID:      station.ReleaseIDString(),
 		ProgramVer:     station.ProgramVersionString(),
@@ -414,7 +407,7 @@ Commands:
   flash       Flash production firmware to device (preserves UICR serial)
   all         Full pipeline: flash → verify → encrypt → upload
   upload      Upload encrypted .age run to server
-  doctor      Check prerequisites (nrfjprog, J-Link, config)
+  doctor      Check prerequisites (nrfjprog, J-Link)
   ports       List available serial ports
   info        Show station identity, firmware hashes, security config
   version     Print version
@@ -422,7 +415,6 @@ Commands:
 
 Options (apply to flash, all):
   --jlink <serial>    J-Link serial number (auto-detected if not set)
-  --config <file>     Device config file (default: ./config.toml)
 
 Options (all):
   --dut-id <id>       Device under test identifier (default: DUT001)

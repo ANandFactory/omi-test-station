@@ -14,16 +14,11 @@ import (
 func CmdFlash(args []string) error {
 	fs := flag.NewFlagSet("flash", flag.ExitOnError)
 	jlink := fs.String("jlink", "", "J-Link serial number")
-	configPath := fs.String("config", "config.toml", "Config file path")
 	noRecover := fs.Bool("no-recover", false, "Skip recover step")
 	preserveUICR := fs.Bool("preserve-uicr", false, "Use --sectorerase instead of --chiperase (preserves UICR serial from provisioning)")
 	fs.Parse(args)
 
-	cfg := LoadConfig(*configPath)
 	serial := *jlink
-	if serial == "" {
-		serial = cfg.JLink
-	}
 	if serial == "" {
 		detected, err := DetectJLink()
 		if err != nil {
@@ -75,7 +70,7 @@ func DetectJLink() (string, error) {
 	for _, p := range probes {
 		lines = append(lines, fmt.Sprintf("  %s → %s", p.Serial, p.UARTPort))
 	}
-	return "", fmt.Errorf("multiple J-Link probes found:\n%s\nSpecify one with --jlink <serial> or in config.toml [device] jlink = \"...\"",
+	return "", fmt.Errorf("multiple J-Link probes found:\n%s\nSpecify one with --jlink <serial>",
 		strings.Join(lines, "\n"))
 }
 

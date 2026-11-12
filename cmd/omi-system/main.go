@@ -606,7 +606,6 @@ func cmdAll(args []string) error {
 	_ = allFS.String("jlink", "", "J-Link serial number (unused — system phase flashes via Python)")
 	dutID := allFS.String("dut-id", "DUT001", "Device under test ID")
 	outputDir := allFS.String("output", "runs", "Output directory")
-	_ = allFS.String("config", "config.toml", "Config file path")
 	fwVersion := allFS.String("fw-version", "", "Firmware version")
 	_ = allFS.Bool("no-flash", false, "Ignored — system phase manages its own flashing")
 	noUpload := allFS.Bool("no-upload", false, "Skip upload step")
@@ -745,7 +744,6 @@ Options (all):
   --jlink <serial>    J-Link serial number
   --dut-id <id>       Device under test identifier
   --output <dir>      Output directory for runs
-  --config <file>     Config file path (for flash step)
   --no-flash          Skip flash step
   --no-upload         Skip upload step
 

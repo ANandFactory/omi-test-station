@@ -96,7 +96,6 @@ func CmdRun(args []string) error {
 	dutID := fs.String("dut-id", "DUT001", "Device under test ID")
 	board := fs.String("board", "Omi CV1", "Board name")
 	outputDir := fs.String("output", "runs", "Output directory")
-	configPath := fs.String("config", "config.toml", "Config file path")
 	timeout := fs.Int("timeout", 120, "Test timeout in seconds")
 	noEncrypt := fs.Bool("no-encrypt", false, "Skip encryption (pipeline handles it)")
 	verbose := fs.Bool("verbose", true, "Show measured values and limits for each test")
@@ -106,17 +105,11 @@ func CmdRun(args []string) error {
 		return err
 	}
 
-	cfg := LoadConfig(*configPath)
-	ApplyConfigFallbacks(cfg)
-
 	errReport := func(msg string) {
-		ReportErrorRun(msg, *dutID, *board, *outputDir, cfg)
+		ReportErrorRun(msg, *dutID, *board, *outputDir)
 	}
 
 	jlinkSerial := *jlink
-	if jlinkSerial == "" {
-		jlinkSerial = cfg.JLink
-	}
 	if jlinkSerial == "" {
 		if detected, err := DetectJLink(); err == nil && detected != "" {
 			jlinkSerial = detected
@@ -128,9 +121,6 @@ func CmdRun(args []string) error {
 	}
 
 	port := *uart
-	if port == "" {
-		port = cfg.UART
-	}
 	if port == "" {
 		if jlinkSerial != "" {
 			resolved, err := ResolveJLinkUART(jlinkSerial)
@@ -275,7 +265,7 @@ func CmdRun(args []string) error {
 		Operator:     StationOperator,
 		Location:     StationLocation,
 		PartNumber:   "OMI-CV1-NRF5340",
-		ProductName:  FirstNonEmpty(ProductName, cfg.ProductName, "Omi CV1 Wearable"),
+		ProductName:  FirstNonEmpty(ProductName, "Omi CV1 Wearable"),
 		ReleaseVersion: ReleaseVersionString(),
 		ReleaseID:     ReleaseIDString(),
 		ProgramVer:    ProgramVersionString(),
@@ -623,7 +613,7 @@ func StationVersionString() string {
 	return "omi-test-station dev"
 }
 
-func ReportErrorRun(errMsg string, dutID, board, outputDir string, cfg *Config) {
+func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
 	if UploadURL == "" || AgePublicKey == "" {
 		return
 	}
@@ -652,7 +642,7 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string, cfg *Config) 
 		Operator:    StationOperator,
 		Location:    StationLocation,
 		PartNumber:  "OMI-CV1-NRF5340",
-		ProductName: FirstNonEmpty(ProductName, cfg.ProductName, "Omi CV1 Wearable"),
+		ProductName: FirstNonEmpty(ProductName, "Omi CV1 Wearable"),
 		ReleaseVersion: ReleaseVersionString(),
 		ReleaseID:      ReleaseIDString(),
 		ProgramVer:     ProgramVersionString(),

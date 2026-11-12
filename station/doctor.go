@@ -137,47 +137,19 @@ func CmdDoctor() {
 		if len(probes) == 1 {
 			return fmt.Sprintf("S/N %s", probes[0]), 0
 		}
-		return fmt.Sprintf("%d probes: %s — set [device] jlink in config.toml", len(probes), strings.Join(probes, ", ")), 1
+		return fmt.Sprintf("%d probes: %s — specify one with --jlink <serial>", len(probes), strings.Join(probes, ", ")), 1
 	})
 
 	check("UART port", func() (string, int) {
-		cfg := LoadConfig("config.toml")
-		if cfg.JLink != "" {
-			port, err := ResolveJLinkUART(cfg.JLink)
-			if err != nil {
-				return fmt.Sprintf("J-Link %s configured but UART not found: %v", cfg.JLink, err), 2
-			}
-			return fmt.Sprintf("%s (via J-Link %s)", port, cfg.JLink), 0
-		}
-		if cfg.UART != "" {
-			if _, err := os.Stat(cfg.UART); err != nil {
-				return fmt.Sprintf("%s (from config.toml) — device not found", cfg.UART), 2
-			}
-			return fmt.Sprintf("%s (from config.toml)", cfg.UART), 0
+		probes, err := ListJLinksWithPorts()
+		if err == nil && len(probes) == 1 {
+			return fmt.Sprintf("%s (via J-Link %s)", probes[0].UARTPort, probes[0].Serial), 0
 		}
 		port, err := AutoDetectUART()
 		if err != nil {
 			return fmt.Sprintf("auto-detect failed: %v", err), 2
 		}
 		return fmt.Sprintf("%s (auto-detected)", port), 0
-	})
-
-	check("Config file", func() (string, int) {
-		cfg := LoadConfig("config.toml")
-		if _, err := os.Stat("config.toml"); err != nil {
-			return "not found (optional — using defaults + flags)", 1
-		}
-		parts := []string{}
-		if cfg.JLink != "" {
-			parts = append(parts, "jlink="+cfg.JLink)
-		}
-		if cfg.UART != "" {
-			parts = append(parts, "uart="+cfg.UART)
-		}
-		if len(parts) == 0 {
-			parts = append(parts, "empty")
-		}
-		return fmt.Sprintf("config.toml (%s)", strings.Join(parts, ", ")), 0
 	})
 
 	check("Server connectivity", func() (string, int) {

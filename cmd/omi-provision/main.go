@@ -133,9 +133,6 @@ func cmdRun(args []string) error {
 		return err
 	}
 
-	cfg := station.LoadConfig("config.toml")
-	station.ApplyConfigFallbacks(cfg)
-
 	scriptsDir, err := extractScripts()
 	if err != nil {
 		return fmt.Errorf("extract scripts: %w", err)
@@ -167,10 +164,6 @@ func cmdRun(args []string) error {
 		if v != "" {
 			env = append(env, k+"="+v)
 		}
-	}
-
-	if cfg.JLink != "" {
-		env = append(env, "JLINK_SNR="+cfg.JLink)
 	}
 
 	cmd := exec.Command("python3", pyArgs...)

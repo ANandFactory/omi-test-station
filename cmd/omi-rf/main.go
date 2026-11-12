@@ -404,7 +404,6 @@ func cmdRun(args []string) error {
 	dutID := fs.String("dut-id", "DUT001", "Device under test ID")
 	board := fs.String("board", "Omi CV1", "Board name")
 	outputDir := fs.String("output", "runs", "Output directory")
-	configPath := fs.String("config", "config.toml", "Config file path")
 	timeout := fs.Int("timeout", 120, "UART test timeout in seconds")
 	noEncrypt := fs.Bool("no-encrypt", false, "Skip encryption")
 	bleName := fs.String("ble-name", "Omi FCT", "BLE device name for host suite")
@@ -418,13 +417,7 @@ func cmdRun(args []string) error {
 		return err
 	}
 
-	cfg := station.LoadConfig(*configPath)
-	station.ApplyConfigFallbacks(cfg)
-
 	jlinkSerial := *jlink
-	if jlinkSerial == "" {
-		jlinkSerial = cfg.JLink
-	}
 	if jlinkSerial == "" {
 		if detected, err := station.DetectJLink(); err == nil && detected != "" {
 			jlinkSerial = detected
@@ -432,9 +425,6 @@ func cmdRun(args []string) error {
 	}
 
 	port := *uart
-	if port == "" {
-		port = cfg.UART
-	}
 	if port == "" && jlinkSerial != "" {
 		resolved, err := station.ResolveJLinkUART(jlinkSerial)
 		if err != nil {
@@ -574,7 +564,7 @@ func cmdRun(args []string) error {
 		Operator:     station.StationOperator,
 		Location:     station.StationLocation,
 		PartNumber:   "OMI-CV1-NRF5340",
-		ProductName:  station.FirstNonEmpty(station.ProductName, cfg.ProductName, "Omi CV1 Wearable"),
+		ProductName:  station.FirstNonEmpty(station.ProductName, "Omi CV1 Wearable"),
 		ReleaseVersion: station.ReleaseVersionString(),
 		ReleaseID:     station.ReleaseIDString(),
 		ProgramVer:   station.ProgramVersionString(),
@@ -632,7 +622,6 @@ func cmdAll(args []string) error {
 	dutID := fs.String("dut-id", "DUT001", "Device under test ID")
 	board := fs.String("board", "Omi CV1", "Board name")
 	outputDir := fs.String("output", "runs", "Output directory")
-	configPath := fs.String("config", "config.toml", "Config file path")
 	timeout := fs.Int("timeout", 120, "UART test timeout")
 	noFlash := fs.Bool("no-flash", false, "Skip flash step")
 	noUpload := fs.Bool("no-upload", false, "Skip upload step")
@@ -666,7 +655,7 @@ func cmdAll(args []string) error {
 	step := 1
 	if !*noFlash {
 		fmt.Printf("[%d/%d] Flash RF firmware\n", step, steps)
-		flashArgs := []string{"--config", *configPath}
+		var flashArgs []string
 		if *jlink != "" {
 			flashArgs = append(flashArgs, "--jlink", *jlink)
 		}
@@ -684,7 +673,6 @@ func cmdAll(args []string) error {
 		"--dut-id", *dutID,
 		"--board", *board,
 		"--output", *outputDir,
-		"--config", *configPath,
 		"--timeout", fmt.Sprintf("%d", *timeout),
 		"--no-encrypt",
 		"--ble-name", *bleName,

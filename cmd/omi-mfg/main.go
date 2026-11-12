@@ -17,14 +17,13 @@ import (
 var Version = "1.0.0"
 
 type PhaseSpec struct {
-	Name      string
-	Binary    string
-	Cmd       string
-	NoConfig  bool
+	Name   string
+	Binary string
+	Cmd    string
 }
 
 var mfgPhases = []PhaseSpec{
-	{Name: "Provision", Binary: "omi-provision", Cmd: "run", NoConfig: true},
+	{Name: "Provision", Binary: "omi-provision", Cmd: "run"},
 	{Name: "FCT", Binary: "omi-fct", Cmd: "all"},
 	{Name: "Flash Golden", Binary: "omi-flash-golden", Cmd: "all"},
 }
@@ -73,7 +72,6 @@ type PhaseResult struct {
 
 func cmdAll(args []string) int {
 	binDir := findBinDir()
-	configPath := findConfig(args)
 
 	missing := checkBinaries(binDir)
 	if len(missing) > 0 {
@@ -106,10 +104,7 @@ func cmdAll(args []string) int {
 
 		binPath := filepath.Join(binDir, phase.Binary)
 		phaseArgs := []string{phase.Cmd}
-		if configPath != "" && !phase.NoConfig {
-			phaseArgs = append(phaseArgs, "-config", configPath)
-		}
-		phaseArgs = append(phaseArgs, filterArgs(args)...)
+		phaseArgs = append(phaseArgs, args...)
 
 		result := runBinary(binPath, phaseArgs)
 		dur := time.Since(phaseStart)
@@ -295,12 +290,8 @@ func runSinglePhase(phase PhaseSpec, args []string) int {
 		return 1
 	}
 
-	configPath := findConfig(args)
 	phaseArgs := []string{phase.Cmd}
-	if configPath != "" && !phase.NoConfig {
-		phaseArgs = append(phaseArgs, "-config", configPath)
-	}
-	phaseArgs = append(phaseArgs, filterArgs(args)...)
+	phaseArgs = append(phaseArgs, args...)
 
 	result := runBinary(binPath, phaseArgs)
 	if result.ExitCode != 0 {
@@ -435,49 +426,6 @@ func findBinDir() string {
 	return filepath.Dir(exe)
 }
 
-func findConfig(args []string) string {
-	for i, a := range args {
-		if a == "--config" && i+1 < len(args) {
-			return args[i+1]
-		}
-		if strings.HasPrefix(a, "--config=") {
-			return strings.TrimPrefix(a, "--config=")
-		}
-	}
-	exe, _ := os.Executable()
-	if exe != "" {
-		dir := filepath.Dir(exe)
-		p := filepath.Join(dir, "config.toml")
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-	if _, err := os.Stat("config.toml"); err == nil {
-		return "config.toml"
-	}
-	return ""
-}
-
-func filterArgs(args []string) []string {
-	var out []string
-	skip := false
-	for _, a := range args {
-		if skip {
-			skip = false
-			continue
-		}
-		if a == "--config" {
-			skip = true
-			continue
-		}
-		if strings.HasPrefix(a, "--config=") {
-			continue
-		}
-		out = append(out, a)
-	}
-	return out
-}
-
 func checkBinaries(binDir string) []string {
 	var missing []string
 	for _, phase := range mfgPhases {
@@ -543,7 +491,6 @@ Commands:
   help           Print this help
 
 Options (passed through to sub-programs):
-  --config <file>   Config file path (default: config.toml in binary dir)
   --jlink <serial>  J-Link serial number (auto-detected if not set)
   --uart <port>     UART device path (auto-resolved from J-Link if not set)
   --baud <rate>     UART baud rate (default: 230400)
