@@ -133,12 +133,13 @@ func cmdAll(args []string) error {
 	fmt.Println()
 
 	hasEncrypt := station.AgePublicKey != ""
-	steps := 3
-	if !hasEncrypt {
-		steps--
+	hasUpload := station.AuthToken != "" && station.UploadURL != "" && !*noUpload
+	steps := 1
+	if hasEncrypt {
+		steps++
 	}
-	if *noUpload {
-		steps--
+	if hasUpload {
+		steps++
 	}
 	step := 1
 
@@ -389,7 +390,7 @@ func cmdAll(args []string) error {
 		step++
 	}
 
-	if !*noUpload {
+	if hasUpload {
 		fmt.Printf("[%d/%d] Upload to server\n", step, steps)
 		uploadArgs := []string{"--file", uploadPath}
 		if *serverURL != "" {

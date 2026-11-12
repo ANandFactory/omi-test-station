@@ -30,15 +30,16 @@ func CmdAll(args []string) error {
 	}
 
 	hasEncrypt := AgePublicKey != ""
-	steps := 4
-	if *noFlash {
-		steps--
+	hasUpload := AuthToken != "" && UploadURL != "" && !*noUpload
+	steps := 1
+	if !*noFlash {
+		steps++
 	}
-	if !hasEncrypt {
-		steps--
+	if hasEncrypt {
+		steps++
 	}
-	if *noUpload {
-		steps--
+	if hasUpload {
+		steps++
 	}
 
 	jlinkSerial := *jlink
@@ -121,7 +122,7 @@ func CmdAll(args []string) error {
 		step++
 	}
 
-	if !*noUpload {
+	if hasUpload {
 		fmt.Printf("[%d/%d] Upload to server\n", step, steps)
 		uploadArgs := []string{"--file", uploadPath}
 		if *serverURL != "" {
