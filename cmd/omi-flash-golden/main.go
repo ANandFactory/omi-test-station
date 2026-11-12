@@ -136,20 +136,44 @@ func cmdAll(args []string) error {
 
 	var results []station.TestResult
 
+	flashDur := int(time.Since(start).Milliseconds())
+	appHash := station.HashAppHex
+	netHash := station.HashNetHex
+	if len(appHash) > 12 {
+		appHash = appHash[:12]
+	}
+	if len(netHash) > 12 {
+		netHash = netHash[:12]
+	}
+
 	if flashErr == nil {
 		results = append(results, station.TestResult{
-			TestID:     "golden_flash",
+			TestID:     "flash_app_core",
 			Verdict:    "PASS",
-			Measured:   "verified",
-			DurationMs: int(time.Since(start).Milliseconds()),
-			Detail:     "Production firmware flashed and verified via nrfjprog",
+			Measured:   "sha256:" + appHash,
+			DurationMs: flashDur,
+			Detail:     "APP core (MCUboot bootloader + application) flashed and verified via nrfjprog --verify",
+		})
+		results = append(results, station.TestResult{
+			TestID:     "flash_net_core",
+			Verdict:    "PASS",
+			Measured:   "sha256:" + netHash,
+			DurationMs: flashDur,
+			Detail:     "NET core flashed and verified via nrfjprog --verify",
 		})
 	} else {
 		results = append(results, station.TestResult{
-			TestID:     "golden_flash",
+			TestID:     "flash_app_core",
 			Verdict:    "FAIL",
 			Measured:   "failed",
-			DurationMs: int(time.Since(start).Milliseconds()),
+			DurationMs: flashDur,
+			Detail:     flashErr.Error(),
+		})
+		results = append(results, station.TestResult{
+			TestID:     "flash_net_core",
+			Verdict:    "FAIL",
+			Measured:   "failed",
+			DurationMs: flashDur,
 			Detail:     flashErr.Error(),
 		})
 	}
@@ -168,7 +192,7 @@ func cmdAll(args []string) error {
 				Verdict:    "PASS",
 				Measured:   serial,
 				DurationMs: int(time.Since(uicrStart).Milliseconds()),
-				Detail:     "UICR serial intact after flash",
+				Detail:     "UICR provisioned serial intact after golden flash",
 			})
 		} else {
 			results = append(results, station.TestResult{
