@@ -592,7 +592,7 @@ class SystemTestRun:
                 elif cmd == NOTIFY_DONE:
                     sync_done_event.set()
 
-            await self.client.start_notify(read_char, storage_notify_handler)
+            await self.client.start_notify(write_char, storage_notify_handler)
 
             # Send RING_CLEAR
             ack_event.clear()
@@ -649,7 +649,7 @@ class SystemTestRun:
             ack_event.clear()
             sync_done_event.clear()
             read_begin_event.clear()
-            await self.client.start_notify(read_char, storage_notify_handler)
+            await self.client.start_notify(write_char, storage_notify_handler)
 
             # Get ring info
             ack_event.clear()
@@ -697,7 +697,7 @@ class SystemTestRun:
             except asyncio.TimeoutError:
                 pass
 
-            await self.client.stop_notify(read_char)
+            await self.client.stop_notify(write_char)
 
             # Phase 5: Decode and transcribe
             frames = parse_ring_data(raw_bytes)
