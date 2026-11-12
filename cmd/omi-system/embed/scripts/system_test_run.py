@@ -160,6 +160,19 @@ def validate_transcription(transcription, min_words=5, keywords=None):
     return True, f"{wc} words transcribed"
 
 
+def parse_ring_status(data):
+    """Parse 16-byte status read from storage read characteristic (30295782).
+    Returns dict with used_bytes, unread_packets, free_bytes, rtc_valid (all u32 LE)."""
+    if len(data) < 16:
+        return None
+    return {
+        "used_bytes": struct.unpack("<I", bytes(data[0:4]))[0],
+        "unread_packets": struct.unpack("<I", bytes(data[4:8]))[0],
+        "free_bytes": struct.unpack("<I", bytes(data[8:12]))[0],
+        "rtc_valid": struct.unpack("<I", bytes(data[12:16]))[0],
+    }
+
+
 def parse_ring_info(data):
     """Parse NOTIFY_INFO response from storage service."""
     if len(data) < 31 or data[0] != NOTIFY_INFO:
@@ -170,6 +183,16 @@ def parse_ring_info(data):
         "capacity_packets": struct.unpack(">I", data[17:21])[0],
         "dropped_packets": struct.unpack(">Q", data[21:29])[0],
         "packet_size": struct.unpack(">H", data[29:31])[0],
+    }
+
+
+def parse_done_notification(data):
+    """Parse NOTIFY_DONE (0x04) response: [0x04][status:u8][next_seq:u64 BE]."""
+    if len(data) < 10 or data[0] != NOTIFY_DONE:
+        return None
+    return {
+        "status": data[1],
+        "next_seq": struct.unpack(">Q", bytes(data[2:10]))[0],
     }
 
 
@@ -184,13 +207,17 @@ def parse_ring_data(raw_data):
     while offset + RAW_AUDIO_PACKET_BYTES <= len(raw_data):
         pkt_data = raw_data[offset + RAW_AUDIO_TIMESTAMP_BYTES:offset + RAW_AUDIO_PACKET_BYTES]
         pos = 0
-        while pos < len(pkt_data):
+        while pos < len(pkt_data) - 1:
             frame_len = pkt_data[pos]
-            pos += 1
-            if frame_len == 0 or pos + frame_len > len(pkt_data):
+            if frame_len == 0:
+                pos += 1
+                continue
+            # >= matches firmware overflow rule: trailing size byte at boundary
+            # means the frame data belongs to the next record
+            if pos + 1 + frame_len >= len(pkt_data):
                 break
-            frames.append(bytes(pkt_data[pos:pos + frame_len]))
-            pos += frame_len
+            frames.append(bytes(pkt_data[pos + 1:pos + 1 + frame_len]))
+            pos += 1 + frame_len
         offset += RAW_AUDIO_PACKET_BYTES
     return frames
 
@@ -639,6 +666,7 @@ class SystemTestRun:
             ring_info_result = [None]
             sync_done_event = asyncio.Event()
             read_begin_event = asyncio.Event()
+            done_result = [None]
 
             def storage_notify_handler(sender, data):
                 if not data:
@@ -654,12 +682,25 @@ class SystemTestRun:
                 elif cmd == NOTIFY_DATA:
                     notify_buffer.extend(data[1:])
                 elif cmd == NOTIFY_DONE:
+                    done_result[0] = parse_done_notification(data)
                     sync_done_event.set()
 
             await self.client.start_notify(write_char, storage_notify_handler)
             await asyncio.sleep(0.5)
 
-            # Phase 2a: Probe — verify SD card is actually working before proceeding
+            # Phase 2a: Stop any stale transfer (app does this before every sync)
+            ack_event.clear()
+            await self.client.write_gatt_char(write_char, bytes([CMD_STOP_SYNC]))
+            await asyncio.sleep(0.5)
+
+            # Phase 2b: Probe — read status characteristic first (fast, no SD dependency)
+            status_data = await self.client.read_gatt_char(read_char)
+            ring_status = parse_ring_status(status_data) if status_data else None
+            if ring_status:
+                print(f"  [OFFLINE] Status read: unread={ring_status['unread_packets']}, "
+                      f"used={ring_status['used_bytes']}, free={ring_status['free_bytes']}")
+
+            # Then get detailed ring info via CMD_INFO (requires SD to be ready)
             ring_info_result[0] = None
             ack_event.clear()
             await self.client.write_gatt_char(write_char, bytes([CMD_RING_INFO]))
@@ -747,8 +788,14 @@ class SystemTestRun:
             ack_event.clear()
             sync_done_event.clear()
             read_begin_event.clear()
+            done_result[0] = None
             await self.client.start_notify(write_char, storage_notify_handler)
-            await asyncio.sleep(1)
+            await asyncio.sleep(0.5)
+
+            # Stop any stale transfer before reading ring info
+            ack_event.clear()
+            await self.client.write_gatt_char(write_char, bytes([CMD_STOP_SYNC]))
+            await asyncio.sleep(0.5)
 
             # Get ring info (retry — SD may still be mounting after reset)
             info = None
@@ -801,14 +848,21 @@ class SystemTestRun:
             raw_bytes = bytes(notify_buffer)
             print(f"  [OFFLINE] Synced {len(raw_bytes):,} bytes from SD card")
 
-            # Advance read pointer (9 bytes: 1 cmd + 8 BE64 new_read_seq)
-            advance_seq = info["write_seq"]
-            ack_event.clear()
-            await self.client.write_gatt_char(write_char, struct.pack(">BQ", CMD_RING_ADVANCE, advance_seq))
-            try:
-                await asyncio.wait_for(ack_event.wait(), timeout=5)
-            except asyncio.TimeoutError:
-                pass
+            # Advance read pointer using next_seq from NOTIFY_DONE (not info snapshot)
+            done = done_result[0]
+            if done and done["status"] == 0 and done["next_seq"] > 0:
+                advance_seq = done["next_seq"]
+                print(f"  [OFFLINE] DONE ok, advancing to seq={advance_seq}")
+                ack_event.clear()
+                await self.client.write_gatt_char(write_char, struct.pack(">BQ", CMD_RING_ADVANCE, advance_seq))
+                try:
+                    await asyncio.wait_for(ack_event.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    pass
+            elif done:
+                print(f"  [OFFLINE] DONE status={done['status']} — not advancing (ring untouched)")
+            else:
+                print(f"  [OFFLINE] No DONE received — not advancing (ring untouched)")
 
             await self.client.stop_notify(write_char)
 
