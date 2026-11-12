@@ -57,10 +57,11 @@ QUALIFY_SCRIPT := scripts/system/golden_base_qualify.py
 MOCK_VERSION   ?= 3.0.999
 
 .PHONY: help build build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
-        build-all clean setup doctor \
+        build-mfg build-all clean setup doctor \
         run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden run-all \
         embed-system-firmware update-golden-fw \
         package-provision package-fct package-rf package-acoustic package-slt package-system package-flash-golden \
+        package-mfg \
         fw-build fw-verify qualify \
         af-status af-releases af-download af-run af-release af-release-all \
         af-build af-sync af-update-programs af-pipeline
@@ -75,7 +76,8 @@ help:
 	@echo "Dev workflow (local build, no platform):"
 	@echo "  make doctor              Check prerequisites (Go, Python, nrfjprog)"
 	@echo "  make build-fct           Build omi-fct binary"
-	@echo "  make build-all           Build all 7 phase binaries"
+	@echo "  make build-mfg           Build omi-mfg orchestrator"
+	@echo "  make build-all           Build all phase binaries + mfg"
 	@echo "  make run-fct             Build + flash + run FCT (no upload)"
 	@echo "  make run-fct NO_FLASH=1  Build + run tests only (skip flash)"
 	@echo "  make run-rf              Build + flash + run RF"
@@ -83,7 +85,10 @@ help:
 	@echo "  make run-slt             Build + flash + run SLT"
 	@echo "  make run-system          Build + flash + run System"
 	@echo "  make run-flash-golden    Build + flash golden production FW"
-	@echo "  make run-all             Run all 7 phases sequentially"
+	@echo "  make run-all             Run all phases sequentially"
+	@echo ""
+	@echo "Manufacturing package (Provision + FCT + Flash Golden):"
+	@echo "  make package-mfg         Build omi-mfg bundle (4 binaries in one zip)"
 	@echo ""
 	@echo "AnandFactory platform:"
 	@echo "  make af-pipeline PHASE=fct VERSION=v3.0.0"
@@ -161,7 +166,13 @@ build-flash-golden:
 	  -o $(BUILDDIR)/omi-flash-golden ./cmd/omi-flash-golden/
 	@echo "Built: $(BUILDDIR)/omi-flash-golden (v$(call phase_ver,flash-golden))"
 
-build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden
+build-mfg:
+	@mkdir -p $(BUILDDIR)
+	go build -ldflags "-s -w -X 'main.Version=$(call phase_ver,mfg)'" \
+		-o $(BUILDDIR)/omi-mfg ./cmd/omi-mfg/
+	@echo "Built: $(BUILDDIR)/omi-mfg (v$(call phase_ver,mfg))"
+
+build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-mfg
 	@echo ""
 	@echo "All binaries:"
 	@ls -lh $(BUILDDIR)/omi-*
@@ -375,6 +386,58 @@ package-system:
 
 package-flash-golden:
 	$(call package_phase,./cmd/omi-flash-golden,omi-flash-golden,flash-golden)
+
+# $(call do_mfg_build,goos,goarch)
+define do_mfg_build
+	$(eval _suffix := $(if $(filter windows,$(1)),.exe,))
+	$(eval _display := $(call os_display,$(1),$(2)))
+	$(eval _mver := $(call phase_ver,mfg))
+	$(eval _dirname := omi-mfg-$(_mver)-$(_display))
+	@echo "  Building $(_dirname) (4 binaries)..."
+	@_tmp=$$(mktemp -d) && \
+	mkdir -p "$$_tmp/$(_dirname)/runs" && \
+	_fgah=""; _fgnh=""; \
+	if [ -f cmd/omi-flash-golden/embed/merged.hex ]; then \
+		_fgah=$$(sha256sum cmd/omi-flash-golden/embed/merged.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged.hex 2>/dev/null); _fgah=$${_fgah%% *}; \
+		_fgnh=$$(sha256sum cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null); _fgnh=$${_fgnh%% *}; \
+	fi; \
+	echo "    omi-provision..." && \
+	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,provision)" \
+		-o "$$_tmp/$(_dirname)/omi-provision$(_suffix)" ./cmd/omi-provision/ && \
+	echo "    omi-fct..." && \
+	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,fct)" \
+		-o "$$_tmp/$(_dirname)/omi-fct$(_suffix)" ./cmd/omi-fct/ && \
+	echo "    omi-flash-golden..." && \
+	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build \
+		-ldflags "$(call ldflags_for,flash-golden) -X '$(GOMOD)/station.HashAppHex=$$_fgah' -X '$(GOMOD)/station.HashNetHex=$$_fgnh'" \
+		-o "$$_tmp/$(_dirname)/omi-flash-golden$(_suffix)" ./cmd/omi-flash-golden/ && \
+	echo "    omi-mfg..." && \
+	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build -ldflags "-s -w -X 'main.Version=$(call phase_ver,mfg)'" \
+		-o "$$_tmp/$(_dirname)/omi-mfg$(_suffix)" ./cmd/omi-mfg/ && \
+	printf 'Omi CV1 — Manufacturing Pipeline\nomi-mfg v%s\n\nIncludes: omi-provision, omi-fct, omi-flash-golden\n\nSetup (macOS only — run once after download):\n  xattr -cr omi-mfg omi-provision omi-fct omi-flash-golden\n  chmod +x omi-mfg omi-provision omi-fct omi-flash-golden\n\nQuick start:\n  ./omi-mfg doctor\n  ./omi-mfg all\n' \
+		"$(_mver)" > "$$_tmp/$(_dirname)/README.txt" && \
+	if [ -n "$(OUTPUT_PATH)" ]; then \
+		(cd "$$_tmp" && zip -rq "$(_dirname).zip" "$(_dirname)") && \
+		mv "$$_tmp/$(_dirname).zip" "$(OUTPUT_PATH)" && \
+		echo "  Built: $(OUTPUT_PATH)"; \
+	else \
+		(cd "$$_tmp" && zip -rq "$(_dirname).zip" "$(_dirname)") && \
+		mv "$$_tmp/$(_dirname).zip" "$(BUILDDIR)/$(_dirname).zip" && \
+		echo "  Built: $(BUILDDIR)/$(_dirname).zip"; \
+	fi && \
+	rm -rf "$$_tmp"
+endef
+
+package-mfg:
+	@echo "=== Packaging omi-mfg v$(call phase_ver,mfg) (Provision + FCT + Flash Golden) ==="
+	@echo "  Station: $(STATION_ID)"
+	@echo ""
+	@mkdir -p $(BUILDDIR)
+	$(if $(and $(GOOS),$(GOARCH)), \
+		$(call do_mfg_build,$(GOOS),$(GOARCH)), \
+		$(call do_mfg_build,darwin,arm64) \
+		$(call do_mfg_build,linux,amd64) \
+		$(call do_mfg_build,windows,amd64))
 
 # ============================================================================
 #  Firmware Build + Golden Base Qualification

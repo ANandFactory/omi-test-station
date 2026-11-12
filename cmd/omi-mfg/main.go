@@ -1,0 +1,379 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+var Version = "1.0.0"
+
+type PhaseSpec struct {
+	Name   string
+	Binary string
+	Cmd    string
+}
+
+var mfgPhases = []PhaseSpec{
+	{Name: "Provision", Binary: "omi-provision", Cmd: "all"},
+	{Name: "FCT", Binary: "omi-fct", Cmd: "all"},
+	{Name: "Flash Golden", Binary: "omi-flash-golden", Cmd: "all"},
+}
+
+func main() {
+	if len(os.Args) < 2 {
+		printUsage()
+		os.Exit(2)
+	}
+
+	cmd := os.Args[1]
+	args := os.Args[2:]
+
+	switch cmd {
+	case "all":
+		os.Exit(cmdAll(args))
+	case "provision":
+		os.Exit(runSinglePhase(mfgPhases[0], args))
+	case "fct":
+		os.Exit(runSinglePhase(mfgPhases[1], args))
+	case "flash-golden":
+		os.Exit(runSinglePhase(mfgPhases[2], args))
+	case "doctor":
+		os.Exit(cmdDoctor(args))
+	case "version":
+		fmt.Printf("omi-mfg v%s\n", Version)
+		printPhaseVersions()
+	case "help", "-h", "--help":
+		printUsage()
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
+		printUsage()
+		os.Exit(2)
+	}
+}
+
+type PhaseResult struct {
+	Name     string
+	Passed   int
+	Failed   int
+	Skipped  int
+	Verdict  string
+	Duration time.Duration
+	Error    error
+}
+
+func cmdAll(args []string) int {
+	binDir := findBinDir()
+	configPath := findConfig(args)
+
+	missing := checkBinaries(binDir)
+	if len(missing) > 0 {
+		fmt.Fprintf(os.Stderr, "ERROR: missing phase binaries in %s:\n", binDir)
+		for _, m := range missing {
+			fmt.Fprintf(os.Stderr, "  - %s\n", m)
+		}
+		fmt.Fprintf(os.Stderr, "\nRun 'omi-mfg doctor' to check setup.\n")
+		return 1
+	}
+
+	start := time.Now()
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Println("  omi-mfg — Omi CV1 Manufacturing Pipeline")
+	fmt.Printf("  Phases: Provision → FCT → Flash Golden\n")
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Println()
+
+	var results []PhaseResult
+	allPass := true
+
+	for i, phase := range mfgPhases {
+		phaseStart := time.Now()
+		fmt.Printf("[%d/%d] %s\n", i+1, len(mfgPhases), phase.Name)
+		fmt.Println(strings.Repeat("-", 40))
+
+		binPath := filepath.Join(binDir, phase.Binary)
+		phaseArgs := []string{phase.Cmd}
+		if configPath != "" {
+			phaseArgs = append(phaseArgs, "--config", configPath)
+		}
+		for _, a := range args {
+			if a != "--config" && !strings.HasPrefix(a, "--config=") {
+				phaseArgs = append(phaseArgs, a)
+			}
+		}
+
+		exitCode := runBinary(binPath, phaseArgs)
+		dur := time.Since(phaseStart)
+
+		r := PhaseResult{
+			Name:     phase.Name,
+			Duration: dur,
+		}
+
+		if exitCode != 0 {
+			r.Verdict = "FAIL"
+			r.Error = fmt.Errorf("exit code %d", exitCode)
+			allPass = false
+		} else {
+			r.Verdict = "PASS"
+		}
+
+		results = append(results, r)
+		fmt.Println()
+
+		if exitCode != 0 {
+			fmt.Printf("  %s FAILED — stopping pipeline.\n\n", phase.Name)
+			break
+		}
+	}
+
+	elapsed := time.Since(start)
+
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Println("  Manufacturing Pipeline Summary")
+	fmt.Println(strings.Repeat("=", 60))
+	for _, r := range results {
+		icon := "✓"
+		if r.Verdict != "PASS" {
+			icon = "✗"
+		}
+		fmt.Printf("  %s %-20s %s  (%s)\n", icon, r.Name, r.Verdict, formatDuration(r.Duration))
+	}
+	fmt.Println(strings.Repeat("-", 60))
+	verdict := "PASS"
+	if !allPass {
+		verdict = "FAIL"
+	}
+	fmt.Printf("  Overall: %s  (%s)\n", verdict, formatDuration(elapsed))
+	fmt.Println(strings.Repeat("=", 60))
+
+	if !allPass {
+		return 1
+	}
+	return 0
+}
+
+func runSinglePhase(phase PhaseSpec, args []string) int {
+	binDir := findBinDir()
+	binPath := filepath.Join(binDir, phase.Binary)
+	if _, err := os.Stat(binPath); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR: %s not found at %s\n", phase.Binary, binPath)
+		return 1
+	}
+
+	configPath := findConfig(args)
+	phaseArgs := []string{phase.Cmd}
+	if configPath != "" {
+		phaseArgs = append(phaseArgs, "--config", configPath)
+	}
+	for _, a := range args {
+		if a != "--config" && !strings.HasPrefix(a, "--config=") {
+			phaseArgs = append(phaseArgs, a)
+		}
+	}
+
+	return runBinary(binPath, phaseArgs)
+}
+
+func cmdDoctor(args []string) int {
+	binDir := findBinDir()
+	fmt.Printf("=== omi-mfg doctor ===\n\n")
+	fmt.Printf("Binary directory: %s\n\n", binDir)
+
+	ok := true
+
+	for _, phase := range mfgPhases {
+		binPath := filepath.Join(binDir, phase.Binary)
+		if _, err := os.Stat(binPath); err != nil {
+			fmt.Printf("  [FAIL] %-20s not found\n", phase.Binary)
+			ok = false
+		} else {
+			ver := getBinaryVersion(binPath)
+			fmt.Printf("  [OK]   %-20s %s\n", phase.Binary, ver)
+		}
+	}
+
+	fmt.Println()
+
+	nrfjprog, err := exec.LookPath("nrfjprog")
+	if err != nil {
+		fmt.Printf("  [FAIL] nrfjprog — not in PATH\n")
+		ok = false
+	} else {
+		fmt.Printf("  [OK]   nrfjprog — %s\n", nrfjprog)
+	}
+
+	out, err := exec.Command("nrfjprog", "--ids").CombinedOutput()
+	if err != nil {
+		fmt.Printf("  [FAIL] J-Link — no probes detected\n")
+		ok = false
+	} else {
+		ids := strings.TrimSpace(string(out))
+		if ids == "" {
+			fmt.Printf("  [FAIL] J-Link — no probes detected\n")
+			ok = false
+		} else {
+			fmt.Printf("  [OK]   J-Link — S/N %s\n", strings.Split(ids, "\n")[0])
+		}
+	}
+
+	configPath := findConfig(args)
+	if configPath != "" {
+		fmt.Printf("  [OK]   Config — %s\n", configPath)
+	} else {
+		fmt.Printf("  [WARN] Config — no config.toml found (phases will use defaults)\n")
+	}
+
+	fmt.Println()
+	if ok {
+		fmt.Println("  All checks passed — ready to manufacture!")
+	} else {
+		fmt.Println("  Some checks failed — fix issues above before running.")
+	}
+
+	if !ok {
+		return 1
+	}
+	return 0
+}
+
+func runBinary(binPath string, args []string) int {
+	cmd := exec.Command(binPath, args...)
+	cmd.Dir = filepath.Dir(binPath)
+	cmd.Env = append(os.Environ(), "OMI_MFG_ORCHESTRATED=1")
+
+	stdout, _ := cmd.StdoutPipe()
+	cmd.Stderr = os.Stderr
+
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintf(os.Stderr, "  failed to start %s: %v\n", filepath.Base(binPath), err)
+		return 1
+	}
+
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
+	for scanner.Scan() {
+		fmt.Printf("  %s\n", scanner.Text())
+	}
+
+	if err := cmd.Wait(); err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			return exitErr.ExitCode()
+		}
+		return 1
+	}
+	return 0
+}
+
+func findBinDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "."
+	}
+	exe, err = filepath.EvalSymlinks(exe)
+	if err != nil {
+		return "."
+	}
+	return filepath.Dir(exe)
+}
+
+func findConfig(args []string) string {
+	for i, a := range args {
+		if a == "--config" && i+1 < len(args) {
+			return args[i+1]
+		}
+		if strings.HasPrefix(a, "--config=") {
+			return strings.TrimPrefix(a, "--config=")
+		}
+	}
+	exe, _ := os.Executable()
+	if exe != "" {
+		dir := filepath.Dir(exe)
+		p := filepath.Join(dir, "config.toml")
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	if _, err := os.Stat("config.toml"); err == nil {
+		return "config.toml"
+	}
+	return ""
+}
+
+func checkBinaries(binDir string) []string {
+	var missing []string
+	for _, phase := range mfgPhases {
+		binPath := filepath.Join(binDir, phase.Binary)
+		if _, err := os.Stat(binPath); err != nil {
+			missing = append(missing, phase.Binary)
+		}
+	}
+	return missing
+}
+
+func getBinaryVersion(binPath string) string {
+	out, err := exec.Command(binPath, "version").CombinedOutput()
+	if err != nil {
+		return "(unknown)"
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) > 0 {
+		return strings.TrimSpace(lines[0])
+	}
+	return "(unknown)"
+}
+
+func printPhaseVersions() {
+	binDir := findBinDir()
+	fmt.Println()
+	for _, phase := range mfgPhases {
+		binPath := filepath.Join(binDir, phase.Binary)
+		if _, err := os.Stat(binPath); err != nil {
+			fmt.Printf("  %-20s (not found)\n", phase.Binary)
+		} else {
+			ver := getBinaryVersion(binPath)
+			fmt.Printf("  %-20s %s\n", phase.Binary, ver)
+		}
+	}
+}
+
+func formatDuration(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%.1fs", d.Seconds())
+	}
+	m := int(d.Minutes())
+	s := d.Seconds() - float64(m*60)
+	return fmt.Sprintf("%dm%.0fs", m, s)
+}
+
+func printUsage() {
+	fmt.Printf(`omi-mfg v%s — Omi CV1 Manufacturing Pipeline
+
+Runs Provision → FCT → Flash Golden in sequence.
+One command, zero arguments. Plug in a board and go.
+
+Usage:
+  omi-mfg <command> [options]
+
+Commands:
+  all            Run full manufacturing pipeline (Provision → FCT → Flash Golden)
+  provision      Run only the Provision phase
+  fct            Run only the FCT phase
+  flash-golden   Run only the Flash Golden phase
+  doctor         Check prerequisites (binaries, J-Link, config)
+  version        Print version of omi-mfg and all phase binaries
+  help           Print this help
+
+Options:
+  --config <file>   Config file path (default: config.toml in binary dir)
+
+The pipeline auto-detects J-Link, UART, and device serial.
+Each phase uploads its results independently to the platform.
+Pipeline stops on the first phase failure.
+`, Version)
+}
+

@@ -8,6 +8,7 @@
     "acoustic": "2.9.0",
     "slt": "2.9.0",
     "system": "2.9.0",
-    "flash-golden": "2.2.0"
+    "flash-golden": "2.2.0",
+    "mfg": "1.0.0"
   }
 }
