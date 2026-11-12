@@ -60,6 +60,33 @@ DIS_HW_REV_UUID = "00002a27-0000-1000-8000-00805f9b34fb"
 BAS_SERVICE_UUID = "0000180f-0000-1000-8000-00805f9b34fb"
 BAS_LEVEL_UUID = "00002a19-0000-1000-8000-00805f9b34fb"
 
+# Storage Service (offline audio sync)
+STORAGE_SERVICE_UUID = "30295780-4301-eabd-2904-2849adfeae43"
+STORAGE_WRITE_UUID = "30295781-4301-eabd-2904-2849adfeae43"
+STORAGE_READ_UUID = "30295782-4301-eabd-2904-2849adfeae43"
+FEATURES_CHAR_UUID = "19b10021-e8f2-537e-4f6c-d104768a1214"
+
+CMD_RING_INFO = 0x10
+CMD_RING_READ = 0x11
+CMD_RING_ADVANCE = 0x12
+CMD_RING_CLEAR = 0x13
+CMD_STOP_SYNC = 0x03
+
+NOTIFY_ACK = 0x01
+NOTIFY_INFO = 0x02
+NOTIFY_DATA = 0x03
+NOTIFY_DONE = 0x04
+NOTIFY_READ_BEGIN = 0x05
+
+RAW_AUDIO_TIMESTAMP_BYTES = 4
+MAX_WRITE_SIZE = 440
+RAW_AUDIO_PACKET_BYTES = RAW_AUDIO_TIMESTAMP_BYTES + MAX_WRITE_SIZE
+
+OMI_FEATURE_OFFLINE_STORAGE = (1 << 6)
+
+WHISPER_MODEL = "mlx-community/whisper-small-mlx"
+REFERENCE_KEYWORDS = ["goal", "personal computers", "proud", "family", "friends", "ship"]
+
 
 def decode_opus_frames_to_wav(frames_data, output_path):
     decoder = opuslib.Decoder(OPUS_SAMPLE_RATE, OPUS_CHANNELS)
@@ -88,6 +115,84 @@ def decode_opus_frames_to_wav(frames_data, output_path):
         "file": output_path,
         "size_bytes": os.path.getsize(output_path),
     }
+
+
+def transcribe_wav(wav_path, language="en"):
+    """Transcribe WAV using mlx_whisper (Apple Silicon optimized)."""
+    try:
+        out_dir = os.path.dirname(wav_path)
+        basename = os.path.splitext(os.path.basename(wav_path))[0]
+        result = subprocess.run(
+            ["mlx_whisper", "--model", WHISPER_MODEL,
+             "--language", language, "--output-format", "json",
+             "--output-dir", out_dir, wav_path],
+            capture_output=True, text=True, timeout=120
+        )
+        json_path = os.path.join(out_dir, basename + ".json")
+        if os.path.exists(json_path):
+            with open(json_path) as f:
+                data = json.load(f)
+            text = data.get("text", "").strip()
+            return {"text": text, "word_count": len(text.split()) if text else 0}
+        return {"text": "", "word_count": 0, "error": f"No output: {result.stderr[:200]}"}
+    except subprocess.TimeoutExpired:
+        return {"text": "", "word_count": 0, "error": "Transcription timed out (120s)"}
+    except FileNotFoundError:
+        return {"text": "", "word_count": 0, "error": "mlx_whisper not found"}
+    except Exception as e:
+        return {"text": "", "word_count": 0, "error": str(e)}
+
+
+def validate_transcription(transcription, min_words=5, keywords=None):
+    """Validate transcription result. Returns (passed: bool, detail: str)."""
+    text = transcription.get("text", "")
+    wc = transcription.get("word_count", 0)
+    if transcription.get("error"):
+        return False, f"Transcription error: {transcription['error']}"
+    if wc < min_words:
+        return False, f"Too few words ({wc}), minimum {min_words}"
+    if keywords:
+        found = [kw for kw in keywords if kw.lower() in text.lower()]
+        ratio = len(found) / len(keywords)
+        if ratio < 0.3:
+            return False, f"Low keyword match ({len(found)}/{len(keywords)}): {found}"
+        return True, f"{wc} words, {len(found)}/{len(keywords)} keywords matched"
+    return True, f"{wc} words transcribed"
+
+
+def parse_ring_info(data):
+    """Parse NOTIFY_INFO response from storage service."""
+    if len(data) < 31 or data[0] != NOTIFY_INFO:
+        return None
+    return {
+        "read_seq": struct.unpack(">Q", data[1:9])[0],
+        "write_seq": struct.unpack(">Q", data[9:17])[0],
+        "capacity_packets": struct.unpack(">I", data[17:21])[0],
+        "dropped_packets": struct.unpack(">Q", data[21:29])[0],
+        "packet_size": struct.unpack(">H", data[29:31])[0],
+    }
+
+
+def parse_ring_data(raw_data):
+    """Parse raw ring buffer data into Opus frames.
+
+    Ring packets are 444 bytes each: [4B timestamp][440B packed Opus]
+    Packed format: [1B frame_len][opus_data...] repeated.
+    """
+    frames = []
+    offset = 0
+    while offset + RAW_AUDIO_PACKET_BYTES <= len(raw_data):
+        pkt_data = raw_data[offset + RAW_AUDIO_TIMESTAMP_BYTES:offset + RAW_AUDIO_PACKET_BYTES]
+        pos = 0
+        while pos < len(pkt_data):
+            frame_len = pkt_data[pos]
+            pos += 1
+            if frame_len == 0 or pos + frame_len > len(pkt_data):
+                break
+            frames.append(bytes(pkt_data[pos:pos + frame_len]))
+            pos += frame_len
+        offset += RAW_AUDIO_PACKET_BYTES
+    return frames
 
 
 @dataclass
@@ -290,6 +395,7 @@ class SystemTestRun:
                 "audio": AUDIO_SERVICE_UUID, "settings": SETTINGS_SERVICE_UUID,
                 "features": FEATURES_SERVICE_UUID, "time_sync": TIME_SYNC_SERVICE_UUID,
                 "dis": DIS_SERVICE_UUID, "bas": BAS_SERVICE_UUID,
+                "storage": STORAGE_SERVICE_UUID,
             }
             found_svcs = {}
             for label, uuid in expected.items():
@@ -408,10 +514,229 @@ class SystemTestRun:
                     "ble": ble_result,
                 }
 
+                # Transcribe compact audio for content validation
+                if compact_info.get("duration_s", 0) >= 1.0:
+                    print("  Transcribing online audio...")
+                    txn = transcribe_wav(compact_path)
+                    passed, detail = validate_transcription(txn, min_words=3, keywords=REFERENCE_KEYWORDS)
+                    r.metrics["transcription"] = txn
+                    r.metrics["transcription_valid"] = passed
+                    print(f"  [TRANSCRIPTION] {detail}")
+                    if txn.get("text"):
+                        print(f"  [TEXT] {txn['text'][:120]}...")
+
             self.save_artifact("ble_audio_capture.json",
                                [{"pkt_id": m["pkt_id"], "size": m["size"],
                                  "ts_offset": round(m["ts"] - capture.capture_start, 4) if capture.capture_start else 0}
                                 for m in capture.frame_meta])
+
+        except Exception as e:
+            r.verdict = "FAIL"; r.details = str(e)
+        r.duration_ms = int((time.time() - t0) * 1000)
+        self.add_result(r)
+
+    async def test_offline_audio_sync(self):
+        """Record audio offline (BLE disconnected), reconnect, sync from SD card, decode+transcribe."""
+        r = TestResult(name="offline_audio_sync")
+        t0 = time.time()
+        if not self.client or not self.client.is_connected:
+            r.verdict = "SKIP"; r.details = "No connection"
+            r.duration_ms = int((time.time() - t0) * 1000)
+            self.add_result(r); return
+
+        try:
+            # Phase 1: Check offline storage feature bit
+            feat_data = await self.client.read_gatt_char(FEATURES_CHAR_UUID)
+            feat_mask = struct.unpack("<H", feat_data[:2])[0] if len(feat_data) >= 2 else 0
+            if not (feat_mask & OMI_FEATURE_OFFLINE_STORAGE):
+                r.verdict = "SKIP"; r.details = f"Offline storage not supported (features=0x{feat_mask:04x})"
+                r.duration_ms = int((time.time() - t0) * 1000)
+                self.add_result(r); return
+
+            # Phase 2: Clear existing storage
+            print("  [OFFLINE] Clearing storage ring buffer...")
+            write_char = None
+            read_char = None
+            for svc in self.client.services:
+                if svc.uuid.lower() == STORAGE_SERVICE_UUID:
+                    for ch in svc.characteristics:
+                        if ch.uuid.lower() == STORAGE_WRITE_UUID:
+                            write_char = ch
+                        elif ch.uuid.lower() == STORAGE_READ_UUID:
+                            read_char = ch
+
+            if not write_char or not read_char:
+                r.verdict = "FAIL"; r.details = "Storage service characteristics not found"
+                r.duration_ms = int((time.time() - t0) * 1000)
+                self.add_result(r); return
+
+            ack_event = asyncio.Event()
+            notify_buffer = bytearray()
+            ring_info_result = [None]
+            sync_done_event = asyncio.Event()
+            read_begin_event = asyncio.Event()
+
+            def storage_notify_handler(sender, data):
+                if not data:
+                    return
+                cmd = data[0]
+                if cmd == NOTIFY_ACK:
+                    ack_event.set()
+                elif cmd == NOTIFY_INFO:
+                    ring_info_result[0] = data
+                    ack_event.set()
+                elif cmd == NOTIFY_READ_BEGIN:
+                    read_begin_event.set()
+                elif cmd == NOTIFY_DATA:
+                    notify_buffer.extend(data[1:])
+                elif cmd == NOTIFY_DONE:
+                    sync_done_event.set()
+
+            await self.client.start_notify(read_char, storage_notify_handler)
+
+            # Send RING_CLEAR
+            ack_event.clear()
+            await self.client.write_gatt_char(write_char, bytes([CMD_RING_CLEAR]))
+            try:
+                await asyncio.wait_for(ack_event.wait(), timeout=5)
+            except asyncio.TimeoutError:
+                pass
+            print("  [OFFLINE] Storage cleared")
+
+            # Phase 3: Disconnect, play speech so device records to SD card
+            device_addr = self.device_address
+            await self.client.disconnect()
+            self.client = None
+            print("  [OFFLINE] Disconnected — device will record to SD card")
+            await asyncio.sleep(2)
+
+            record_s = 15
+            print(f"  [OFFLINE] Playing speech for {record_s}s (offline recording)...")
+            tone_proc = None
+            if os.path.exists(SPEECH_WAV):
+                tone_proc = subprocess.Popen(
+                    ["afplay", SPEECH_WAV],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+            await asyncio.sleep(record_s)
+            if tone_proc:
+                tone_proc.terminate(); tone_proc.wait()
+            await asyncio.sleep(1)
+
+            # Phase 4: Reconnect and sync stored audio
+            print("  [OFFLINE] Reconnecting...")
+            await self._refresh_address()
+            self.client = await self._connect(timeout=30)
+            print(f"  [OFFLINE] Reconnected (MTU={self.client.mtu_size})")
+
+            # Re-discover characteristics on new connection
+            write_char = None
+            read_char = None
+            for svc in self.client.services:
+                if svc.uuid.lower() == STORAGE_SERVICE_UUID:
+                    for ch in svc.characteristics:
+                        if ch.uuid.lower() == STORAGE_WRITE_UUID:
+                            write_char = ch
+                        elif ch.uuid.lower() == STORAGE_READ_UUID:
+                            read_char = ch
+
+            if not write_char or not read_char:
+                r.verdict = "FAIL"; r.details = "Storage service not found after reconnect"
+                r.duration_ms = int((time.time() - t0) * 1000)
+                self.add_result(r); return
+
+            notify_buffer.clear()
+            ack_event.clear()
+            sync_done_event.clear()
+            read_begin_event.clear()
+            await self.client.start_notify(read_char, storage_notify_handler)
+
+            # Get ring info
+            ack_event.clear()
+            await self.client.write_gatt_char(write_char, bytes([CMD_RING_INFO]))
+            try:
+                await asyncio.wait_for(ack_event.wait(), timeout=5)
+            except asyncio.TimeoutError:
+                pass
+
+            info = parse_ring_info(ring_info_result[0]) if ring_info_result[0] else None
+            if info:
+                pending = info["write_seq"] - info["read_seq"]
+                print(f"  [OFFLINE] Ring: {pending} packets pending (capacity={info['capacity_packets']}, pkt_size={info['packet_size']})")
+            else:
+                print("  [OFFLINE] Ring info unavailable, attempting read anyway")
+
+            if info and info["write_seq"] == info["read_seq"]:
+                r.verdict = "FAIL"; r.details = "No data recorded to SD card (ring empty after offline recording)"
+                r.duration_ms = int((time.time() - t0) * 1000)
+                self.add_result(r); return
+
+            # Send RING_READ to start sync
+            read_begin_event.clear()
+            sync_done_event.clear()
+            notify_buffer.clear()
+            await self.client.write_gatt_char(write_char, bytes([CMD_RING_READ]))
+
+            # Wait for data transfer to complete
+            try:
+                await asyncio.wait_for(sync_done_event.wait(), timeout=60)
+            except asyncio.TimeoutError:
+                if len(notify_buffer) == 0:
+                    r.verdict = "FAIL"; r.details = "Storage sync timed out (no data received)"
+                    r.duration_ms = int((time.time() - t0) * 1000)
+                    self.add_result(r); return
+
+            raw_bytes = bytes(notify_buffer)
+            print(f"  [OFFLINE] Synced {len(raw_bytes):,} bytes from SD card")
+
+            # Advance read pointer
+            ack_event.clear()
+            await self.client.write_gatt_char(write_char, bytes([CMD_RING_ADVANCE]))
+            try:
+                await asyncio.wait_for(ack_event.wait(), timeout=5)
+            except asyncio.TimeoutError:
+                pass
+
+            await self.client.stop_notify(read_char)
+
+            # Phase 5: Decode and transcribe
+            frames = parse_ring_data(raw_bytes)
+            print(f"  [OFFLINE] Extracted {len(frames)} Opus frames from ring data")
+
+            if not frames:
+                r.verdict = "FAIL"; r.details = f"Synced {len(raw_bytes)} bytes but no Opus frames extracted"
+                r.duration_ms = int((time.time() - t0) * 1000)
+                self.add_result(r); return
+
+            wav_path = os.path.join(self.run_dir, "offline_audio.wav")
+            dec_result = decode_opus_frames_to_wav(frames, wav_path)
+            self.artifacts.append("offline_audio.wav")
+            print(f"  [OFFLINE] Decoded: {dec_result['decoded']} frames → {dec_result.get('duration_s', 0)}s")
+
+            txn = {"text": "", "word_count": 0}
+            txn_valid = False
+            txn_detail = "Not attempted"
+            if dec_result.get("duration_s", 0) >= 1.0:
+                print("  [OFFLINE] Transcribing offline audio...")
+                txn = transcribe_wav(wav_path)
+                txn_valid, txn_detail = validate_transcription(txn, min_words=3, keywords=REFERENCE_KEYWORDS)
+                print(f"  [TRANSCRIPTION] {txn_detail}")
+                if txn.get("text"):
+                    print(f"  [TEXT] {txn['text'][:120]}...")
+
+            r.verdict = "PASS" if dec_result["decoded"] > 10 else "FAIL"
+            r.details = (f"{dec_result['decoded']} frames, {dec_result.get('duration_s',0)}s audio, "
+                         f"{len(raw_bytes):,} bytes synced")
+            r.metrics = {
+                "raw_bytes": len(raw_bytes),
+                "opus_frames": len(frames),
+                "decode": dec_result,
+                "ring_info": info,
+                "record_s": record_s,
+                "transcription": txn,
+                "transcription_valid": txn_valid,
+                "transcription_detail": txn_detail,
+            }
 
         except Exception as e:
             r.verdict = "FAIL"; r.details = str(e)
@@ -477,6 +802,10 @@ class SystemTestRun:
                         atts.append({"file": fname, "type": "audio", "label": label})
                 if atts:
                     d["attachments"] = atts
+            elif r.name == "offline_audio_sync":
+                fname = "offline_audio.wav"
+                if os.path.exists(os.path.join(self.run_dir, fname)):
+                    d["attachments"] = [{"file": fname, "type": "audio", "label": "Offline Audio (SD card sync)"}]
             rows.append(d)
         return rows
 
@@ -507,7 +836,7 @@ class SystemTestRun:
         passed = sum(1 for r in self.results if r.verdict == "PASS")
         failed = sum(1 for r in self.results if r.verdict == "FAIL")
         skipped = sum(1 for r in self.results if r.verdict in ("SKIP", "NOT_RUN"))
-        overall = "PASS" if failed == 0 and passed >= 4 else "FAIL"
+        overall = "PASS" if failed == 0 and passed >= 5 else "FAIL"
         elapsed_s = round(time.time() - self.start_time, 1)
 
         # Write system_results.json (upload contract format)
@@ -534,7 +863,7 @@ class SystemTestRun:
             "run_id": self.run_id,
             "timestamp": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
             "stage": "system",
-            "purpose": "Production firmware system tests — BLE services, audio stream, time sync, battery",
+            "purpose": "Production firmware system tests — BLE services, audio stream, offline SD sync, time sync, battery",
             "device_id": dev_id,
             "serial_number": serial_num,
             "hardware_ids": dev.get("hardware_ids", {}),
@@ -605,6 +934,49 @@ Silence = AAD did not detect activity. Listen to verify speech + silence are in 
 </audio>
 </div>"""
 
+        # Offline audio player + transcription
+        offline_html = ""
+        for r in self.results:
+            if r.name == "offline_audio_sync" and r.metrics:
+                dec = r.metrics.get("decode", {})
+                off_path = os.path.join(self.run_dir, "offline_audio.wav")
+                if os.path.exists(off_path):
+                    with open(off_path, 'rb') as wf:
+                        off_b64 = base64.b64encode(wf.read()).decode('ascii')
+                    offline_html += f"""
+<div class="audio-section">
+<h3>Offline Recording — SD Card Sync ({dec.get('duration_s',0)}s)</h3>
+<p>Recorded while BLE disconnected ({r.metrics.get('record_s','?')}s),
+synced {r.metrics.get('raw_bytes',0):,} bytes via storage service,
+decoded {dec.get('decoded',0)} Opus frames.</p>
+<audio controls preload="metadata">
+  <source src="data:audio/wav;base64,{off_b64}" type="audio/wav">
+</audio>
+</div>"""
+
+                txn = r.metrics.get("transcription", {})
+                if txn.get("text"):
+                    offline_html += f"""
+<div class="audio-section">
+<h3>Offline Transcription</h3>
+<p><strong>Valid:</strong> {r.metrics.get('transcription_valid', False)} — {r.metrics.get('transcription_detail', '')}</p>
+<blockquote style="background:#f0f0f0; padding:0.8em; border-left:3px solid #2d3436; margin:0.5em 0;">{txn['text']}</blockquote>
+</div>"""
+
+        # Online transcription section
+        online_txn_html = ""
+        for r in self.results:
+            if r.name == "ble_audio_stream" and r.metrics:
+                txn = r.metrics.get("transcription", {})
+                if txn.get("text"):
+                    valid = r.metrics.get("transcription_valid", False)
+                    online_txn_html += f"""
+<div class="audio-section">
+<h3>Online Transcription</h3>
+<p><strong>Valid:</strong> {valid}</p>
+<blockquote style="background:#f0f0f0; padding:0.8em; border-left:3px solid #2d3436; margin:0.5em 0;">{txn['text']}</blockquote>
+</div>"""
+
         rows = ""
         for r in self.results:
             rc = "pass" if r.verdict == "PASS" else ("fail" if r.verdict == "FAIL" else "skip")
@@ -649,7 +1021,7 @@ Silence = AAD did not detect activity. Listen to verify speech + silence are in 
 <dl>
 <dt>Run ID</dt><dd><code>{self.run_id}</code></dd>
 <dt>Duration</dt><dd>{manifest['elapsed_s']}s</dd>
-<dt>Tests</dt><dd>boot_log, ble_advertising, ble_gatt_discovery, ble_dis, ble_audio_stream, ble_time_sync, ble_battery</dd>
+<dt>Tests</dt><dd>boot_log, ble_advertising, ble_gatt_discovery, ble_dis, ble_audio_stream, offline_audio_sync, ble_time_sync, ble_battery</dd>
 </dl>
 </div>
 
@@ -660,6 +1032,10 @@ Silence = AAD did not detect activity. Listen to verify speech + silence are in 
 </table>
 
 {audio_html}
+
+{online_txn_html}
+
+{offline_html}
 
 <h2>Artifacts</h2>
 <ul>
@@ -692,7 +1068,7 @@ async def main():
 
     run = SystemTestRun(run_dir, fw_version=args.fw_version)
 
-    print("\n[1/7] Boot Log")
+    print("\n[1/8] Boot Log")
     run.test_boot_log()
 
     # Reset device to restart the 20s BLE advertising window.
@@ -706,22 +1082,25 @@ async def main():
     _sp.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
     await asyncio.sleep(3)
 
-    print("\n[2/7] BLE Advertising")
+    print("\n[2/8] BLE Advertising")
     await run.test_ble_advertising()
 
-    print("\n[3/7] GATT Service Discovery")
+    print("\n[3/8] GATT Service Discovery")
     await run.test_ble_gatt_discovery()
 
-    print("\n[4/7] Device Information Service")
+    print("\n[4/8] Device Information Service")
     await run.test_ble_dis()
 
-    print("\n[5/7] BLE Audio Stream (with speech)")
+    print("\n[5/8] BLE Audio Stream (with speech + transcription)")
     await run.test_ble_audio_stream()
 
-    print("\n[6/7] Time Sync")
+    print("\n[6/8] Offline Audio Sync (SD card → BLE)")
+    await run.test_offline_audio_sync()
+
+    print("\n[7/8] Time Sync")
     await run.test_ble_time_sync()
 
-    print("\n[7/7] Battery Level")
+    print("\n[8/8] Battery Level")
     await run.test_ble_battery()
 
     manifest = run.save_manifest()
