@@ -274,7 +274,13 @@ define do_build
 	@echo "  Building $(_dirname)..."
 	@_tmp=$$(mktemp -d) && \
 	mkdir -p "$$_tmp/$(_dirname)/runs" && \
-	GOOS=$(3) GOARCH=$(4) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,$(5))" \
+	_extra_ldflags=""; \
+	if [ "$(5)" = "flash-golden" ] && [ -f cmd/omi-flash-golden/embed/merged.hex ]; then \
+		_ah=$$(sha256sum cmd/omi-flash-golden/embed/merged.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged.hex 2>/dev/null); _ah=$${_ah%% *}; \
+		_nh=$$(sha256sum cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null); _nh=$${_nh%% *}; \
+		_extra_ldflags="-X '$(GOMOD)/station.HashAppHex=$$_ah' -X '$(GOMOD)/station.HashNetHex=$$_nh'"; \
+	fi; \
+	GOOS=$(3) GOARCH=$(4) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,$(5)) $$_extra_ldflags" \
 		-o "$$_tmp/$(_dirname)/$(_binname)" $(1) && \
 	printf 'Omi CV1 — %s\nProgram: v%s  Station: v%s  Firmware: v%s\n\nSetup (macOS only — run once after download):\n  xattr -cr %s\n  chmod +x %s\n\nQuick start:\n  ./%s doctor\n  ./%s all\n' \
 		"$(2)" "$(_pver)" "$(STATION_VER)" "$(FW_VERSION)" "$(_binname)" "$(_binname)" "$(_binname)" "$(_binname)" \
