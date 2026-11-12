@@ -119,7 +119,7 @@ The platform builder runs on triassic-4 (`100.88.68.3`). It fetches from VPS (`c
 
 ### Known Issues
 
-- **`releases create` requires full commit hash**: Short hashes can't be fetched by the builder's shallow clone. Use `git rev-parse HEAD`.
+- **`releases create` short hashes**: Work for branch/tag tips only (resolved via `ls-remote`). Non-tip commits need full 40-char hash (`git rev-parse HEAD`).
 - **Draft releases block version reuse**: If a draft exists for a version, creating another returns 409. Delete the draft first: `anandfactory releases delete <id>`.
 
 ## Hardware Testing
