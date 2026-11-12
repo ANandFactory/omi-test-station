@@ -387,12 +387,14 @@ package-system:
 package-flash-golden:
 	$(call package_phase,./cmd/omi-flash-golden,omi-flash-golden,flash-golden)
 
-# Per-phase env vars for mfg bundle — each sub-binary gets its own real program ID
-# and release ID. The builder passes PROGRAM_ID=<Manufacturing program>, but
-# sub-binaries need their own. af-lookup-release.sh queries the platform API
-# at build time for the latest published release of each sub-program.
-# Go ldflags last-wins: appending a second -X for the same var overrides the first.
-AF_LOOKUP_RELEASE := scripts/af-lookup-release.sh
+# Manufacturing bundle: download pre-built sub-binaries from the platform,
+# build only the omi-mfg orchestrator from source.
+# Sub-binaries are the EXACT same artifacts the platform built for each program —
+# no code divergence risk.
+# Requires: UPLOAD_URL, AUTH_TOKEN, STATION_ID (injected by the platform builder).
+# Prerequisite: each sub-program (provision, fct, flash-golden) must already be
+# built for this station + target OS. If not, the build fails with a clear error.
+AF_DOWNLOAD_BIN := scripts/af-download-binary.sh
 
 # $(call do_mfg_build,goos,goarch)
 define do_mfg_build
@@ -400,45 +402,32 @@ define do_mfg_build
 	$(eval _display := $(call os_display,$(1),$(2)))
 	$(eval _mver := $(call phase_ver,mfg))
 	$(eval _dirname := omi-mfg-$(_mver)-$(_display))
-	@echo "  Building $(_dirname) (4 binaries)..."
+	$(eval _target := $(1)-$(2))
+	@echo "  Assembling $(_dirname) (download 3 + build 1)..."
 	@_tmp=$$(mktemp -d) && \
 	mkdir -p "$$_tmp/$(_dirname)/runs" && \
-	_fgah=""; _fgnh=""; \
-	if [ -f cmd/omi-flash-golden/embed/merged.hex ]; then \
-		_fgah=$$(sha256sum cmd/omi-flash-golden/embed/merged.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged.hex 2>/dev/null); _fgah=$${_fgah%% *}; \
-		_fgnh=$$(sha256sum cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null); _fgnh=$${_fgnh%% *}; \
-	fi; \
 	_prov_pid=$$($(AF_LOOKUP) provision); \
 	_fct_pid=$$($(AF_LOOKUP) fct); \
 	_fg_pid=$$($(AF_LOOKUP) flash-golden); \
-	_prov_rid=$$($(AF_LOOKUP_RELEASE) $$_prov_pid); \
-	_fct_rid=$$($(AF_LOOKUP_RELEASE) $$_fct_pid); \
-	_fg_rid=$$($(AF_LOOKUP_RELEASE) $$_fg_pid); \
-	echo "    omi-provision (pid=$$_prov_pid rid=$$_prov_rid)..." && \
-	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build \
-		-ldflags "$(call ldflags_for,provision) -X '$(GOMOD)/station.ProgramID=$$_prov_pid' -X '$(GOMOD)/station.ReleaseID=$$_prov_rid'" \
-		-o "$$_tmp/$(_dirname)/omi-provision$(_suffix)" ./cmd/omi-provision/ && \
-	echo "    omi-fct (pid=$$_fct_pid rid=$$_fct_rid)..." && \
-	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build \
-		-ldflags "$(call ldflags_for,fct) -X '$(GOMOD)/station.ProgramID=$$_fct_pid' -X '$(GOMOD)/station.ReleaseID=$$_fct_rid'" \
-		-o "$$_tmp/$(_dirname)/omi-fct$(_suffix)" ./cmd/omi-fct/ && \
-	echo "    omi-flash-golden (pid=$$_fg_pid rid=$$_fg_rid)..." && \
-	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build \
-		-ldflags "$(call ldflags_for,flash-golden) -X '$(GOMOD)/station.ProgramID=$$_fg_pid' -X '$(GOMOD)/station.ReleaseID=$$_fg_rid' -X '$(GOMOD)/station.HashAppHex=$$_fgah' -X '$(GOMOD)/station.HashNetHex=$$_fgnh'" \
-		-o "$$_tmp/$(_dirname)/omi-flash-golden$(_suffix)" ./cmd/omi-flash-golden/ && \
-	echo "    omi-mfg..." && \
+	echo "    Downloading omi-provision ($$_prov_pid → $(_target))..." && \
+	$(AF_DOWNLOAD_BIN) "$$_prov_pid" "$(_target)" "omi-provision" "$$_tmp/$(_dirname)/omi-provision$(_suffix)" && \
+	echo "    Downloading omi-fct ($$_fct_pid → $(_target))..." && \
+	$(AF_DOWNLOAD_BIN) "$$_fct_pid" "$(_target)" "omi-fct" "$$_tmp/$(_dirname)/omi-fct$(_suffix)" && \
+	echo "    Downloading omi-flash-golden ($$_fg_pid → $(_target))..." && \
+	$(AF_DOWNLOAD_BIN) "$$_fg_pid" "$(_target)" "omi-flash-golden" "$$_tmp/$(_dirname)/omi-flash-golden$(_suffix)" && \
+	echo "    Building omi-mfg (orchestrator only)..." && \
 	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build -ldflags "-s -w -X 'main.Version=$(call phase_ver,mfg)'" \
 		-o "$$_tmp/$(_dirname)/omi-mfg$(_suffix)" ./cmd/omi-mfg/ && \
-	printf 'Omi CV1 — Manufacturing Pipeline\nomi-mfg v%s\n\nIncludes: omi-provision, omi-fct, omi-flash-golden\n\nSetup (macOS only — run once after download):\n  xattr -cr omi-mfg omi-provision omi-fct omi-flash-golden\n  chmod +x omi-mfg omi-provision omi-fct omi-flash-golden\n\nQuick start:\n  ./omi-mfg doctor\n  ./omi-mfg all\n' \
+	printf 'Omi CV1 — Manufacturing Pipeline\nomi-mfg v%s\n\nIncludes: omi-provision, omi-fct, omi-flash-golden\n(Sub-binaries are pre-built platform artifacts — identical to standalone releases.)\n\nSetup (macOS only — run once after download):\n  xattr -cr omi-mfg omi-provision omi-fct omi-flash-golden\n  chmod +x omi-mfg omi-provision omi-fct omi-flash-golden\n\nQuick start:\n  ./omi-mfg doctor\n  ./omi-mfg all\n' \
 		"$(_mver)" > "$$_tmp/$(_dirname)/README.txt" && \
 	if [ -n "$(OUTPUT_PATH)" ]; then \
 		(cd "$$_tmp" && zip -rq "$(_dirname).zip" "$(_dirname)") && \
 		mv "$$_tmp/$(_dirname).zip" "$(OUTPUT_PATH)" && \
-		echo "  Built: $(OUTPUT_PATH)"; \
+		echo "  Assembled: $(OUTPUT_PATH)"; \
 	else \
 		(cd "$$_tmp" && zip -rq "$(_dirname).zip" "$(_dirname)") && \
 		mv "$$_tmp/$(_dirname).zip" "$(BUILDDIR)/$(_dirname).zip" && \
-		echo "  Built: $(BUILDDIR)/$(_dirname).zip"; \
+		echo "  Assembled: $(BUILDDIR)/$(_dirname).zip"; \
 	fi && \
 	rm -rf "$$_tmp"
 endef
