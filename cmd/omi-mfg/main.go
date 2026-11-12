@@ -16,13 +16,14 @@ import (
 var Version = "1.0.0"
 
 type PhaseSpec struct {
-	Name   string
-	Binary string
-	Cmd    string
+	Name      string
+	Binary    string
+	Cmd       string
+	NoConfig  bool
 }
 
 var mfgPhases = []PhaseSpec{
-	{Name: "Provision", Binary: "omi-provision", Cmd: "all"},
+	{Name: "Provision", Binary: "omi-provision", Cmd: "run", NoConfig: true},
 	{Name: "FCT", Binary: "omi-fct", Cmd: "all"},
 	{Name: "Flash Golden", Binary: "omi-flash-golden", Cmd: "all"},
 }
@@ -95,14 +96,20 @@ func cmdAll(args []string) int {
 	passed, failed := 0, 0
 
 	for i, phase := range mfgPhases {
+		if i > 0 {
+			cleanupJLink()
+		}
 		phaseStart := time.Now()
 		fmt.Printf("[%d/%d] %s\n", i+1, len(mfgPhases), phase.Name)
 		fmt.Println(strings.Repeat("-", 40))
 
 		binPath := filepath.Join(binDir, phase.Binary)
 		phaseArgs := []string{phase.Cmd}
-		if configPath != "" {
-			phaseArgs = append(phaseArgs, "--config", configPath)
+		if configPath != "" && !phase.NoConfig {
+			phaseArgs = append(phaseArgs, "-config", configPath)
+		}
+		if station.AgePublicKey == "" && !phase.NoConfig {
+			phaseArgs = append(phaseArgs, "-no-upload")
 		}
 		for _, a := range args {
 			if a != "--config" && !strings.HasPrefix(a, "--config=") {
@@ -286,8 +293,8 @@ func runSinglePhase(phase PhaseSpec, args []string) int {
 
 	configPath := findConfig(args)
 	phaseArgs := []string{phase.Cmd}
-	if configPath != "" {
-		phaseArgs = append(phaseArgs, "--config", configPath)
+	if configPath != "" && !phase.NoConfig {
+		phaseArgs = append(phaseArgs, "-config", configPath)
 	}
 	for _, a := range args {
 		if a != "--config" && !strings.HasPrefix(a, "--config=") {
@@ -364,6 +371,13 @@ func cmdDoctor(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+func cleanupJLink() {
+	exec.Command("pkill", "-9", "-f", "nrfjprog").Run()
+	exec.Command("pkill", "-9", "-f", "jlinkarm").Run()
+	exec.Command("pkill", "-9", "-f", "JLinkGUIServer").Run()
+	time.Sleep(2 * time.Second)
 }
 
 func runBinary(binPath string, args []string) int {
