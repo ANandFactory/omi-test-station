@@ -190,6 +190,7 @@ func generateConfig(path string) error {
 }
 
 func stationEnv(runsDir, fwDir string) []string {
+	jlink, _ := station.DetectJLink()
 	env := os.Environ()
 	env = append(env,
 		"OMI_STATION_ID="+station.StationID,
@@ -200,6 +201,7 @@ func stationEnv(runsDir, fwDir string) []string {
 		"OMI_RELEASE_VERSION="+station.ReleaseVersionString(),
 		"OMI_RELEASE_ID="+station.ReleaseIDString(),
 		"OMI_STATION_VERSION="+station.StationVersionString(),
+		"OMI_DEVICE_JLINK="+jlink,
 	)
 	if runsDir != "" {
 		env = append(env, "OMI_RUNS_DIR="+runsDir)
