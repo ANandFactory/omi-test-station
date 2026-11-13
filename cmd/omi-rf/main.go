@@ -420,6 +420,8 @@ func cmdRun(args []string) error {
 	skipBLE := fs.Bool("skip-ble", false, "Skip host-side BLE suite")
 	fs.Parse(args)
 
+	var setupResults []station.TestResult
+
 	if err := station.ValidateStation(); err != nil {
 		return err
 	}
@@ -431,6 +433,7 @@ func cmdRun(args []string) error {
 		}
 	}
 
+	t0uart := time.Now()
 	port := *uart
 	if port == "" && jlinkSerial != "" {
 		resolved, err := station.ResolveJLinkUART(jlinkSerial)
@@ -447,6 +450,9 @@ func cmdRun(args []string) error {
 		}
 		port = detected
 	}
+	setupResults = append(setupResults, station.SetupResult("uart", "PASS",
+		fmt.Sprintf("%s @ %d baud", port, *baud),
+		int(time.Since(t0uart).Milliseconds())))
 
 	now := time.Now().UTC()
 	tsStr := now.Format("20060102-150405")
@@ -478,11 +484,15 @@ func cmdRun(args []string) error {
 	var bleResults []station.TestResult
 	if !*skipBLE {
 		fmt.Println("--- [2/2] Host BLE Suite (throughput/PER/stability/bond) ---")
+		t0scripts := time.Now()
 		scriptsDir, err := extractScripts()
 		if err != nil {
 			return fmt.Errorf("extract scripts: %w", err)
 		}
 		defer os.RemoveAll(scriptsDir)
+		setupResults = append(setupResults, station.SetupResult("ble_suite_extract", "PASS",
+			fmt.Sprintf("BLE suite scripts extracted to %s", scriptsDir),
+			int(time.Since(t0scripts).Milliseconds())))
 
 		bleResults, err = runBLESuite(scriptsDir, port, runDir, *bleName,
 			*blePackets, *bleDuration, *bleBondCycles)
@@ -494,8 +504,45 @@ func cmdRun(args []string) error {
 		fmt.Println("--- [2/2] Host BLE Suite — SKIPPED ---\n")
 	}
 
-	// Merge results
-	allResults := append(uartResults, bleResults...)
+	// Read hardware identity for teardown result + manifest
+	deviceID := *dutID
+	serialNumber := ""
+	if id, ok := meta["device_id"]; ok && id != "" {
+		deviceID = id
+		serialNumber = id
+	}
+
+	hwIDs := station.HardwareIDs{}
+	var teardownResults []station.TestResult
+	if jlinkSerial != "" {
+		t0hw := time.Now()
+		hwIDs.ChipUID = station.ReadChipUID(jlinkSerial)
+		hwIDs.Serial = station.ReadUICRSerial(jlinkSerial)
+		ficr := station.ReadFICRInfo(jlinkSerial)
+		hwIDs.FICRPart = ficr.FICRPart
+		hwIDs.FICRVariant = ficr.FICRVariant
+		hwIDs.FICRPackage = ficr.FICRPackage
+		hwIDs.FlashKB = ficr.FlashKB
+		hwIDs.RAMKB = ficr.RAMKB
+		hwIDs.BTAddr = ficr.BTAddr
+		if hwIDs.ChipUID != "" {
+			deviceID = hwIDs.ChipUID
+		}
+		if hwIDs.Serial != "" {
+			serialNumber = hwIDs.Serial
+		}
+		idDetail := fmt.Sprintf("chip_uid=%s serial=%s bt=%s part=%s variant=%s",
+			hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant)
+		teardownResults = append(teardownResults, station.TeardownResult("hw_identity", "PASS",
+			idDetail, int(time.Since(t0hw).Milliseconds())))
+	}
+
+	// Merge results: setup + UART tests + BLE tests + teardown
+	var allResults []station.TestResult
+	allResults = append(allResults, setupResults...)
+	allResults = append(allResults, uartResults...)
+	allResults = append(allResults, bleResults...)
+	allResults = append(allResults, teardownResults...)
 
 	summary := station.FCTSummary{Total: len(allResults)}
 	for _, r := range allResults {
@@ -527,32 +574,6 @@ func cmdRun(args []string) error {
 	var elapsed float64
 	for _, r := range allResults {
 		elapsed += float64(r.DurationMs) / 1000.0
-	}
-
-	deviceID := *dutID
-	serialNumber := ""
-	if id, ok := meta["device_id"]; ok && id != "" {
-		deviceID = id
-		serialNumber = id
-	}
-
-	hwIDs := station.HardwareIDs{}
-	if jlinkSerial != "" {
-		hwIDs.ChipUID = station.ReadChipUID(jlinkSerial)
-		hwIDs.Serial = station.ReadUICRSerial(jlinkSerial)
-		ficr := station.ReadFICRInfo(jlinkSerial)
-		hwIDs.FICRPart = ficr.FICRPart
-		hwIDs.FICRVariant = ficr.FICRVariant
-		hwIDs.FICRPackage = ficr.FICRPackage
-		hwIDs.FlashKB = ficr.FlashKB
-		hwIDs.RAMKB = ficr.RAMKB
-		hwIDs.BTAddr = ficr.BTAddr
-		if hwIDs.ChipUID != "" {
-			deviceID = hwIDs.ChipUID
-		}
-		if hwIDs.Serial != "" {
-			serialNumber = hwIDs.Serial
-		}
 	}
 
 	manifest := station.RunManifest{
@@ -660,8 +681,10 @@ func cmdAll(args []string) error {
 	fmt.Println()
 
 	step := 1
+	var flashSetup []station.TestResult
 	if !*noFlash {
 		fmt.Printf("[%d/%d] Flash RF firmware\n", step, steps)
+		t0flash := time.Now()
 		var flashArgs []string
 		if *jlink != "" {
 			flashArgs = append(flashArgs, "--jlink", *jlink)
@@ -669,6 +692,12 @@ func cmdAll(args []string) error {
 		if err := station.CmdFlash(flashArgs); err != nil {
 			return fmt.Errorf("flash: %w", err)
 		}
+		detail := fmt.Sprintf("RF firmware flashed and verified (app_sha256=%s)", station.HashAppHex)
+		if station.HashAppHex == "" {
+			detail = "RF firmware flashed and verified"
+		}
+		flashSetup = append(flashSetup, station.SetupResult("flash", "PASS",
+			detail, int(time.Since(t0flash).Milliseconds())))
 		fmt.Println()
 		time.Sleep(3 * time.Second)
 		step++
@@ -701,6 +730,14 @@ func cmdAll(args []string) error {
 	}
 	fmt.Println()
 	step++
+
+	if len(flashSetup) > 0 {
+		if rfRunDir, err := findLatestRun(*outputDir, *dutID); err == nil {
+			if injectErr := station.InjectResultsIntoRun(rfRunDir, flashSetup, nil, "rf"); injectErr != nil {
+				fmt.Fprintf(os.Stderr, "  warning: could not inject flash results: %v\n", injectErr)
+			}
+		}
+	}
 
 	fmt.Printf("[%d/%d] Encrypt results\n", step, steps)
 	runDir, err := findLatestRun(*outputDir, *dutID)
