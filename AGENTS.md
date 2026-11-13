@@ -400,11 +400,11 @@ Tests the **real production firmware** over BLE — the same path a user's phone
 | 12 | ~~**PLATFORM**: `RELEASE_ID` not injected by builder~~ | ~~All platform builds~~ | RESOLVED: builder injects `PROGRAM_RELEASE_ID` (not `RELEASE_ID`). Makefile should read this env var. |
 | 13 | **PLATFORM**: `HASH_APP`/`HASH_NET` not injected by builder | All platform builds | Not computed by builder. `describe` shows "No hashes embedded (dev build)". Needs builder-side change. |
 | 14 | **PLATFORM**: FW_VERSION not propagated in package targets | All platform builds | Builder passes `PROGRAM_VERSION` (release version), not `FW_VERSION` (firmware binary version from versions.json). These are separate concepts — Makefile must read FW_VERSION from versions.json itself. |
-| 15 | **`release_version` "v" prefix mismatch on local runs** | System (manual upload) | `versions.json` stores `2.15.0` (no "v"), Go writes that to manifest. Platform releases use `v2.15.0`. Manual uploads 422. Fix: `ReleaseVersionString()` should prepend "v" when sourcing from versions.json, or versions.json should store with "v" prefix. Platform builds unaffected (builder injects correct value). |
-| 16 | **`serial_number` empty in merged manifest** | System | Python BLE manifest writes `"serial"` field, Go merge reads `base["serial_number"]`. Field name mismatch → empty serial in final manifest. WATS report shows chip UID instead of human-readable serial. Fix: Go `mergeRunResults` should read `base["serial"]` or Python should write `serial_number`. |
-| 17 | **No Makefile targets for upload/render** | All phases | No `af-upload` or `af-render` targets. Manual CLI invocations needed for `anandfactory stations upload-run` and `anandfactory reports render`. |
-| 18 | **`af-pipeline` stops at `af-run` — no upload** | All phases | `af-pipeline` does push→release→build→download→run but doesn't upload results afterward. Full e2e pipeline should optionally upload after a successful run. |
-| 19 | **`versions.json` inconsistent "v" prefix** | All phases | `phases` section: bare numbers (`2.15.0`). `mfg_bundle` section: "v" prefixed (`v2.10.0`). Should pick one convention. |
+| 15 | ~~**`release_version` "v" prefix mismatch on local runs**~~ | ~~System (manual upload)~~ | RESOLVED: server now tries both with and without "v" prefix. No client change needed. |
+| 16 | ~~**`serial_number` empty in merged manifest**~~ | ~~System~~ | RESOLVED: Go `mergeRunResults` now reads `serial` first, falls back to `serial_number`. |
+| 17 | ~~**No Makefile targets for upload/render**~~ | ~~All phases~~ | RESOLVED: `make af-render` and `make af-upload` added. Both auto-detect latest run dir if `RUN_DIR` not specified. |
+| 18 | `af-pipeline` stops at `af-run` — no upload | All phases | Intentional: upload is separate (`make af-upload`) for dev iteration. Pipeline = build+flash+run. Upload when ready. |
+| 19 | `versions.json` inconsistent "v" prefix | All phases | `phases` section: bare numbers (`2.15.0`). `mfg_bundle` section: "v" prefixed (`v2.10.0`). Cosmetic — server handles both forms. |
 
 ## Formatting
 

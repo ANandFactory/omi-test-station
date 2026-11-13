@@ -444,7 +444,10 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 		elapsed += e
 	}
 
-	serialNumber, _ := base["serial_number"].(string)
+	serialNumber, _ := base["serial"].(string)
+	if serialNumber == "" {
+		serialNumber, _ = base["serial_number"].(string)
+	}
 	hwIDs := base["hardware_ids"]
 
 	manifest := map[string]interface{}{

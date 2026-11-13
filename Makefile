@@ -77,7 +77,7 @@ MOCK_VERSION   ?= 3.0.999
         fw-build-fct fw-build-rf fw-build-acoustic fw-build-slt fw-build-all \
         fw-build fw-verify qualify \
         af-status af-releases af-download af-run af-release af-release-all \
-        af-build af-sync af-update-programs af-pipeline
+        af-build af-sync af-update-programs af-pipeline af-upload af-render
 
 # ============================================================================
 #  Help
@@ -113,6 +113,8 @@ help:
 	@echo "  make af-build PHASE=fct  Trigger platform build for one phase"
 	@echo "  make af-download PHASE=fct  Download built binary from platform"
 	@echo "  make af-run PHASE=fct    Extract + run from downloaded package"
+	@echo "  make af-render RUN_DIR=runs/...  Render WATS report locally (HTML)"
+	@echo "  make af-upload RUN_DIR=runs/...  Upload test results to platform"
 	@echo ""
 	@echo "Firmware:"
 	@echo "  make fw-build-fct                  Build FCT from submodule + embed hex"
@@ -541,6 +543,8 @@ qualify:
 #   make af-build PHASE=fct                  Trigger platform build for one phase
 #   make af-download PHASE=fct               Download built binary via VPS → SCP
 #   make af-run PHASE=fct                    Extract + run from package
+#   make af-upload RUN_DIR=runs/...          Upload test results to platform
+#   make af-render RUN_DIR=runs/...          Render WATS report locally (HTML)
 #   make af-update-programs                  Update build configs on platform
 #
 # CLI runs locally (darwin-arm64 binary at ~/bin/anandfactory).
@@ -709,3 +713,32 @@ af-pipeline:
 	$(MAKE) af-download PHASE=$(PHASE)
 	@echo ""
 	$(MAKE) af-run PHASE=$(PHASE)
+
+RUN_DIR ?=
+
+af-render:
+	@if [ -z "$(RUN_DIR)" ]; then \
+		RD=$$(ls -dt runs/*/ 2>/dev/null | head -1); \
+		if [ -z "$$RD" ]; then echo "No runs found. Usage: make af-render RUN_DIR=runs/..."; exit 1; fi; \
+		echo "=== Rendering latest run: $$RD ==="; \
+		$(AF_CLI) reports render "$$RD"; \
+	else \
+		echo "=== Rendering WATS report: $(RUN_DIR) ==="; \
+		$(AF_CLI) reports render "$(RUN_DIR)"; \
+	fi
+
+af-upload:
+	@if [ -z "$(RUN_DIR)" ]; then \
+		RD=$$(ls -dt runs/*/ 2>/dev/null | head -1); \
+		if [ -z "$$RD" ]; then echo "No runs found. Usage: make af-upload RUN_DIR=runs/..."; exit 1; fi; \
+	else \
+		RD="$(RUN_DIR)"; \
+	fi; \
+	MANIFEST="$$RD/manifest.json"; \
+	RESULTS=$$(ls "$$RD"/*_results.json 2>/dev/null | head -1); \
+	test -f "$$MANIFEST" || { echo "  ERROR: $$MANIFEST not found"; exit 1; }; \
+	test -n "$$RESULTS" || { echo "  ERROR: no *_results.json in $$RD"; exit 1; }; \
+	echo "=== Uploading: $$RD ==="; \
+	echo "  Manifest: $$MANIFEST"; \
+	echo "  Results:  $$RESULTS"; \
+	$(AF_CLI) --org gettop stations upload-run "$(AF_STATION)" "$$MANIFEST" "$$RESULTS"
