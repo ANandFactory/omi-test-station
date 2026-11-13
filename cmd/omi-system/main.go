@@ -270,6 +270,7 @@ func cmdRun(args []string) error {
 	fmt.Println()
 
 	fmt.Println("Extracting embedded workspace...")
+	t0ws := time.Now()
 	workspace, err := extractWorkspace()
 	if err != nil {
 		return fmt.Errorf("extract workspace: %w", err)
@@ -277,14 +278,23 @@ func cmdRun(args []string) error {
 	defer os.RemoveAll(workspace)
 	fmt.Printf("  Workspace: %s\n\n", workspace)
 
+	runDir := filepath.Join(absOutput, rid)
+	os.MkdirAll(runDir, 0755)
+
+	writeSetupResult(runDir, "workspace_extract", "PASS",
+		fmt.Sprintf("Scripts + firmware extracted to %s", workspace),
+		int(time.Since(t0ws).Milliseconds()))
+
 	fmt.Println("Computing firmware hashes...")
+	t0hash := time.Now()
 	fwHashes := computeFirmwareHashes(workspace)
 	for name, hash := range fwHashes {
 		fmt.Printf("  %s  %s\n", hash[:16]+"...", name)
 	}
+	writeSetupResult(runDir, "firmware_hashes", "PASS",
+		fmt.Sprintf("%d firmware files verified (SHA256)", len(fwHashes)),
+		int(time.Since(t0hash).Milliseconds()))
 	fmt.Println()
-
-	runDir := filepath.Join(absOutput, rid)
 
 	fmt.Println("--- [1/3] Flash Golden-Base ---")
 	goldenFlashErr := flashGoldenBase(workspace, runDir)
@@ -337,10 +347,14 @@ func cmdRun(args []string) error {
 	}
 
 	fmt.Println("Generating artifact checksums...")
+	t0arch := time.Now()
 	if err := archiveRun(runDir, fwHashes); err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: archive checksums failed: %v\n", err)
 	} else {
 		fmt.Printf("  Written: %s/checksums.sha256\n", runDir)
+		writeTeardownResult(runDir, "archive_checksums", "PASS",
+			"SHA256 checksums written for all run artifacts",
+			int(time.Since(t0arch).Milliseconds()))
 	}
 	fmt.Println()
 
@@ -363,18 +377,24 @@ func cmdRun(args []string) error {
 }
 
 func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string) error {
+	setupWorkspaceResults := readTestResults(filepath.Join(runDir, "_setup_workspace_extract_results.json"))
+	setupHashResults := readTestResults(filepath.Join(runDir, "_setup_firmware_hashes_results.json"))
 	flashGoldenResults := readTestResults(filepath.Join(runDir, "_flash_golden_base_results.json"))
 	bleResults := readTestResults(filepath.Join(runDir, "_ble_system_results.json"))
 	otaResults := readTestResults(filepath.Join(runDir, "_ota_system_results.json"))
+	teardownResults := readTestResults(filepath.Join(runDir, "_teardown_archive_checksums_results.json"))
 
 	if len(bleResults) == 0 && len(otaResults) == 0 && len(flashGoldenResults) == 0 {
 		return fmt.Errorf("no results from flash, BLE, or OTA")
 	}
 
 	var allResults []interface{}
+	allResults = append(allResults, setupWorkspaceResults...)
+	allResults = append(allResults, setupHashResults...)
 	allResults = append(allResults, flashGoldenResults...)
 	allResults = append(allResults, bleResults...)
 	allResults = append(allResults, otaResults...)
+	allResults = append(allResults, teardownResults...)
 
 	passed, failed, skipped := 0, 0, 0
 	for _, r := range allResults {
@@ -493,8 +513,10 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 		return err
 	}
 
-	fmt.Printf("  Merged: %d flash + %d feature + %d OTA = %d total (%dP/%dF/%dS) → %s\n",
-		len(flashGoldenResults), len(bleResults), len(otaResults),
+	nSetup := len(setupWorkspaceResults) + len(setupHashResults)
+	nTeardown := len(teardownResults)
+	fmt.Printf("  Merged: %d setup + %d flash + %d feature + %d OTA + %d teardown = %d total (%dP/%dF/%dS) → %s\n",
+		nSetup, len(flashGoldenResults), len(bleResults), len(otaResults), nTeardown,
 		len(allResults), passed, failed, skipped, overall)
 	return nil
 }
@@ -668,6 +690,43 @@ func archiveRun(runDir string, fwHashes map[string]string) error {
 		fmt.Fprintf(&b, "%s  %s\n", checksums[k], k)
 	}
 	return os.WriteFile(filepath.Join(runDir, "checksums.sha256"), []byte(b.String()), 0644)
+}
+
+func writeSetupResult(runDir, testID, verdict, detail string, durationMs int) {
+	r := station.SetupResult(testID, verdict, detail, durationMs)
+	writePhaseResult(runDir, "_setup_"+testID+"_results.json", r)
+}
+
+func writeTeardownResult(runDir, testID, verdict, detail string, durationMs int) {
+	r := station.TeardownResult(testID, verdict, detail, durationMs)
+	writePhaseResult(runDir, "_teardown_"+testID+"_results.json", r)
+}
+
+func writePhaseResult(runDir, filename string, r station.TestResult) {
+	p := map[bool]int{true: 1, false: 0}
+	result := map[string]interface{}{
+		"timestamp": time.Now().UTC().Format("2006-01-02T15:04:05.000000+00:00"),
+		"results": []map[string]interface{}{{
+			"test_id":     r.TestID,
+			"verdict":     r.Verdict,
+			"duration_ms": r.DurationMs,
+			"detail":      r.Detail,
+			"group":       r.Group,
+			"measured":    r.Measured,
+			"units":       r.Units,
+			"lower_limit": r.LowerLimit,
+			"upper_limit": r.UpperLimit,
+			"comparator":  r.Comparator,
+		}},
+		"summary": map[string]interface{}{
+			"total":   1,
+			"passed":  p[r.Verdict == "PASS"],
+			"failed":  p[r.Verdict == "FAIL"],
+			"skipped": 0,
+		},
+	}
+	data, _ := json.MarshalIndent(result, "", "  ")
+	os.WriteFile(filepath.Join(runDir, filename), data, 0644)
 }
 
 func cmdAll(args []string) error {

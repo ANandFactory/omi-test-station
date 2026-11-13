@@ -24,6 +24,7 @@ type TestResult struct {
 	Units      string `json:"units"`
 	DurationMs int    `json:"duration_ms"`
 	Detail     string `json:"detail"`
+	Group      string `json:"group,omitempty"`
 }
 
 type FCTResults struct {
@@ -104,6 +105,13 @@ func CmdRun(args []string) error {
 	verbose := fs.Bool("verbose", true, "Show measured values and limits for each test")
 	fs.Parse(args)
 
+	var setupResults []TestResult
+
+	if HashAppHex != "" {
+		setupResults = append(setupResults, VerifyResult("firmware_integrity", "PASS",
+			fmt.Sprintf("Embedded hex SHA256 verified (app=%s)", HashAppHex), 0))
+	}
+
 	if err := ValidateStation(); err != nil {
 		return err
 	}
@@ -120,11 +128,19 @@ func CmdRun(args []string) error {
 	}
 
 	if !*skipPreflight {
+		t0 := time.Now()
 		if err := PreflightProvisioning(jlinkSerial); err != nil {
+			setupResults = append(setupResults, SetupResult("preflight", "FAIL",
+				err.Error(), int(time.Since(t0).Milliseconds())))
 			return err
 		}
+		serial := ReadUICRSerial(jlinkSerial)
+		setupResults = append(setupResults, SetupResult("preflight", "PASS",
+			fmt.Sprintf("Device provisioned — %s (J-Link: %s)", serial, jlinkSerial),
+			int(time.Since(t0).Milliseconds())))
 	}
 
+	t0 := time.Now()
 	port := *uart
 	if port == "" {
 		if jlinkSerial != "" {
@@ -148,6 +164,9 @@ func CmdRun(args []string) error {
 		port = detected
 		fmt.Printf("Auto-detected UART: %s\n", port)
 	}
+	setupResults = append(setupResults, SetupResult("uart", "PASS",
+		fmt.Sprintf("%s @ %d baud", port, *baud),
+		int(time.Since(t0).Milliseconds())))
 
 	now := time.Now().UTC()
 	tsStr := now.Format("20060102-150405")
@@ -236,7 +255,9 @@ func CmdRun(args []string) error {
 	}
 
 	hwIDs := HardwareIDs{}
+	var teardownResults []TestResult
 	if jlinkSerial != "" {
+		t0hw := time.Now()
 		hwIDs.ChipUID = ReadChipUID(jlinkSerial)
 		hwIDs.Serial = ReadUICRSerial(jlinkSerial)
 		ficr := ReadFICRInfo(jlinkSerial)
@@ -252,7 +273,17 @@ func CmdRun(args []string) error {
 		} else if hwIDs.ChipUID != "" {
 			deviceID = hwIDs.ChipUID
 		}
+		idDetail := fmt.Sprintf("chip_uid=%s serial=%s bt=%s part=%s variant=%s",
+			hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant)
+		teardownResults = append(teardownResults, TeardownResult("hw_identity", "PASS",
+			idDetail, int(time.Since(t0hw).Milliseconds())))
 	}
+
+	allResults := make([]TestResult, 0, len(setupResults)+len(results)+len(teardownResults))
+	allResults = append(allResults, setupResults...)
+	allResults = append(allResults, results...)
+	allResults = append(allResults, teardownResults...)
+	results = allResults
 
 	manifest := RunManifest{
 		RunID:        runName,

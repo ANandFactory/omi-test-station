@@ -62,8 +62,10 @@ func CmdAll(args []string) error {
 
 	step := 1
 
+	var flashSetup []TestResult
 	if !*noFlash {
 		fmt.Printf("[%d/%d] Flash %s firmware\n", step, steps, phase.Name)
+		t0flash := time.Now()
 		var flashArgs []string
 		if *jlink != "" {
 			flashArgs = append(flashArgs, "--jlink", *jlink)
@@ -72,8 +74,16 @@ func CmdAll(args []string) error {
 			flashArgs = append(flashArgs, "--preserve-uicr", "--no-recover")
 		}
 		if err := CmdFlash(flashArgs); err != nil {
+			flashSetup = append(flashSetup, SetupResult("flash", "FAIL",
+				err.Error(), int(time.Since(t0flash).Milliseconds())))
 			return fmt.Errorf("flash step: %w", err)
 		}
+		detail := fmt.Sprintf("APP+NET cores flashed and verified (app_sha256=%s)", HashAppHex)
+		if HashAppHex == "" {
+			detail = "APP+NET cores flashed and verified"
+		}
+		flashSetup = append(flashSetup, SetupResult("flash", "PASS",
+			detail, int(time.Since(t0flash).Milliseconds())))
 		fmt.Println()
 		time.Sleep(1 * time.Second)
 		step++
@@ -102,6 +112,11 @@ func CmdAll(args []string) error {
 	step++
 
 	runDir, err := findLatestRun(*outputDir, *dutID, phase.ID)
+	if err == nil && len(flashSetup) > 0 {
+		if injectErr := InjectResultsIntoRun(runDir, flashSetup, nil, phase.ID); injectErr != nil {
+			fmt.Fprintf(os.Stderr, "  warning: could not inject flash results: %v\n", injectErr)
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("find run dir: %w", err)
 	}

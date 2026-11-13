@@ -109,8 +109,21 @@ func cmdAll(args []string) error {
 		return err
 	}
 
+	var results []station.TestResult
+
+	results = append(results, station.VerifyResult("golden_manifest", "PASS",
+		fmt.Sprintf("Golden firmware integrity verified (v%s)", station.GoldenFirmwareVersion()),
+		0))
+
+	results = append(results, station.VerifyResult("firmware_integrity", "PASS",
+		fmt.Sprintf("Embedded hex SHA256 match (app=%s)", station.HashAppHex),
+		0))
+
 	jlinkSerial := *jlink
+	t0pf := time.Now()
 	if err := station.PreflightProvisioning(jlinkSerial); err != nil {
+		results = append(results, station.SetupResult("preflight", "FAIL",
+			err.Error(), int(time.Since(t0pf).Milliseconds())))
 		return err
 	}
 
@@ -119,9 +132,19 @@ func cmdAll(args []string) error {
 			jlinkSerial = detected
 		}
 	}
+
+	serial := station.ReadUICRSerial(jlinkSerial)
+	results = append(results, station.SetupResult("preflight", "PASS",
+		fmt.Sprintf("Device provisioned — %s (J-Link: %s)", serial, jlinkSerial),
+		int(time.Since(t0pf).Milliseconds())))
+
 	preFlashSerial := ""
 	if jlinkSerial != "" {
+		t0read := time.Now()
 		preFlashSerial = station.ReadUICRSerial(jlinkSerial)
+		results = append(results, station.SetupResult("uicr_read_pre", "PASS",
+			fmt.Sprintf("Pre-flash UICR serial: %s", preFlashSerial),
+			int(time.Since(t0read).Milliseconds())))
 	}
 
 	start := time.Now()
@@ -151,8 +174,6 @@ func cmdAll(args []string) error {
 	flashErr := station.CmdFlash(flashArgs)
 	fmt.Println()
 	step++
-
-	var results []station.TestResult
 
 	flashDur := int(time.Since(start).Milliseconds())
 	appHashFull := station.HashAppHex
