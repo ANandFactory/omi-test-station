@@ -68,8 +68,9 @@ type RunManifest struct {
 	Location       string            `json:"location"`
 	PartNumber     string            `json:"part_number"`
 	ProductName    string            `json:"product_name"`
-	ReleaseVersion string            `json:"release_version,omitempty"`
-	ReleaseID      string            `json:"release_id,omitempty"`
+	ReleaseVersion   string            `json:"release_version,omitempty"`
+	ReleaseID        string            `json:"release_id,omitempty"`
+	ProgramReleaseID string            `json:"program_release_id,omitempty"`
 	ProgramVer     string            `json:"program_version"`
 	StationVer     string            `json:"station_version"`
 	Overall        string            `json:"overall"`
@@ -270,12 +271,13 @@ func CmdRun(args []string) error {
 		Location:     StationLocation,
 		PartNumber:   "OMI-CV1-NRF5340",
 		ProductName:  FirstNonEmpty(ProductName, "Omi CV1 Wearable"),
-		ReleaseVersion: ReleaseVersionString(),
-		ReleaseID:     ReleaseIDString(),
-		ProgramVer:    ProgramVersionString(),
-		StationVer:    StationVersionString(),
-		Overall:      summary.Verdict,
-		Passed:       summary.Pass,
+		ReleaseVersion:   ReleaseVersionString(),
+		ReleaseID:        ReleaseIDString(),
+		ProgramReleaseID: ReleaseIDString(),
+		ProgramVer:       ProgramVersionString(),
+		StationVer:       StationVersionString(),
+		Overall:          summary.Verdict,
+		Passed:           summary.Pass,
 		Failed:       summary.Fail,
 		Skipped:      summary.Skip,
 		Total:        summary.Total,
@@ -622,6 +624,9 @@ func ProgramVersionString() string {
 
 func ReleaseVersionString() string {
 	if ProgramVersion != "" {
+		if ProgramVersion[0] != 'v' {
+			return "v" + ProgramVersion
+		}
 		return ProgramVersion
 	}
 	return "dev"
@@ -671,11 +676,12 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
 		Location:    StationLocation,
 		PartNumber:  "OMI-CV1-NRF5340",
 		ProductName: FirstNonEmpty(ProductName, "Omi CV1 Wearable"),
-		ReleaseVersion: ReleaseVersionString(),
-		ReleaseID:      ReleaseIDString(),
-		ProgramVer:     ProgramVersionString(),
-		StationVer:     StationVersionString(),
-		Overall:        "ERROR",
+		ReleaseVersion:   ReleaseVersionString(),
+		ReleaseID:        ReleaseIDString(),
+		ProgramReleaseID: ReleaseIDString(),
+		ProgramVer:       ProgramVersionString(),
+		StationVer:       StationVersionString(),
+		Overall:          "ERROR",
 		ErrorDetail: errMsg,
 	}
 
