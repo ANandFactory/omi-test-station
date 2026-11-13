@@ -124,14 +124,9 @@ The platform builder runs on triassic-4 (`100.88.68.3`). It fetches from VPS (`c
 
 ### Platform Build Integrity Gaps
 
-These are frictions in the platform build pipeline — the builder doesn't inject all available integrity fields.
-
 | # | Gap | Impact | Fix location |
 |---|-----|--------|-------------|
-| 1 | ~~`RELEASE_ID` not injected~~ | FIXED: builder injects `PROGRAM_RELEASE_ID` env var | Makefile: read `PROGRAM_RELEASE_ID` (not `RELEASE_ID`) |
-| 2 | `HASH_APP` / `HASH_NET` not injected | Doctor shows "no hashes embedded (dev build)" WARN — firmware integrity check skipped | Builder: compute sha256 of hex files post-build and pass `HASH_APP=<sha256>` `HASH_NET=<sha256>` |
-| 3 | FW_VERSION not in package-* targets | Builder passes `PROGRAM_VERSION` (release version), not `FW_VERSION` (firmware binary version). These are separate concepts. | Makefile: read FW_VERSION from versions.json directly |
-| 4 | ~~`release_version` "v" prefix mismatch~~ | FIXED (e79a816): `ReleaseVersionString()` no longer prepends "v" — platform version sent as-is |
+| 1 | `HASH_APP` / `HASH_NET` not computed | Doctor shows "no hashes embedded (dev build)" WARN — firmware integrity check skipped | Makefile: compute sha256 of embedded hex files, pass via ldflags |
 
 ## Hardware Testing
 
@@ -384,27 +379,16 @@ Tests the **real production firmware** over BLE — the same path a user's phone
 
 ### Known Friction
 
-| # | Issue | Affects | Workaround |
+| # | Issue | Affects | Mitigation |
 |---|-------|---------|------------|
 | 1 | CoreBluetooth caches stale device names | RF/SLT/System BLE | Use `advertisement_data.local_name` from packet, not `device.name` |
 | 2 | J-Link VCOM DTR resets nRF53 | All UART phases | Set `ser.dtr = False; ser.rts = False` before `ser.open()` |
-| 3 | ~~CoreBluetooth binds to first event loop~~ | ~~SLT/System~~ | RESOLVED: persistent single-connection pattern replaces subprocess isolation |
 | 4 | T5838 AAD silences mic during quiet | Acoustic/SLT/System | Play speech WAV via speaker; SKIP (not FAIL) on 0 frames |
 | 5 | BLE advertising window is 20s | RF/SLT/System | Reset via nrfjprog right before scan; minimize dead time |
-| 6 | ~~mlx_whisper not at Gettop factory~~ | ~~System~~ | RESOLVED: platform STT via anandfactory CLI replaces local whisper |
 | 7 | SD card remount delay after BLE reconnect | System offline | Firmware waits 5s; test retries ring info 3x with 2s delay |
 | 8 | UART unresponsive after multiple runs | FCT/RF/Acoustic/SLT | `nrfjprog --reset` between sessions |
-| 9 | ~~Mac Mini speaker routing resets~~ | ~~Acoustic/SLT/System~~ | RESOLVED: `SwitchAudioSource` called in main() before tests |
-| 10 | ~~BLE connection drops after GATT discovery~~ | ~~System (audio stream)~~ | RESOLVED: `_ensure_connected()` + `_reconnect()` + retry with service discovery verification |
-| 11 | mcumgr BLE connect timeout after flash | System (OTA) | mcumgr `image list` fails 2x with "Failed to connect to peer after 1m0s" after golden-base flash. BT toggle + longer settle + retry needed |
-| 12 | ~~**PLATFORM**: `RELEASE_ID` not injected by builder~~ | ~~All platform builds~~ | RESOLVED: builder injects `PROGRAM_RELEASE_ID` (not `RELEASE_ID`). Makefile should read this env var. |
-| 13 | **PLATFORM**: `HASH_APP`/`HASH_NET` not injected by builder | All platform builds | Not computed by builder. `describe` shows "No hashes embedded (dev build)". Needs builder-side change. |
-| 14 | **PLATFORM**: FW_VERSION not propagated in package targets | All platform builds | Builder passes `PROGRAM_VERSION` (release version), not `FW_VERSION` (firmware binary version from versions.json). These are separate concepts — Makefile must read FW_VERSION from versions.json itself. |
-| 15 | ~~**`release_version` "v" prefix mismatch on local runs**~~ | ~~System (manual upload)~~ | RESOLVED: server now tries both with and without "v" prefix. No client change needed. |
-| 16 | ~~**`serial_number` empty in merged manifest**~~ | ~~System~~ | RESOLVED: Go `mergeRunResults` now reads `serial` first, falls back to `serial_number`. |
-| 17 | ~~**No Makefile targets for upload/render**~~ | ~~All phases~~ | RESOLVED: `make af-render` and `make af-upload` added. Both auto-detect latest run dir if `RUN_DIR` not specified. |
-| 18 | `af-pipeline` stops at `af-run` — no upload | All phases | Intentional: upload is separate (`make af-upload`) for dev iteration. Pipeline = build+flash+run. Upload when ready. |
-| 19 | `versions.json` inconsistent "v" prefix | All phases | `phases` section: bare numbers (`2.15.0`). `mfg_bundle` section: "v" prefixed (`v2.10.0`). Cosmetic — server handles both forms. |
+| 11 | mcumgr BLE connect timeout after flash | System (OTA) | BT toggle + longer settle + retry needed |
+| 13 | `HASH_APP`/`HASH_NET` not computed at build time | All phases | Compute sha256 of hex files in Makefile, pass via ldflags |
 
 ## Formatting
 
