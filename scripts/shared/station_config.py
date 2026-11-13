@@ -55,7 +55,6 @@ _cfg = _load_toml(CONFIG_TOML)
 _station = _cfg.get("station", {})
 _device = _cfg.get("device", {})
 _wats = _cfg.get("wats", {})
-_acoustic = _cfg.get("acoustic", {})
 
 STATION_ID = os.environ.get("OMI_STATION_ID") or _station.get("id", "UNKNOWN")
 STATION_LOCATION = os.environ.get("OMI_STATION_LOCATION") or _station.get("location", "Unknown")
@@ -64,7 +63,6 @@ DEVICE_UART = os.environ.get("OMI_DEVICE_UART") or _device.get("uart", "")
 DEVICE_JLINK = os.environ.get("OMI_DEVICE_JLINK") or _device.get("jlink", "")
 OPERATOR = os.environ.get("OMI_OPERATOR") or _wats.get("operator", "unknown")
 HOST = os.environ.get("OMI_HOST") or platform.node() or "UNKNOWN"
-ACOUSTIC_SPEAKER = os.environ.get("OMI_ACOUSTIC_SPEAKER") or _acoustic.get("speaker", "")
 
 
 def _auto_detect_jlink():
@@ -332,6 +330,7 @@ def station_fields():
         "jlink_serial": get_jlink_serial(),
         "release_version": release_version(),
         "release_id": RELEASE_ID,
+        "program_id": os.environ.get("PROGRAM_ID", ""),
         "program_version": PROGRAM_VERSION,
         "station_version": STATION_VERSION,
     }

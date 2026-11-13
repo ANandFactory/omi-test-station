@@ -1177,21 +1177,28 @@ class SystemTestRun:
         dev_id = dev.get("chip_uid") or dev.get("device_id") or detect_device_id()
         serial_num = dev.get("serial", "")
 
+        hw_ids = dev.get("hardware_ids", {})
+        for k in ("flash_kb", "ram_kb"):
+            if k in hw_ids and not isinstance(hw_ids[k], str):
+                hw_ids[k] = str(hw_ids[k])
+
         manifest = {
             "run_id": self.run_id,
             "timestamp": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
             "stage": "system",
             "purpose": "Production firmware system tests — BLE services, audio stream, offline SD sync, time sync, battery",
+            "serial": serial_num,
             "device_id": dev_id,
-            "serial_number": serial_num,
-            "hardware_ids": dev.get("hardware_ids", {}),
+            "hardware_ids": hw_ids,
             "board": BOARD_NAME,
             "firmware": f"v{self.fw_version}" if self.fw_version and not self.fw_version.startswith("MFG") else self.fw_version,
-            "fw_hash": "",
+            "release_version": stn.get("release_version", f"v{self.fw_version}" if self.fw_version else ""),
+            "app_hash": "",
             "host": stn["host"],
             "location": stn["location"],
             "station_id": stn["station_id"],
             "operator": stn["operator"],
+            "program_id": stn.get("program_id", ""),
             "part_number": "OMI-CV1-NRF5340",
             "product_name": "Omi CV1 Wearable",
             "overall": overall,
@@ -1203,6 +1210,20 @@ class SystemTestRun:
             "artifacts": self.artifacts,
         }
         self.save_artifact("manifest.json", manifest)
+
+        # Lint manifest with anandfactory CLI (output goes to stderr)
+        manifest_path = os.path.join(self.run_dir, "manifest.json")
+        results_path = os.path.join(self.run_dir, "system_results.json")
+        lint = subprocess.run(
+            ["anandfactory", "runs", "lint", manifest_path, results_path],
+            capture_output=True, text=True)
+        lint_out = (lint.stdout.strip() + "\n" + lint.stderr.strip()).strip()
+        if lint_out:
+            for line in lint_out.splitlines():
+                print(f"  [LINT] {line}")
+        if lint.returncode != 0:
+            print(f"  [LINT] EXIT {lint.returncode}")
+
         return manifest
 
     def _render_transcript_comparison(self, label, txn, ref_txn, wer_data, kw_data):

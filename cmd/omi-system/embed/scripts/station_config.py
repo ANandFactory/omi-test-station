@@ -330,6 +330,7 @@ def station_fields():
         "jlink_serial": get_jlink_serial(),
         "release_version": release_version(),
         "release_id": RELEASE_ID,
+        "program_id": os.environ.get("PROGRAM_ID", ""),
         "program_version": PROGRAM_VERSION,
         "station_version": STATION_VERSION,
     }
