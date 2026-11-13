@@ -34,7 +34,10 @@ RUNS_DIR = os.environ.get("OMI_RUNS_DIR") or os.path.join(FWKIT_DIR, "runs")
 JLINK_SN = os.environ.get("JLINK_SN", "69730329")
 PORT = f"/dev/cu.usbmodem0000{JLINK_SN}1"
 BAUD_PROD = 115200
-SPEECH_WAV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio", "conv_speech_30s.wav")
+_AUDIO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio")
+SPEECH_WAV = os.path.join(_AUDIO_DIR, "conv_speech_30s.wav")
+SPEECH_WAV_10s = os.path.join(_AUDIO_DIR, "conv_speech_10s.wav")
+SPEECH_WAV_15s = os.path.join(_AUDIO_DIR, "conv_speech_15s.wav")
 BOARD_NAME = "Omi CV1"
 
 # Only connect to production device names — reject FCT/test/dev names
@@ -298,10 +301,16 @@ class SystemTestRun:
         self.device_address = None
         self.client = None
         self.reference_transcription = None
+        self.ref_online = None
+        self.ref_offline = None
         os.makedirs(run_dir, exist_ok=True)
 
     def transcribe_reference(self):
-        """Transcribe the reference speech WAV to establish ground truth."""
+        """Transcribe duration-matched reference clips for fair WER comparison.
+
+        Online captures 10s, offline captures 15s — WER must compare against
+        what was actually played, not the full 30s source.
+        """
         if not os.path.exists(SPEECH_WAV):
             print("  [REF] Speech WAV not found, skipping reference transcription")
             return
@@ -309,9 +318,18 @@ class SystemTestRun:
         txn = transcribe_wav(SPEECH_WAV)
         if txn.get("text"):
             self.reference_transcription = txn
-            print(f"  [REF] {txn['word_count']} words: {txn['text'][:120]}...")
-        else:
-            print(f"  [REF] Failed: {txn.get('error', 'empty')}")
+            print(f"  [REF] Full 30s: {txn['word_count']} words")
+        for label, path, attr in [("10s", SPEECH_WAV_10s, "ref_online"),
+                                   ("15s", SPEECH_WAV_15s, "ref_offline")]:
+            if os.path.exists(path):
+                t = transcribe_wav(path)
+                if t.get("text"):
+                    setattr(self, attr, t)
+                    print(f"  [REF] {label}: {t['word_count']} words")
+        if not self.ref_online and self.reference_transcription:
+            self.ref_online = self.reference_transcription
+        if not self.ref_offline and self.reference_transcription:
+            self.ref_offline = self.reference_transcription
 
     async def _ensure_connected(self):
         """Check BLE connection is alive; reconnect if needed."""
@@ -743,9 +761,11 @@ class SystemTestRun:
                     r.metrics["transcription"] = txn
                     r.metrics["transcription_valid"] = passed
                     r.metrics["keyword_breakdown"] = keyword_breakdown(txn.get("text", ""), REFERENCE_KEYWORDS)
-                    if self.reference_transcription and txn.get("text"):
-                        wer = compute_wer(self.reference_transcription["text"], txn["text"])
+                    ref = self.ref_online or self.reference_transcription
+                    if ref and txn.get("text"):
+                        wer = compute_wer(ref["text"], txn["text"])
                         r.metrics["wer"] = wer
+                        r.metrics["wer_ref_source"] = "10s" if self.ref_online else "30s"
                         print(f"  [WER] {wer['wer']*100:.1f}% (S={wer['substitutions']} I={wer['insertions']} D={wer['deletions']})")
                     print(f"  [TRANSCRIPTION] {detail}")
                     if txn.get("text"):
@@ -1033,8 +1053,9 @@ class SystemTestRun:
                 txn = transcribe_wav(wav_path)
                 txn_valid, txn_detail = validate_transcription(txn, min_words=3, keywords=REFERENCE_KEYWORDS)
                 kw_detail = keyword_breakdown(txn.get("text", ""), REFERENCE_KEYWORDS)
-                if self.reference_transcription and txn.get("text"):
-                    wer_result = compute_wer(self.reference_transcription["text"], txn["text"])
+                ref = self.ref_offline or self.reference_transcription
+                if ref and txn.get("text"):
+                    wer_result = compute_wer(ref["text"], txn["text"])
                     print(f"  [WER] {wer_result['wer']*100:.1f}% (S={wer_result['substitutions']} I={wer_result['insertions']} D={wer_result['deletions']})")
                 print(f"  [TRANSCRIPTION] {txn_detail}")
                 if txn.get("text"):
@@ -1346,7 +1367,7 @@ decoded {dec.get('decoded',0)} Opus frames.</p>
                 txn = r.metrics.get("transcription", {})
                 if txn.get("text"):
                     offline_html += self._render_transcript_comparison(
-                        "Offline Audio (SD→BLE)", txn, self.reference_transcription,
+                        "Offline Audio (SD→BLE)", txn, self.ref_offline or self.reference_transcription,
                         r.metrics.get("wer"), r.metrics.get("keyword_breakdown"))
 
         # Online transcription with comparison
@@ -1356,7 +1377,7 @@ decoded {dec.get('decoded',0)} Opus frames.</p>
                 txn = r.metrics.get("transcription", {})
                 if txn.get("text"):
                     online_txn_html += self._render_transcript_comparison(
-                        "Online Audio (BLE Stream)", txn, self.reference_transcription,
+                        "Online Audio (BLE Stream)", txn, self.ref_online or self.reference_transcription,
                         r.metrics.get("wer"), r.metrics.get("keyword_breakdown"))
 
         rows = ""
