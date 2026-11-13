@@ -289,12 +289,14 @@ doctor:
 # Submodules: firmware/omi-{fct,rf,acoustic,slt}-firmware + firmware/omi-cv1-bsp
 
 BSP_DIR_ABS := $(CURDIR)/firmware/omi-cv1-bsp
+NCS_DIR_ABS := $(shell cd $(CURDIR)/../../omi/firmware/v2.9.0 2>/dev/null && pwd)
 
 # Generic build rule: $(1)=phase name, $(2)=submodule dir, $(3)=embed dir
 define fw_build_phase
 fw-build-$(1):
 	@test -f "firmware/$(2)/Makefile" || { echo "ERROR: submodule not initialized — run: git submodule update --init"; exit 1; }
-	CMAKE_POLICY_VERSION_MINIMUM=3.5 $$(MAKE) -C firmware/$(2) build BSP_DIR=$$(BSP_DIR_ABS)
+	@test -d "$$(NCS_DIR_ABS)" || { echo "ERROR: NCS SDK not found — set NCS_DIR or install at ../../omi/firmware/v2.9.0"; exit 1; }
+	CMAKE_POLICY_VERSION_MINIMUM=3.5 $$(MAKE) -C firmware/$(2) build BSP_DIR=$$(BSP_DIR_ABS) NCS_DIR=$$(NCS_DIR_ABS)
 	cp firmware/$(2)/build/merged.hex cmd/omi-$(1)/embed/merged.hex
 	cp firmware/$(2)/build/merged_CPUNET.hex cmd/omi-$(1)/embed/merged_CPUNET.hex
 	@echo ""
