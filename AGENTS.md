@@ -357,8 +357,8 @@ Tests the **real production firmware** over BLE — the same path a user's phone
 
 | Path | How it works | Test method |
 |------|-------------|-------------|
-| **Online** | Mic → Opus → BLE GATT notify (19B10001) | Subscribe, capture 10s, decode Opus → WAV, transcribe via mlx_whisper |
-| **Offline** | Mic → Opus → SD ring buffer (BLE disconnected) | Disconnect, play speech 15s, reconnect, sync via Storage Service (30295780), decode → WAV, transcribe |
+| **Online** | Mic → Opus → BLE GATT notify (19B10001) | Subscribe, capture 10s, decode Opus → WAV, transcribe via platform STT |
+| **Offline** | Mic → Opus → SD ring buffer (BLE disconnected) | Disconnect, play speech 15s, reconnect, sync via Storage Service (30295780), decode → WAV, transcribe via platform STT |
 
 **What changes where:**
 
@@ -379,7 +379,7 @@ Tests the **real production firmware** over BLE — the same path a user's phone
 | UART (J-Link VCOM) | yes | yes | yes | yes | optional |
 | BLE host (Mac + bleak) | no | optional | no | yes | yes |
 | Speaker | no | no | yes | yes | yes |
-| mlx_whisper | no | no | no | no | optional |
+| anandfactory CLI (STT) | no | no | no | no | yes |
 | Python deps | no | optional | yes | yes | yes |
 
 ### Known Friction
@@ -391,7 +391,7 @@ Tests the **real production firmware** over BLE — the same path a user's phone
 | 3 | CoreBluetooth binds to first event loop | SLT/System | Run independent BLE ops in subprocess isolation |
 | 4 | T5838 AAD silences mic during quiet | Acoustic/SLT/System | Play speech WAV via speaker; SKIP (not FAIL) on 0 frames |
 | 5 | BLE advertising window is 20s | RF/SLT/System | Reset via nrfjprog right before scan; minimize dead time |
-| 6 | mlx_whisper not at Gettop factory | System | Transcription is best-effort — frame count is the gate |
+| 6 | ~~mlx_whisper not at Gettop factory~~ | ~~System~~ | RESOLVED: platform STT via anandfactory CLI replaces local whisper |
 | 7 | SD card remount delay after BLE reconnect | System offline | Firmware waits 5s; test waits 3s before first command |
 | 8 | UART unresponsive after multiple runs | FCT/RF/Acoustic/SLT | `nrfjprog --reset` between sessions |
 | 9 | Mac Mini speaker routing resets | Acoustic/SLT/System | `SwitchAudioSource -s "Mac mini Speakers"` before playback |
