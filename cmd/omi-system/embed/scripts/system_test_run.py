@@ -761,6 +761,8 @@ class SystemTestRun:
             wt_r = None
             wer_result = None
             kw_detail = []
+            captured_text = ""
+            ref_text = ""
             if n == 0:
                 r.verdict = "SKIP"
                 r.details = "No frames (T5838 AAD, no sound detected)"
@@ -822,7 +824,9 @@ class SystemTestRun:
                     r.metrics["transcription_valid"] = passed
                     kw_detail = keyword_breakdown(txn.get("text", ""), REFERENCE_KEYWORDS)
                     r.metrics["keyword_breakdown"] = kw_detail
+                    captured_text = txn.get("text", "")
                     ref = self.ref_online or self.reference_transcription
+                    ref_text = ref.get("text", "") if ref else ""
                     if ref and txn.get("text"):
                         wer_result = compute_wer(ref["text"], txn["text"])
                         r.metrics["wer"] = wer_result
@@ -860,6 +864,10 @@ class SystemTestRun:
                 "units": "% WER",
                 "lower_limit": 0,
                 "upper_limit": 30,
+                "transcript": {
+                    "reference": ref_text,
+                    "captured": captured_text,
+                },
             }
             self.add_result(wr)
         if kw_detail:
@@ -875,6 +883,11 @@ class SystemTestRun:
                 "units": f"/{len(kw_detail)} keywords",
                 "lower_limit": 2,
                 "upper_limit": len(kw_detail),
+                "transcript": {
+                    "reference": ref_text,
+                    "captured": captured_text,
+                    "keywords": kw_detail,
+                },
             }
             self.add_result(kr)
 
@@ -1154,12 +1167,16 @@ class SystemTestRun:
             txn_detail = "Not attempted"
             kw_detail = []
             wer_result = None
+            captured_text = ""
+            ref_text_offline = ""
             if dec_result.get("duration_s", 0) >= 1.0:
                 print("  [OFFLINE] Transcribing offline audio...")
                 txn = transcribe_wav(wav_path)
                 txn_valid, txn_detail = validate_transcription(txn, min_words=3, keywords=REFERENCE_KEYWORDS)
                 kw_detail = keyword_breakdown(txn.get("text", ""), REFERENCE_KEYWORDS)
+                captured_text = txn.get("text", "")
                 ref = self.ref_offline or self.reference_transcription
+                ref_text_offline = ref.get("text", "") if ref else ""
                 if ref and txn.get("text"):
                     wer_result = compute_wer(ref["text"], txn["text"])
                     print(f"  [WER] {wer_result['wer']*100:.1f}% (S={wer_result['substitutions']} I={wer_result['insertions']} D={wer_result['deletions']})")
@@ -1207,6 +1224,10 @@ class SystemTestRun:
                 "units": "% WER",
                 "lower_limit": 0,
                 "upper_limit": 30,
+                "transcript": {
+                    "reference": ref_text_offline,
+                    "captured": captured_text,
+                },
             }
             self.add_result(wr)
         if kw_detail:
@@ -1222,6 +1243,11 @@ class SystemTestRun:
                 "units": f"/{len(kw_detail)} keywords",
                 "lower_limit": 2,
                 "upper_limit": len(kw_detail),
+                "transcript": {
+                    "reference": ref_text_offline,
+                    "captured": captured_text,
+                    "keywords": kw_detail,
+                },
             }
             self.add_result(kr)
 
@@ -1327,7 +1353,7 @@ class SystemTestRun:
         if r.details:
             out["detail"] = r.details
         if r.metrics:
-            for k in ("measured", "units", "lower_limit", "upper_limit", "group"):
+            for k in ("measured", "units", "lower_limit", "upper_limit", "group", "transcript"):
                 if k in r.metrics:
                     out[k] = r.metrics[k]
         return out
