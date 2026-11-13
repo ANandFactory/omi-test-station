@@ -128,7 +128,7 @@ def transcribe_wav(wav_path, language="en"):
     try:
         result = subprocess.run(
             ["anandfactory", "ai", "transcribe", AF_STT_PROVIDER, AF_STT_PROGRAM, wav_path],
-            capture_output=True, text=True, timeout=30
+            capture_output=True, text=True, timeout=45
         )
         if result.returncode == 0:
             data = json.loads(result.stdout)
@@ -136,7 +136,7 @@ def transcribe_wav(wav_path, language="en"):
             return {"text": text, "word_count": len(text.split()) if text else 0}
         return {"text": "", "word_count": 0, "error": f"Platform STT failed: {result.stderr[:200]}"}
     except subprocess.TimeoutExpired:
-        return {"text": "", "word_count": 0, "error": "Platform STT timed out (30s)"}
+        return {"text": "", "word_count": 0, "error": "Platform STT timed out (45s)"}
     except FileNotFoundError:
         return {"text": "", "word_count": 0, "error": "anandfactory CLI not found"}
     except json.JSONDecodeError:
@@ -322,10 +322,18 @@ class SystemTestRun:
         for label, path, attr in [("10s", SPEECH_WAV_10s, "ref_online"),
                                    ("15s", SPEECH_WAV_15s, "ref_offline")]:
             if os.path.exists(path):
-                t = transcribe_wav(path)
-                if t.get("text"):
-                    setattr(self, attr, t)
-                    print(f"  [REF] {label}: {t['word_count']} words")
+                for attempt in range(2):
+                    t = transcribe_wav(path)
+                    if t.get("text"):
+                        setattr(self, attr, t)
+                        print(f"  [REF] {label}: {t['word_count']} words")
+                        break
+                    err = t.get("error", "empty text")
+                    if attempt == 0:
+                        print(f"  [REF] {label}: retry ({err})")
+                        import time; time.sleep(2)
+                    else:
+                        print(f"  [REF] {label}: FAILED ({err})")
         if not self.ref_online and self.reference_transcription:
             self.ref_online = self.reference_transcription
         if not self.ref_offline and self.reference_transcription:
