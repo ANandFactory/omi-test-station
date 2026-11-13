@@ -1,6 +1,6 @@
 {
     "format-version": 1,
-    "time": 1794062027,
+    "time": 1794206523,
     "files": [
         {
             "type": "application",
@@ -10,10 +10,10 @@
             "image_index": "0",
             "slot_index_primary": "1",
             "slot_index_secondary": "2",
-            "version_MCUBOOT": "3.0.22",
-            "size": 248644,
+            "version_MCUBOOT": "3.0.999",
+            "size": 248632,
             "file": "omi.signed.bin",
-            "modtime": 1794062019
+            "modtime": 1794206515
         },
         {
             "type": "application",
@@ -26,7 +26,7 @@
             "version": "1",
             "size": 175092,
             "file": "ipc_radio.bin",
-            "modtime": 1794062027
+            "modtime": 1794206523
         }
     ],
     "name": "omi"
