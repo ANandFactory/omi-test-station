@@ -31,7 +31,8 @@ TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 FWKIT_DIR = os.path.dirname(os.path.dirname(TESTS_DIR))
 RUNS_DIR = os.environ.get("OMI_RUNS_DIR") or os.path.join(FWKIT_DIR, "runs")
 
-PORT = "/dev/cu.usbmodem0000697303291"
+JLINK_SN = os.environ.get("JLINK_SN", "69730329")
+PORT = f"/dev/cu.usbmodem0000{JLINK_SN}1"
 BAUD_PROD = 115200
 SPEECH_WAV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio", "conv_speech_30s.wav")
 BOARD_NAME = "Omi CV1"
@@ -240,6 +241,53 @@ class SystemTestRun:
         self.device_address = None
         self.client = None
         os.makedirs(run_dir, exist_ok=True)
+
+    async def _ensure_connected(self):
+        """Check BLE connection is alive; reconnect if needed."""
+        if not self.client or not self.client.is_connected:
+            return await self._reconnect()
+        return True
+
+    async def _reconnect(self):
+        """Reconnect to the device with fresh scan + service discovery.
+
+        Strategy: disconnect, wait for peripheral supervision timeout (~6s),
+        scan for advertising. If device not found (deep sleep / advertising
+        window expired), use nrfjprog --reset to restart the firmware.
+        No BT toggle — it kills CoreBluetooth and misses the 20s window.
+        """
+        try:
+            if self.client:
+                try:
+                    await self.client.disconnect()
+                except Exception:
+                    pass
+                self.client = None
+            await asyncio.sleep(6)
+            await self._refresh_address()
+            if not self.device_address:
+                print("  Device not advertising — J-Link reset...")
+                subprocess.run(["pkill", "-9", "-f", "nrfjprog"], capture_output=True)
+                subprocess.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
+                await asyncio.sleep(1)
+                subprocess.run(
+                    ["nrfjprog", "--reset", "-f", "NRF53", "--snr", JLINK_SN,
+                     "--coprocessor", "CP_APPLICATION"],
+                    capture_output=True)
+                subprocess.run(["pkill", "-9", "-f", "nrfjprog"], capture_output=True)
+                subprocess.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
+                await asyncio.sleep(3)
+                await self._refresh_address()
+                if not self.device_address:
+                    return False
+            self.client = await self._connect(timeout=30)
+            if self.client and self.client.is_connected:
+                print(f"  Reconnected (MTU={self.client.mtu_size})")
+                return True
+        except Exception as e:
+            print(f"  Reconnect failed: {e}")
+            self.client = None
+        return False
 
     async def _refresh_address(self):
         """Re-scan BLE to get a fresh CoreBluetooth UUID (macOS drops cached UUIDs after disconnect)."""
@@ -474,7 +522,7 @@ class SystemTestRun:
     async def test_ble_gatt_discovery(self):
         r = TestResult(name="ble_gatt_discovery")
         t0 = time.time()
-        if not self.client or not self.client.is_connected:
+        if not await self._ensure_connected():
             r.verdict = "SKIP"; r.details = "No connection"
             r.duration_ms = int((time.time() - t0) * 1000)
             self.add_result(r); return
@@ -514,7 +562,7 @@ class SystemTestRun:
     async def test_ble_dis(self):
         r = TestResult(name="ble_dis")
         t0 = time.time()
-        if not self.client or not self.client.is_connected:
+        if not await self._ensure_connected():
             r.verdict = "SKIP"; r.details = "No connection"
             r.duration_ms = int((time.time() - t0) * 1000)
             self.add_result(r); return
@@ -538,7 +586,8 @@ class SystemTestRun:
         from opus_walltime_decoder import WalltimeAudioCapture
         r = TestResult(name="ble_audio_stream")
         t0 = time.time()
-        if not self.client or not self.client.is_connected:
+
+        if not await self._ensure_connected():
             r.verdict = "SKIP"; r.details = "No connection"
             r.duration_ms = int((time.time() - t0) * 1000)
             self.add_result(r); return
@@ -547,10 +596,19 @@ class SystemTestRun:
         collect_s = 10
 
         try:
-            codec_data = await self.client.read_gatt_char(AUDIO_CODEC_UUID)
-            codec_id = codec_data[0] if codec_data else -1
-
-            await self.client.start_notify(AUDIO_DATA_UUID, capture.notification_handler)
+            for _attempt in range(2):
+                try:
+                    codec_data = await self.client.read_gatt_char(AUDIO_CODEC_UUID)
+                    codec_id = codec_data[0] if codec_data else -1
+                    await self.client.start_notify(AUDIO_DATA_UUID, capture.notification_handler)
+                    break
+                except Exception as e:
+                    if _attempt == 0 and "Service Discovery" in str(e):
+                        print(f"  BLE service cache stale — reconnecting...")
+                        if not await self._reconnect():
+                            raise
+                    else:
+                        raise
             capture.start()
 
             print(f"  Playing speech + capturing {collect_s}s (wall-time)...")
@@ -568,7 +626,10 @@ class SystemTestRun:
 
             await asyncio.sleep(0.5)
             capture.stop()
-            await self.client.stop_notify(AUDIO_DATA_UUID)
+            try:
+                await self.client.stop_notify(AUDIO_DATA_UUID)
+            except Exception:
+                pass
 
             n = capture.frame_count
             if n == 0:
@@ -628,7 +689,7 @@ class SystemTestRun:
         """Record audio offline (BLE disconnected), reconnect, sync from SD card, decode+transcribe."""
         r = TestResult(name="offline_audio_sync")
         t0 = time.time()
-        if not self.client or not self.client.is_connected:
+        if not await self._ensure_connected():
             r.verdict = "SKIP"; r.details = "No connection"
             r.duration_ms = int((time.time() - t0) * 1000)
             self.add_result(r); return
@@ -919,7 +980,7 @@ class SystemTestRun:
     async def test_ble_time_sync(self):
         r = TestResult(name="ble_time_sync")
         t0 = time.time()
-        if not self.client or not self.client.is_connected:
+        if not await self._ensure_connected():
             r.verdict = "SKIP"; r.details = "No connection"
             r.duration_ms = int((time.time() - t0) * 1000)
             self.add_result(r); return
@@ -942,7 +1003,7 @@ class SystemTestRun:
     async def test_ble_battery(self):
         r = TestResult(name="ble_battery")
         t0 = time.time()
-        if not self.client or not self.client.is_connected:
+        if not await self._ensure_connected():
             r.verdict = "SKIP"; r.details = "No connection"
             r.duration_ms = int((time.time() - t0) * 1000)
             self.add_result(r); return
@@ -1256,8 +1317,8 @@ async def main():
         _bt_check = _sp.run(["blueutil", "--power"], capture_output=True, text=True)
         if _bt_check.stdout.strip() == "1":
             break
-    _sp.run(["nrfjprog", "--reset", "-f", "NRF53", "--coprocessor", "CP_APPLICATION"],
-            capture_output=True)
+    _sp.run(["nrfjprog", "--reset", "-f", "NRF53", "--snr", JLINK_SN,
+             "--coprocessor", "CP_APPLICATION"], capture_output=True)
     _sp.run(["pkill", "-9", "-f", "nrfjprog"], capture_output=True)
     _sp.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
     await asyncio.sleep(5)
