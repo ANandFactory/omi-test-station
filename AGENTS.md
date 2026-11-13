@@ -28,6 +28,8 @@ make build-fct STATION_ID=HAL-MAC-01 STATION_LOCATION="Lab" STATION_OPERATOR=hal
 
 Local builds lack: encryption key (AGE_PUBLIC_KEY), upload token (AUTH_TOKEN), release ID. Test results cannot be encrypted or uploaded.
 
+Firmware hashes (HASH_APP/HASH_NET) are computed automatically at build time for `build-system`, `build-flash-golden`, and their `package-*` counterparts. The Makefile finds the embedded hex files via `find` and injects sha256 via ldflags. Verify with `./build/omi-system describe` — should show hashes, not "(not embedded)".
+
 ### Platform Mode (AnandFactory production)
 
 The platform builds the binary with station identity, encryption keys, and upload tokens burned in. This is the production path.
