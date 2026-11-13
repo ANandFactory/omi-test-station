@@ -122,12 +122,6 @@ The platform builder runs on triassic-4 (`100.88.68.3`). It fetches from VPS (`c
 - **`releases create` short hashes**: Work for branch/tag tips only (resolved via `ls-remote`). Non-tip commits need full 40-char hash (`git rev-parse HEAD`).
 - **Draft releases block version reuse**: If a draft exists for a version, creating another returns 409. Delete the draft first: `anandfactory releases delete <id>`.
 
-### Platform Build Integrity Gaps
-
-| # | Gap | Impact | Fix location |
-|---|-----|--------|-------------|
-| 1 | `HASH_APP` / `HASH_NET` not computed | Doctor shows "no hashes embedded (dev build)" WARN — firmware integrity check skipped | Makefile: compute sha256 of embedded hex files, pass via ldflags |
-
 ## Hardware Testing
 
 ### Prerequisites
@@ -388,7 +382,6 @@ Tests the **real production firmware** over BLE — the same path a user's phone
 | 7 | SD card remount delay after BLE reconnect | System offline | Firmware waits 5s; test retries ring info 3x with 2s delay |
 | 8 | UART unresponsive after multiple runs | FCT/RF/Acoustic/SLT | `nrfjprog --reset` between sessions |
 | 11 | mcumgr BLE connect timeout after flash | System (OTA) | BT toggle + longer settle + retry needed |
-| 13 | `HASH_APP`/`HASH_NET` not computed at build time | All phases | Compute sha256 of hex files in Makefile, pass via ldflags |
 
 ## Formatting
 
