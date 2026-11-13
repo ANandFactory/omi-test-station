@@ -400,6 +400,11 @@ Tests the **real production firmware** over BLE — the same path a user's phone
 | 12 | ~~**PLATFORM**: `RELEASE_ID` not injected by builder~~ | ~~All platform builds~~ | RESOLVED: builder injects `PROGRAM_RELEASE_ID` (not `RELEASE_ID`). Makefile should read this env var. |
 | 13 | **PLATFORM**: `HASH_APP`/`HASH_NET` not injected by builder | All platform builds | Not computed by builder. `describe` shows "No hashes embedded (dev build)". Needs builder-side change. |
 | 14 | **PLATFORM**: FW_VERSION not propagated in package targets | All platform builds | Builder passes `PROGRAM_VERSION` (release version), not `FW_VERSION` (firmware binary version from versions.json). These are separate concepts — Makefile must read FW_VERSION from versions.json itself. |
+| 15 | **`release_version` "v" prefix mismatch on local runs** | System (manual upload) | `versions.json` stores `2.15.0` (no "v"), Go writes that to manifest. Platform releases use `v2.15.0`. Manual uploads 422. Fix: `ReleaseVersionString()` should prepend "v" when sourcing from versions.json, or versions.json should store with "v" prefix. Platform builds unaffected (builder injects correct value). |
+| 16 | **`serial_number` empty in merged manifest** | System | Python BLE manifest writes `"serial"` field, Go merge reads `base["serial_number"]`. Field name mismatch → empty serial in final manifest. WATS report shows chip UID instead of human-readable serial. Fix: Go `mergeRunResults` should read `base["serial"]` or Python should write `serial_number`. |
+| 17 | **No Makefile targets for upload/render** | All phases | No `af-upload` or `af-render` targets. Manual CLI invocations needed for `anandfactory stations upload-run` and `anandfactory reports render`. |
+| 18 | **`af-pipeline` stops at `af-run` — no upload** | All phases | `af-pipeline` does push→release→build→download→run but doesn't upload results afterward. Full e2e pipeline should optionally upload after a successful run. |
+| 19 | **`versions.json` inconsistent "v" prefix** | All phases | `phases` section: bare numbers (`2.15.0`). `mfg_bundle` section: "v" prefixed (`v2.10.0`). Should pick one convention. |
 
 ## Formatting
 
@@ -432,3 +437,45 @@ anandfactory runs lint <run_dir>/manifest.json <run_dir>/system_results.json
 Known advisory warnings for local/unprovisioned runs:
 - `using legacy "device_id"` — board not provisioned (no UICR serial). Expected.
 - `prefer "program_release_id"` — only available in platform mode. Expected for local runs.
+
+### WATS Report Workflow
+
+**Local render (iterate on format without uploading):**
+
+```bash
+# After a test run, render WATS report locally:
+anandfactory reports render <run_dir>/
+# Reads manifest.json + system_results.json, writes report.html
+# Open in browser: file://<run_dir>/report.html
+```
+
+**Upload results to platform:**
+
+```bash
+# 1. Ensure release exists and is published for the version in manifest.json
+#    The release_version in manifest.json must match exactly (including "v" prefix)
+anandfactory --org based releases create <program_id> <version> build_ref=$(git rev-parse HEAD)
+anandfactory --org based releases update <release_id> status=published
+
+# 2. Upload run results
+anandfactory --org gettop stations upload-run <station_id> <run_dir>/manifest.json <run_dir>/system_results.json
+
+# 3. View report on platform — URL returned in upload response
+```
+
+**Version prefix pitfall:** The platform stores release versions with "v" prefix (e.g., `v2.15.0`). The manifest's `release_version` field must match exactly. If versions.json stores `2.15.0`, the Go binary must prepend "v" when writing the manifest, or the upload will 422.
+
+### WATS Report Structure
+
+The report organizes test steps into groups via the `group` field in each result entry. The platform renderer uses `group` as the primary source (no hardcoded whitelist).
+
+**System test groups:**
+- Boot — UART boot log capture
+- BLE Connectivity — advertising, GATT discovery, DIS
+- Audio Path — Online — BLE audio stream, WER, keyword match (with transcripts)
+- Audio Path — Offline — SD card sync, WER, keyword match (with transcripts)
+- System Services — time sync, battery
+- Firmware Flash — golden-base J-Link flash
+- OTA — firmware update chain validation
+
+**Transcript data:** WER and keyword_match steps include a `transcript` field with `{reference, captured, keywords}`. The renderer shows Reference Transcript, Captured Transcript, and per-keyword Passed/Failed results as StringValues.
