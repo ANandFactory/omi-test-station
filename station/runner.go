@@ -108,8 +108,11 @@ func CmdRun(args []string) error {
 	var setupResults []TestResult
 
 	if HashAppHex != "" {
-		setupResults = append(setupResults, VerifyResult("firmware_integrity", "PASS",
-			fmt.Sprintf("Embedded hex SHA256 verified (app=%s)", HashAppHex), 0))
+		fwSizeKB := len(AppHex()) / 1024
+		setupResults = append(setupResults, VerifyMeasured("firmware_integrity", "PASS",
+			fwSizeKB, 1, 1024, "KB",
+			fmt.Sprintf("APP=%dKB NET=%dKB sha256=%s", fwSizeKB, len(NetHex())/1024, HashAppHex),
+			0))
 	}
 
 	if err := ValidateStation(); err != nil {
@@ -134,10 +137,12 @@ func CmdRun(args []string) error {
 				err.Error(), int(time.Since(t0).Milliseconds())))
 			return err
 		}
+		preflightMs := int(time.Since(t0).Milliseconds())
 		serial := ReadUICRSerial(jlinkSerial)
-		setupResults = append(setupResults, SetupResult("preflight", "PASS",
+		setupResults = append(setupResults, SetupMeasured("preflight", "PASS",
+			preflightMs, 0, 10000, "ms",
 			fmt.Sprintf("Device provisioned — %s (J-Link: %s)", serial, jlinkSerial),
-			int(time.Since(t0).Milliseconds())))
+			preflightMs))
 	}
 
 	t0 := time.Now()
@@ -164,9 +169,11 @@ func CmdRun(args []string) error {
 		port = detected
 		fmt.Printf("Auto-detected UART: %s\n", port)
 	}
-	setupResults = append(setupResults, SetupResult("uart", "PASS",
-		fmt.Sprintf("%s @ %d baud", port, *baud),
-		int(time.Since(t0).Milliseconds())))
+	uartDetectMs := int(time.Since(t0).Milliseconds())
+	setupResults = append(setupResults, SetupMeasured("uart", "PASS",
+		uartDetectMs, 0, 5000, "ms",
+		fmt.Sprintf("%s @ %d baud (detected in %dms)", port, *baud, uartDetectMs),
+		uartDetectMs))
 
 	now := time.Now().UTC()
 	tsStr := now.Format("20060102-150405")
@@ -273,9 +280,16 @@ func CmdRun(args []string) error {
 		} else if hwIDs.ChipUID != "" {
 			deviceID = hwIDs.ChipUID
 		}
+		idFields := 0
+		for _, v := range []string{hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant} {
+			if v != "" {
+				idFields++
+			}
+		}
 		idDetail := fmt.Sprintf("chip_uid=%s serial=%s bt=%s part=%s variant=%s",
 			hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant)
-		teardownResults = append(teardownResults, TeardownResult("hw_identity", "PASS",
+		teardownResults = append(teardownResults, TeardownMeasured("hw_identity", "PASS",
+			idFields, 1, 5, "fields",
 			idDetail, int(time.Since(t0hw).Milliseconds())))
 	}
 

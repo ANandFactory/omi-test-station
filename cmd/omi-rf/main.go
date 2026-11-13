@@ -450,9 +450,11 @@ func cmdRun(args []string) error {
 		}
 		port = detected
 	}
-	setupResults = append(setupResults, station.SetupResult("uart", "PASS",
-		fmt.Sprintf("%s @ %d baud", port, *baud),
-		int(time.Since(t0uart).Milliseconds())))
+	uartMs := int(time.Since(t0uart).Milliseconds())
+	setupResults = append(setupResults, station.SetupMeasured("uart", "PASS",
+		uartMs, 0, 5000, "ms",
+		fmt.Sprintf("%s @ %d baud (detected in %dms)", port, *baud, uartMs),
+		uartMs))
 
 	now := time.Now().UTC()
 	tsStr := now.Format("20060102-150405")
@@ -490,8 +492,10 @@ func cmdRun(args []string) error {
 			return fmt.Errorf("extract scripts: %w", err)
 		}
 		defer os.RemoveAll(scriptsDir)
-		setupResults = append(setupResults, station.SetupResult("ble_suite_extract", "PASS",
-			fmt.Sprintf("BLE suite scripts extracted to %s", scriptsDir),
+		scriptFiles, _ := os.ReadDir(scriptsDir)
+		setupResults = append(setupResults, station.SetupMeasured("ble_suite_extract", "PASS",
+			len(scriptFiles), 1, 100, "files",
+			fmt.Sprintf("%d files extracted to %s", len(scriptFiles), scriptsDir),
 			int(time.Since(t0scripts).Milliseconds())))
 
 		bleResults, err = runBLESuite(scriptsDir, port, runDir, *bleName,
@@ -531,9 +535,16 @@ func cmdRun(args []string) error {
 		if hwIDs.Serial != "" {
 			serialNumber = hwIDs.Serial
 		}
+		idFields := 0
+		for _, v := range []string{hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant} {
+			if v != "" {
+				idFields++
+			}
+		}
 		idDetail := fmt.Sprintf("chip_uid=%s serial=%s bt=%s part=%s variant=%s",
 			hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant)
-		teardownResults = append(teardownResults, station.TeardownResult("hw_identity", "PASS",
+		teardownResults = append(teardownResults, station.TeardownMeasured("hw_identity", "PASS",
+			idFields, 1, 5, "fields",
 			idDetail, int(time.Since(t0hw).Milliseconds())))
 	}
 
@@ -692,12 +703,16 @@ func cmdAll(args []string) error {
 		if err := station.CmdFlash(flashArgs); err != nil {
 			return fmt.Errorf("flash: %w", err)
 		}
-		detail := fmt.Sprintf("RF firmware flashed and verified (app_sha256=%s)", station.HashAppHex)
+		flashMs := int(time.Since(t0flash).Milliseconds())
+		flashSec := float64(flashMs) / 1000.0
+		fwSizeKB := len(station.AppHex())/1024 + len(station.NetHex())/1024
+		detail := fmt.Sprintf("%.1fs, APP+NET %dKB (sha256=%s)", flashSec, fwSizeKB, station.HashAppHex)
 		if station.HashAppHex == "" {
-			detail = "RF firmware flashed and verified"
+			detail = fmt.Sprintf("%.1fs, RF firmware flashed and verified", flashSec)
 		}
-		flashSetup = append(flashSetup, station.SetupResult("flash", "PASS",
-			detail, int(time.Since(t0flash).Milliseconds())))
+		flashSetup = append(flashSetup, station.SetupMeasured("flash", "PASS",
+			flashSec, 0.1, 120.0, "seconds",
+			detail, flashMs))
 		fmt.Println()
 		time.Sleep(3 * time.Second)
 		step++

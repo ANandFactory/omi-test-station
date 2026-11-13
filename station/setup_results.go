@@ -29,6 +29,21 @@ func SetupResult(testID, verdict, detail string, durationMs int) TestResult {
 	}
 }
 
+func SetupMeasured(testID, verdict string, measured any, lower, upper any, units, detail string, durationMs int) TestResult {
+	return TestResult{
+		TestID:     "setup_" + testID,
+		Verdict:    verdict,
+		Measured:   measured,
+		LowerLimit: lower,
+		UpperLimit: upper,
+		Comparator: "GELE",
+		Units:      units,
+		DurationMs: durationMs,
+		Detail:     detail,
+		Group:      "Setup",
+	}
+}
+
 func VerifyResult(testID, verdict, detail string, durationMs int) TestResult {
 	return TestResult{
 		TestID:     "verify_" + testID,
@@ -44,6 +59,21 @@ func VerifyResult(testID, verdict, detail string, durationMs int) TestResult {
 	}
 }
 
+func VerifyMeasured(testID, verdict string, measured any, lower, upper any, units, detail string, durationMs int) TestResult {
+	return TestResult{
+		TestID:     "verify_" + testID,
+		Verdict:    verdict,
+		Measured:   measured,
+		LowerLimit: lower,
+		UpperLimit: upper,
+		Comparator: "GELE",
+		Units:      units,
+		DurationMs: durationMs,
+		Detail:     detail,
+		Group:      "Verify",
+	}
+}
+
 func TeardownResult(testID, verdict, detail string, durationMs int) TestResult {
 	return TestResult{
 		TestID:     "teardown_" + testID,
@@ -53,6 +83,21 @@ func TeardownResult(testID, verdict, detail string, durationMs int) TestResult {
 		UpperLimit: 1,
 		Comparator: "EQ",
 		Units:      "bool",
+		DurationMs: durationMs,
+		Detail:     detail,
+		Group:      "Teardown",
+	}
+}
+
+func TeardownMeasured(testID, verdict string, measured any, lower, upper any, units, detail string, durationMs int) TestResult {
+	return TestResult{
+		TestID:     "teardown_" + testID,
+		Verdict:    verdict,
+		Measured:   measured,
+		LowerLimit: lower,
+		UpperLimit: upper,
+		Comparator: "GELE",
+		Units:      units,
 		DurationMs: durationMs,
 		Detail:     detail,
 		Group:      "Teardown",

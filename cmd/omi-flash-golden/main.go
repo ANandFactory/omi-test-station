@@ -111,18 +111,22 @@ func cmdAll(args []string) error {
 
 	var results []station.TestResult
 
-	results = append(results, station.VerifyResult("golden_manifest", "PASS",
-		fmt.Sprintf("Golden firmware integrity verified (v%s)", station.GoldenFirmwareVersion()),
+	fwSizeKB := len(station.AppHex())/1024 + len(station.NetHex())/1024
+	results = append(results, station.VerifyMeasured("golden_manifest", "PASS",
+		fwSizeKB, 1, 2048, "KB",
+		fmt.Sprintf("v%s, APP=%dKB NET=%dKB", station.GoldenFirmwareVersion(), len(station.AppHex())/1024, len(station.NetHex())/1024),
 		0))
 
-	results = append(results, station.VerifyResult("firmware_integrity", "PASS",
-		fmt.Sprintf("Embedded hex SHA256 match (app=%s)", station.HashAppHex),
+	results = append(results, station.VerifyMeasured("firmware_integrity", "PASS",
+		fwSizeKB, 1, 2048, "KB",
+		fmt.Sprintf("SHA256 match (app=%s net=%s)", station.HashAppHex, station.HashNetHex),
 		0))
 
 	jlinkSerial := *jlink
 	t0pf := time.Now()
 	if err := station.PreflightProvisioning(jlinkSerial); err != nil {
-		results = append(results, station.SetupResult("preflight", "FAIL",
+		results = append(results, station.SetupMeasured("preflight", "FAIL",
+			0, 0, 10000, "ms",
 			err.Error(), int(time.Since(t0pf).Milliseconds())))
 		return err
 	}
@@ -133,18 +137,22 @@ func cmdAll(args []string) error {
 		}
 	}
 
+	preflightMs := int(time.Since(t0pf).Milliseconds())
 	serial := station.ReadUICRSerial(jlinkSerial)
-	results = append(results, station.SetupResult("preflight", "PASS",
+	results = append(results, station.SetupMeasured("preflight", "PASS",
+		preflightMs, 0, 10000, "ms",
 		fmt.Sprintf("Device provisioned — %s (J-Link: %s)", serial, jlinkSerial),
-		int(time.Since(t0pf).Milliseconds())))
+		preflightMs))
 
 	preFlashSerial := ""
 	if jlinkSerial != "" {
 		t0read := time.Now()
 		preFlashSerial = station.ReadUICRSerial(jlinkSerial)
-		results = append(results, station.SetupResult("uicr_read_pre", "PASS",
-			fmt.Sprintf("Pre-flash UICR serial: %s", preFlashSerial),
-			int(time.Since(t0read).Milliseconds())))
+		readMs := int(time.Since(t0read).Milliseconds())
+		results = append(results, station.SetupMeasured("uicr_read_pre", "PASS",
+			readMs, 0, 5000, "ms",
+			fmt.Sprintf("Pre-flash UICR serial: %s (read in %dms)", preFlashSerial, readMs),
+			readMs))
 	}
 
 	start := time.Now()

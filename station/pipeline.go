@@ -74,16 +74,21 @@ func CmdAll(args []string) error {
 			flashArgs = append(flashArgs, "--preserve-uicr", "--no-recover")
 		}
 		if err := CmdFlash(flashArgs); err != nil {
-			flashSetup = append(flashSetup, SetupResult("flash", "FAIL",
+			flashSetup = append(flashSetup, SetupMeasured("flash", "FAIL",
+				0, 0.1, 120.0, "seconds",
 				err.Error(), int(time.Since(t0flash).Milliseconds())))
 			return fmt.Errorf("flash step: %w", err)
 		}
-		detail := fmt.Sprintf("APP+NET cores flashed and verified (app_sha256=%s)", HashAppHex)
+		flashMs := int(time.Since(t0flash).Milliseconds())
+		flashSec := float64(flashMs) / 1000.0
+		fwSizeKB := len(AppHex())/1024 + len(NetHex())/1024
+		detail := fmt.Sprintf("%.1fs, APP+NET %dKB (sha256=%s)", flashSec, fwSizeKB, HashAppHex)
 		if HashAppHex == "" {
-			detail = "APP+NET cores flashed and verified"
+			detail = fmt.Sprintf("%.1fs, APP+NET cores flashed and verified", flashSec)
 		}
-		flashSetup = append(flashSetup, SetupResult("flash", "PASS",
-			detail, int(time.Since(t0flash).Milliseconds())))
+		flashSetup = append(flashSetup, SetupMeasured("flash", "PASS",
+			flashSec, 0.1, 120.0, "seconds",
+			detail, flashMs))
 		fmt.Println()
 		time.Sleep(1 * time.Second)
 		step++

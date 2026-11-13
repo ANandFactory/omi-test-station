@@ -281,8 +281,10 @@ func cmdRun(args []string) error {
 	runDir := filepath.Join(absOutput, rid)
 	os.MkdirAll(runDir, 0755)
 
-	writeSetupResult(runDir, "workspace_extract", "PASS",
-		fmt.Sprintf("Scripts + firmware extracted to %s", workspace),
+	wsFiles := countFiles(workspace)
+	writeSetupMeasured(runDir, "workspace_extract", "PASS",
+		wsFiles, 1, 500, "files",
+		fmt.Sprintf("%d files extracted to %s", wsFiles, workspace),
 		int(time.Since(t0ws).Milliseconds()))
 
 	fmt.Println("Computing firmware hashes...")
@@ -291,8 +293,15 @@ func cmdRun(args []string) error {
 	for name, hash := range fwHashes {
 		fmt.Printf("  %s  %s\n", hash[:16]+"...", name)
 	}
-	writeSetupResult(runDir, "firmware_hashes", "PASS",
-		fmt.Sprintf("%d firmware files verified (SHA256)", len(fwHashes)),
+	var totalFwKB int
+	for name := range fwHashes {
+		if fi, err := os.Stat(filepath.Join(workspace, "firmware", name)); err == nil {
+			totalFwKB += int(fi.Size()) / 1024
+		}
+	}
+	writeSetupMeasured(runDir, "firmware_hashes", "PASS",
+		totalFwKB, 1, 10240, "KB",
+		fmt.Sprintf("%d files, %dKB total (SHA256 verified)", len(fwHashes), totalFwKB),
 		int(time.Since(t0hash).Milliseconds()))
 	fmt.Println()
 
@@ -352,8 +361,10 @@ func cmdRun(args []string) error {
 		fmt.Fprintf(os.Stderr, "WARNING: archive checksums failed: %v\n", err)
 	} else {
 		fmt.Printf("  Written: %s/checksums.sha256\n", runDir)
-		writeTeardownResult(runDir, "archive_checksums", "PASS",
-			"SHA256 checksums written for all run artifacts",
+		artifactCount := countFiles(runDir)
+		writeTeardownMeasured(runDir, "archive_checksums", "PASS",
+			artifactCount, 1, 100, "files",
+			fmt.Sprintf("%d artifacts checksummed (SHA256)", artifactCount),
 			int(time.Since(t0arch).Milliseconds()))
 	}
 	fmt.Println()
@@ -639,6 +650,17 @@ func sha256File(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+func countFiles(dir string) int {
+	count := 0
+	filepath.Walk(dir, func(_ string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			count++
+		}
+		return nil
+	})
+	return count
+}
+
 func computeFirmwareHashes(workspace string) map[string]string {
 	hashes := map[string]string{}
 	fwDir := filepath.Join(workspace, "firmware")
@@ -697,8 +719,18 @@ func writeSetupResult(runDir, testID, verdict, detail string, durationMs int) {
 	writePhaseResult(runDir, "_setup_"+testID+"_results.json", r)
 }
 
+func writeSetupMeasured(runDir, testID, verdict string, measured any, lower, upper any, units, detail string, durationMs int) {
+	r := station.SetupMeasured(testID, verdict, measured, lower, upper, units, detail, durationMs)
+	writePhaseResult(runDir, "_setup_"+testID+"_results.json", r)
+}
+
 func writeTeardownResult(runDir, testID, verdict, detail string, durationMs int) {
 	r := station.TeardownResult(testID, verdict, detail, durationMs)
+	writePhaseResult(runDir, "_teardown_"+testID+"_results.json", r)
+}
+
+func writeTeardownMeasured(runDir, testID, verdict string, measured any, lower, upper any, units, detail string, durationMs int) {
+	r := station.TeardownMeasured(testID, verdict, measured, lower, upper, units, detail, durationMs)
 	writePhaseResult(runDir, "_teardown_"+testID+"_results.json", r)
 }
 
