@@ -285,12 +285,9 @@ func cmdRun(args []string) error {
 	runDir := filepath.Join(absOutput, rid)
 
 	fmt.Println("--- [1/3] Flash Golden-Base ---")
-	flashGoldenArgs := []string{
-		"--flash-golden",
-		"--run-id", rid,
-	}
-	if err := runPythonScript(workspace, "ota_test_run.py", flashGoldenArgs, absOutput); err != nil {
-		fmt.Fprintf(os.Stderr, "WARNING: golden-base flash failed: %v\n", err)
+	goldenFlashErr := flashGoldenBase(workspace, runDir)
+	if goldenFlashErr != nil {
+		fmt.Fprintf(os.Stderr, "WARNING: golden-base flash failed: %v\n", goldenFlashErr)
 	}
 	fmt.Println()
 
@@ -494,6 +491,88 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 		len(flashGoldenResults), len(bleResults), len(otaResults),
 		len(allResults), passed, failed, skipped, overall)
 	return nil
+}
+
+func flashGoldenBase(workspace, runDir string) error {
+	os.MkdirAll(runDir, 0755)
+
+	fwDir := filepath.Join(workspace, "firmware", "golden-base")
+	entries, err := os.ReadDir(fwDir)
+	if err != nil {
+		return fmt.Errorf("no golden-base firmware: %w", err)
+	}
+	var verDir string
+	for _, e := range entries {
+		if e.IsDir() {
+			verDir = filepath.Join(fwDir, e.Name())
+			break
+		}
+	}
+	if verDir == "" {
+		return fmt.Errorf("no version directory under firmware/golden-base/")
+	}
+	ver := filepath.Base(verDir)
+
+	var appHex, netHex string
+	filepath.Walk(verDir, func(p string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+		name := info.Name()
+		if strings.HasSuffix(name, "_CPUNET.hex") {
+			netHex = p
+		} else if strings.HasSuffix(name, ".hex") && !strings.Contains(name, "CPUNET") {
+			appHex = p
+		}
+		return nil
+	})
+	if appHex == "" {
+		return fmt.Errorf("no APP hex in %s", verDir)
+	}
+
+	jlink, _ := station.DetectJLink()
+	fmt.Printf("Flashing golden-base %s via J-Link...\n", ver)
+
+	t0 := time.Now()
+	if err := station.FlashDevice(jlink, appHex, netHex, true); err != nil {
+		dur := int(time.Since(t0).Milliseconds())
+		writeFlashResult(runDir, "golden_base", ver, "FAIL", err.Error(), dur)
+		return err
+	}
+
+	fmt.Printf("  Waiting 15s for device to boot...\n")
+	time.Sleep(15 * time.Second)
+
+	dur := int(time.Since(t0).Milliseconds())
+	fmt.Printf("  Device should now be running golden-base %s\n", ver)
+	writeFlashResult(runDir, "golden_base", ver, "PASS",
+		fmt.Sprintf("Flashed golden-base %s via J-Link + 15s boot settle", ver), dur)
+	return nil
+}
+
+func writeFlashResult(runDir, slug, version, verdict, detail string, durationMs int) {
+	result := map[string]interface{}{
+		"timestamp": time.Now().UTC().Format("2006-01-02T15:04:05.000000+00:00"),
+		"results": []map[string]interface{}{{
+			"test_id":     "flash_" + slug,
+			"verdict":     verdict,
+			"duration_ms": durationMs,
+			"detail":      detail,
+			"group":       "Firmware Flash",
+			"measured":    1,
+			"units":       "bool",
+			"lower_limit": 1,
+			"upper_limit": 1,
+		}},
+		"summary": map[string]interface{}{
+			"total":   1,
+			"passed":  map[bool]int{true: 1, false: 0}[verdict == "PASS"],
+			"failed":  map[bool]int{true: 1, false: 0}[verdict == "FAIL"],
+			"skipped": 0,
+		},
+	}
+	data, _ := json.MarshalIndent(result, "", "  ")
+	os.WriteFile(filepath.Join(runDir, "_flash_golden_base_results.json"), data, 0644)
 }
 
 func readTestResults(path string) []interface{} {

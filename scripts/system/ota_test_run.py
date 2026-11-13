@@ -141,10 +141,23 @@ def _nrfjprog(*args):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=120)
 
 
+def _check_uicr_provisioned():
+    """Check if UICR has a provisioned serial (magic 0x4F4D4931 at 0x00FF8200)."""
+    r = _nrfjprog("--memrd", "0x00FF8200", "--n", "4")
+    if r.returncode != 0:
+        return False
+    for line in r.stdout.splitlines():
+        if line.startswith("0x00FF8200:"):
+            word = line.split(":")[1].split("|")[0].strip().split()[0]
+            return word.upper() == "4F4D4931"
+    return False
+
+
 def flash_version(version):
     """Flash firmware via J-Link (recover + program + reset).
 
     Accepts version number or role name (golden-base, target, mock).
+    If device has a provisioned serial in UICR, skips --recover to preserve it.
     """
     fw = resolve_firmware(version)
     merged = fw["hex_path"]
@@ -153,19 +166,23 @@ def flash_version(version):
     if not merged or not os.path.isfile(merged):
         return False, f"No hex for v{version} (searched {fw['source_dir'] or 'nothing found'})"
 
-    print(f"  Recovering both cores...")
-    _nrfjprog("--coprocessor", "CP_APPLICATION", "--recover")
-    _nrfjprog("--coprocessor", "CP_NETWORK", "--recover")
-
-    print(f"  Disabling SECUREAPPROTECT...")
-    _nrfjprog("--memwr", "0x00FF802C", "--val", "0x50FA50FA")
+    provisioned = _check_uicr_provisioned()
+    if provisioned:
+        print(f"  Device has provisioned serial in UICR — using --sectorerase (preserving serial)")
+    else:
+        print(f"  Recovering both cores...")
+        _nrfjprog("--coprocessor", "CP_APPLICATION", "--recover")
+        _nrfjprog("--coprocessor", "CP_NETWORK", "--recover")
+        print(f"  Disabling SECUREAPPROTECT...")
+        _nrfjprog("--memwr", "0x00FF802C", "--val", "0x50FA50FA")
 
     print(f"  Flashing app core: {merged}")
     r = _nrfjprog("--coprocessor", "CP_APPLICATION", "--program", merged,
                    "--sectorerase", "--verify")
     if r.returncode != 0:
-        r = _nrfjprog("--coprocessor", "CP_APPLICATION", "--program", merged,
-                       "--chiperase", "--verify")
+        if not provisioned:
+            r = _nrfjprog("--coprocessor", "CP_APPLICATION", "--program", merged,
+                           "--chiperase", "--verify")
         if r.returncode != 0:
             return False, f"Flash failed: {r.stderr}"
 
