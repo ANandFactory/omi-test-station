@@ -41,12 +41,16 @@ func CmdDescribe() {
 	if len(app) > 0 {
 		appHash := fmt.Sprintf("%x", sha256.Sum256(app))
 		fmt.Printf("  APP hex:  merged.hex (%d bytes, sha256:%s)\n", len(app), appHash)
+	} else if HashAppHex != "" {
+		fmt.Printf("  APP hex:  sha256:%s (firmware in embed.FS)\n", HashAppHex)
 	} else {
 		fmt.Println("  APP hex:  (not embedded)")
 	}
 	if len(net) > 0 {
 		netHash := fmt.Sprintf("%x", sha256.Sum256(net))
 		fmt.Printf("  NET hex:  merged_CPUNET.hex (%d bytes, sha256:%s)\n", len(net), netHash)
+	} else if HashNetHex != "" {
+		fmt.Printf("  NET hex:  sha256:%s (firmware in embed.FS)\n", HashNetHex)
 	} else {
 		fmt.Println("  NET hex:  (not embedded)")
 	}

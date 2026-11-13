@@ -100,7 +100,7 @@ func VerifyEmbeddedAssets() error {
 		{"merged_CPUNET.hex", HashNetHex, NetHex()},
 	}
 	for _, c := range checks {
-		if c.expected == "" {
+		if c.expected == "" || len(c.data) == 0 {
 			continue
 		}
 		actual := fmt.Sprintf("%x", sha256.Sum256(c.data))

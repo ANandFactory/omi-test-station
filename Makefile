@@ -171,7 +171,15 @@ build-slt:
 
 build-system:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(call ldflags_for,system)" -o $(BUILDDIR)/omi-system ./cmd/omi-system/
+	@SYS_APP_HEX=$$(find cmd/omi-system/embed/firmware/golden-base -name 'Omi_CV1_*.hex' ! -name '*CPUNET*' 2>/dev/null | head -1); \
+	SYS_NET_HEX=$$(find cmd/omi-system/embed/firmware/golden-base -name '*_CPUNET.hex' 2>/dev/null | head -1); \
+	SYS_APP_HASH=""; SYS_NET_HASH=""; \
+	if [ -n "$$SYS_APP_HEX" ]; then SYS_APP_HASH=$$(sha256sum "$$SYS_APP_HEX" 2>/dev/null || shasum -a 256 "$$SYS_APP_HEX" 2>/dev/null); SYS_APP_HASH=$${SYS_APP_HASH%% *}; fi; \
+	if [ -n "$$SYS_NET_HEX" ]; then SYS_NET_HASH=$$(sha256sum "$$SYS_NET_HEX" 2>/dev/null || shasum -a 256 "$$SYS_NET_HEX" 2>/dev/null); SYS_NET_HASH=$${SYS_NET_HASH%% *}; fi; \
+	go build -ldflags "$(call ldflags_for,system) \
+	  -X '$(GOMOD)/station.HashAppHex=$$SYS_APP_HASH' \
+	  -X '$(GOMOD)/station.HashNetHex=$$SYS_NET_HASH'" \
+	  -o $(BUILDDIR)/omi-system ./cmd/omi-system/
 	@echo "Built: $(BUILDDIR)/omi-system (v$(call phase_ver,system))"
 
 build-flash-golden:
@@ -384,6 +392,14 @@ define do_build
 		_ah=$$(sha256sum cmd/omi-flash-golden/embed/merged.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged.hex 2>/dev/null); _ah=$${_ah%% *}; \
 		_nh=$$(sha256sum cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null); _nh=$${_nh%% *}; \
 		_extra_ldflags="-X '$(GOMOD)/station.HashAppHex=$$_ah' -X '$(GOMOD)/station.HashNetHex=$$_nh'"; \
+	fi; \
+	if [ "$(5)" = "system" ]; then \
+		_sys_app=$$(find cmd/omi-system/embed/firmware/golden-base -name 'Omi_CV1_*.hex' ! -name '*CPUNET*' 2>/dev/null | head -1); \
+		_sys_net=$$(find cmd/omi-system/embed/firmware/golden-base -name '*_CPUNET.hex' 2>/dev/null | head -1); \
+		if [ -n "$$_sys_app" ]; then _ah=$$(sha256sum "$$_sys_app" 2>/dev/null || shasum -a 256 "$$_sys_app" 2>/dev/null); _ah=$${_ah%% *}; \
+		  if [ -n "$$_sys_net" ]; then _nh=$$(sha256sum "$$_sys_net" 2>/dev/null || shasum -a 256 "$$_sys_net" 2>/dev/null); _nh=$${_nh%% *}; fi; \
+		  _extra_ldflags="-X '$(GOMOD)/station.HashAppHex=$$_ah' -X '$(GOMOD)/station.HashNetHex=$$_nh'"; \
+		fi; \
 	fi; \
 	GOOS=$(3) GOARCH=$(4) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,$(5)) $$_extra_ldflags" \
 		-o "$$_tmp/$(_dirname)/$(_binname)" $(1) && \
