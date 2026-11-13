@@ -395,6 +395,11 @@ Tests the **real production firmware** over BLE — the same path a user's phone
 | 7 | SD card remount delay after BLE reconnect | System offline | Firmware waits 5s; test waits 3s before first command |
 | 8 | UART unresponsive after multiple runs | FCT/RF/Acoustic/SLT | `nrfjprog --reset` between sessions |
 | 9 | Mac Mini speaker routing resets | Acoustic/SLT/System | `SwitchAudioSource -s "Mac mini Speakers"` before playback |
+| 10 | BLE connection drops after GATT discovery | System (audio stream) | "Service Discovery has not been performed yet" — connection lost between GATT discovery and audio subscribe. Needs reconnect+retry in system_test_run.py |
+| 11 | mcumgr BLE connect timeout after flash | System (OTA) | mcumgr `image list` fails 2x with "Failed to connect to peer after 1m0s" after golden-base flash. BT toggle + longer settle + retry needed |
+| 12 | **PLATFORM**: `RELEASE_ID` not injected by builder | All platform builds | `describe` shows commit hash instead of release UUID. Builder needs `RELEASE_ID=<uuid>` in build_cmd env |
+| 13 | **PLATFORM**: `HASH_APP`/`HASH_NET` not injected by builder | All platform builds | `describe` shows "No hashes embedded (dev build)". Builder needs to compute sha256 of hex files post-build |
+| 14 | **PLATFORM**: FW_VERSION not propagated in package targets | All platform builds | Makefile package targets use versions.json default, not the release's firmware version |
 
 ## Formatting
 
