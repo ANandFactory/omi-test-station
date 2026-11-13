@@ -128,10 +128,10 @@ These are frictions in the platform build pipeline — the builder doesn't injec
 
 | # | Gap | Impact | Fix location |
 |---|-----|--------|-------------|
-| 1 | `RELEASE_ID` not injected | Manifest links by `release_version` string instead of UUID — fragile if version strings don't match exactly | Builder: pass `RELEASE_ID=<release_uuid>` in build_cmd |
+| 1 | ~~`RELEASE_ID` not injected~~ | FIXED: builder injects `PROGRAM_RELEASE_ID` env var | Makefile: read `PROGRAM_RELEASE_ID` (not `RELEASE_ID`) |
 | 2 | `HASH_APP` / `HASH_NET` not injected | Doctor shows "no hashes embedded (dev build)" WARN — firmware integrity check skipped | Builder: compute sha256 of hex files post-build and pass `HASH_APP=<sha256>` `HASH_NET=<sha256>` |
-| 3 | FW_VERSION not in package-* targets | Platform builds use `PROGRAM_VERSION` but not `FW_VERSION` — FW version shows compile-time default from versions.json, not the release's firmware version | Makefile: `package-*` targets should accept `FW_VERSION` override |
-| 4 | `release_version` "v" prefix mismatch | FIXED (e79a816): `ReleaseVersionString()` no longer prepends "v" — platform version sent as-is |
+| 3 | FW_VERSION not in package-* targets | Builder passes `PROGRAM_VERSION` (release version), not `FW_VERSION` (firmware binary version). These are separate concepts. | Makefile: read FW_VERSION from versions.json directly |
+| 4 | ~~`release_version` "v" prefix mismatch~~ | FIXED (e79a816): `ReleaseVersionString()` no longer prepends "v" — platform version sent as-is |
 
 ## Hardware Testing
 
@@ -388,18 +388,18 @@ Tests the **real production firmware** over BLE — the same path a user's phone
 |---|-------|---------|------------|
 | 1 | CoreBluetooth caches stale device names | RF/SLT/System BLE | Use `advertisement_data.local_name` from packet, not `device.name` |
 | 2 | J-Link VCOM DTR resets nRF53 | All UART phases | Set `ser.dtr = False; ser.rts = False` before `ser.open()` |
-| 3 | CoreBluetooth binds to first event loop | SLT/System | Run independent BLE ops in subprocess isolation |
+| 3 | ~~CoreBluetooth binds to first event loop~~ | ~~SLT/System~~ | RESOLVED: persistent single-connection pattern replaces subprocess isolation |
 | 4 | T5838 AAD silences mic during quiet | Acoustic/SLT/System | Play speech WAV via speaker; SKIP (not FAIL) on 0 frames |
 | 5 | BLE advertising window is 20s | RF/SLT/System | Reset via nrfjprog right before scan; minimize dead time |
 | 6 | ~~mlx_whisper not at Gettop factory~~ | ~~System~~ | RESOLVED: platform STT via anandfactory CLI replaces local whisper |
-| 7 | SD card remount delay after BLE reconnect | System offline | Firmware waits 5s; test waits 3s before first command |
+| 7 | SD card remount delay after BLE reconnect | System offline | Firmware waits 5s; test retries ring info 3x with 2s delay |
 | 8 | UART unresponsive after multiple runs | FCT/RF/Acoustic/SLT | `nrfjprog --reset` between sessions |
-| 9 | Mac Mini speaker routing resets | Acoustic/SLT/System | `SwitchAudioSource -s "Mac mini Speakers"` before playback |
-| 10 | BLE connection drops after GATT discovery | System (audio stream) | "Service Discovery has not been performed yet" — connection lost between GATT discovery and audio subscribe. Needs reconnect+retry in system_test_run.py |
+| 9 | ~~Mac Mini speaker routing resets~~ | ~~Acoustic/SLT/System~~ | RESOLVED: `SwitchAudioSource` called in main() before tests |
+| 10 | ~~BLE connection drops after GATT discovery~~ | ~~System (audio stream)~~ | RESOLVED: `_ensure_connected()` + `_reconnect()` + retry with service discovery verification |
 | 11 | mcumgr BLE connect timeout after flash | System (OTA) | mcumgr `image list` fails 2x with "Failed to connect to peer after 1m0s" after golden-base flash. BT toggle + longer settle + retry needed |
-| 12 | **PLATFORM**: `RELEASE_ID` not injected by builder | All platform builds | `describe` shows commit hash instead of release UUID. Builder needs `RELEASE_ID=<uuid>` in build_cmd env |
-| 13 | **PLATFORM**: `HASH_APP`/`HASH_NET` not injected by builder | All platform builds | `describe` shows "No hashes embedded (dev build)". Builder needs to compute sha256 of hex files post-build |
-| 14 | **PLATFORM**: FW_VERSION not propagated in package targets | All platform builds | Makefile package targets use versions.json default, not the release's firmware version |
+| 12 | ~~**PLATFORM**: `RELEASE_ID` not injected by builder~~ | ~~All platform builds~~ | RESOLVED: builder injects `PROGRAM_RELEASE_ID` (not `RELEASE_ID`). Makefile should read this env var. |
+| 13 | **PLATFORM**: `HASH_APP`/`HASH_NET` not injected by builder | All platform builds | Not computed by builder. `describe` shows "No hashes embedded (dev build)". Needs builder-side change. |
+| 14 | **PLATFORM**: FW_VERSION not propagated in package targets | All platform builds | Builder passes `PROGRAM_VERSION` (release version), not `FW_VERSION` (firmware binary version from versions.json). These are separate concepts — Makefile must read FW_VERSION from versions.json itself. |
 
 ## Formatting
 
