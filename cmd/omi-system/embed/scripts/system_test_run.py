@@ -159,6 +159,63 @@ def validate_transcription(transcription, min_words=5, keywords=None):
     return True, f"{wc} words transcribed"
 
 
+def compute_wer(reference_text, hypothesis_text):
+    """Compute Word Error Rate using Levenshtein distance on word arrays.
+    Returns dict with wer, substitutions, insertions, deletions, ref_words, hyp_words."""
+    ref = reference_text.lower().split()
+    hyp = hypothesis_text.lower().split()
+    n, m = len(ref), len(hyp)
+    if n == 0:
+        return {"wer": 1.0 if m > 0 else 0.0, "substitutions": 0, "insertions": m, "deletions": 0,
+                "ref_words": 0, "hyp_words": m}
+    d = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n + 1):
+        d[i][0] = i
+    for j in range(m + 1):
+        d[0][j] = j
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            cost = 0 if ref[i - 1] == hyp[j - 1] else 1
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+    # backtrack for S/I/D counts
+    subs = ins = dels = 0
+    i, j = n, m
+    while i > 0 or j > 0:
+        if i > 0 and j > 0 and d[i][j] == d[i - 1][j - 1] + (0 if ref[i - 1] == hyp[j - 1] else 1):
+            if ref[i - 1] != hyp[j - 1]:
+                subs += 1
+            i -= 1; j -= 1
+        elif j > 0 and d[i][j] == d[i][j - 1] + 1:
+            ins += 1; j -= 1
+        else:
+            dels += 1; i -= 1
+    return {
+        "wer": round(d[n][m] / n, 4),
+        "substitutions": subs, "insertions": ins, "deletions": dels,
+        "ref_words": n, "hyp_words": m, "edit_distance": d[n][m],
+    }
+
+
+def keyword_breakdown(text, keywords):
+    """Return list of dicts with keyword, found (bool), context (surrounding words)."""
+    text_lower = text.lower()
+    words = text.split()
+    results = []
+    for kw in keywords:
+        kw_lower = kw.lower()
+        found = kw_lower in text_lower
+        context = ""
+        if found:
+            for i, w in enumerate(words):
+                if kw_lower in " ".join(words[max(0, i - 1):i + 2]).lower():
+                    start = max(0, i - 3)
+                    end = min(len(words), i + 4)
+                    context = "..." + " ".join(words[start:end]) + "..."
+                    break
+        results.append({"keyword": kw, "found": found, "context": context})
+    return results
+
+
 def parse_ring_status(data):
     """Parse 16-byte status read from storage read characteristic (30295782).
     Returns dict with used_bytes, unread_packets, free_bytes, rtc_valid (all u32 LE)."""
@@ -240,7 +297,21 @@ class SystemTestRun:
         self.start_time = time.time()
         self.device_address = None
         self.client = None
+        self.reference_transcription = None
         os.makedirs(run_dir, exist_ok=True)
+
+    def transcribe_reference(self):
+        """Transcribe the reference speech WAV to establish ground truth."""
+        if not os.path.exists(SPEECH_WAV):
+            print("  [REF] Speech WAV not found, skipping reference transcription")
+            return
+        print("  Transcribing reference audio (ground truth)...")
+        txn = transcribe_wav(SPEECH_WAV)
+        if txn.get("text"):
+            self.reference_transcription = txn
+            print(f"  [REF] {txn['word_count']} words: {txn['text'][:120]}...")
+        else:
+            print(f"  [REF] Failed: {txn.get('error', 'empty')}")
 
     async def _ensure_connected(self):
         """Check BLE connection is alive; reconnect if needed."""
@@ -671,6 +742,11 @@ class SystemTestRun:
                     passed, detail = validate_transcription(txn, min_words=3, keywords=REFERENCE_KEYWORDS)
                     r.metrics["transcription"] = txn
                     r.metrics["transcription_valid"] = passed
+                    r.metrics["keyword_breakdown"] = keyword_breakdown(txn.get("text", ""), REFERENCE_KEYWORDS)
+                    if self.reference_transcription and txn.get("text"):
+                        wer = compute_wer(self.reference_transcription["text"], txn["text"])
+                        r.metrics["wer"] = wer
+                        print(f"  [WER] {wer['wer']*100:.1f}% (S={wer['substitutions']} I={wer['insertions']} D={wer['deletions']})")
                     print(f"  [TRANSCRIPTION] {detail}")
                     if txn.get("text"):
                         print(f"  [TEXT] {txn['text'][:120]}...")
@@ -950,10 +1026,16 @@ class SystemTestRun:
             txn = {"text": "", "word_count": 0}
             txn_valid = False
             txn_detail = "Not attempted"
+            kw_detail = []
+            wer_result = None
             if dec_result.get("duration_s", 0) >= 1.0:
                 print("  [OFFLINE] Transcribing offline audio...")
                 txn = transcribe_wav(wav_path)
                 txn_valid, txn_detail = validate_transcription(txn, min_words=3, keywords=REFERENCE_KEYWORDS)
+                kw_detail = keyword_breakdown(txn.get("text", ""), REFERENCE_KEYWORDS)
+                if self.reference_transcription and txn.get("text"):
+                    wer_result = compute_wer(self.reference_transcription["text"], txn["text"])
+                    print(f"  [WER] {wer_result['wer']*100:.1f}% (S={wer_result['substitutions']} I={wer_result['insertions']} D={wer_result['deletions']})")
                 print(f"  [TRANSCRIPTION] {txn_detail}")
                 if txn.get("text"):
                     print(f"  [TEXT] {txn['text'][:120]}...")
@@ -970,6 +1052,8 @@ class SystemTestRun:
                 "transcription": txn,
                 "transcription_valid": txn_valid,
                 "transcription_detail": txn_detail,
+                "keyword_breakdown": kw_detail,
+                "wer": wer_result,
             }
 
         except Exception as e:
@@ -1121,11 +1205,75 @@ class SystemTestRun:
         self.save_artifact("manifest.json", manifest)
         return manifest
 
+    def _render_transcript_comparison(self, label, txn, ref_txn, wer_data, kw_data):
+        """Render a full transcript comparison section with WER and keyword table."""
+        html = ""
+        cap_text = txn.get("text", "")
+        ref_text = ref_txn.get("text", "") if ref_txn else ""
+
+        html += f'<div class="audio-section"><h3>{label} — Transcript Comparison</h3>'
+        if ref_text:
+            html += '<table style="width:100%"><tr><th style="width:50%">Reference (Ground Truth)</th><th style="width:50%">Captured (Device)</th></tr>'
+            html += f'<tr><td style="vertical-align:top; padding:12px; background:#f8f9fa; font-size:0.95em;">{ref_text}</td>'
+            html += f'<td style="vertical-align:top; padding:12px; background:#f8f9fa; font-size:0.95em;">{cap_text}</td></tr></table>'
+        else:
+            html += f'<p><strong>Captured:</strong></p><blockquote style="background:#f0f0f0; padding:0.8em; border-left:3px solid #2d3436; margin:0.5em 0;">{cap_text}</blockquote>'
+            html += '<p style="color:#888;"><em>Reference transcription not available</em></p>'
+
+        if wer_data:
+            wer_pct = wer_data["wer"] * 100
+            wer_color = "#155724" if wer_pct < 30 else ("#856404" if wer_pct < 60 else "#721c24")
+            wer_bg = "#d4edda" if wer_pct < 30 else ("#fff3cd" if wer_pct < 60 else "#f8d7da")
+            html += f'''<div style="margin:1em 0; padding:0.8em; background:{wer_bg}; border-radius:6px;">
+<strong style="font-size:1.1em; color:{wer_color};">Word Error Rate: {wer_pct:.1f}%</strong>
+<span style="color:#555; margin-left:1em;">
+Ref={wer_data["ref_words"]} words | Hyp={wer_data["hyp_words"]} words |
+S={wer_data["substitutions"]} I={wer_data["insertions"]} D={wer_data["deletions"]}
+</span></div>'''
+
+        if kw_data:
+            found_count = sum(1 for k in kw_data if k["found"])
+            total = len(kw_data)
+            html += f'<h4>Keyword Verification ({found_count}/{total})</h4>'
+            html += '<table><tr><th>Keyword</th><th>Found</th><th>Context</th></tr>'
+            for k in kw_data:
+                icon = "&#x2705;" if k["found"] else "&#x274C;"
+                ctx = k.get("context", "") or "—"
+                row_bg = "" if k["found"] else ' style="background:#fff3cd;"'
+                html += f'<tr{row_bg}><td><code>{k["keyword"]}</code></td><td>{icon}</td><td style="font-size:0.9em;">{ctx}</td></tr>'
+            html += '</table>'
+
+        html += '</div>'
+        return html
+
     def generate_report(self, manifest):
         overall = manifest["overall"]
         ts = manifest["timestamp"]
         p, f, s = manifest["passed"], manifest["failed"], manifest["skipped"]
         vc = "verdict-pass" if overall == "PASS" else "verdict-fail"
+
+        # Reference audio section — ground truth
+        ref_audio_html = ""
+        if os.path.exists(SPEECH_WAV):
+            with open(SPEECH_WAV, 'rb') as wf:
+                ref_b64 = base64.b64encode(wf.read()).decode('ascii')
+            ref_text = self.reference_transcription.get("text", "") if self.reference_transcription else ""
+            ref_wc = self.reference_transcription.get("word_count", 0) if self.reference_transcription else 0
+            ref_audio_html = f"""
+<h2>Reference Audio (Ground Truth)</h2>
+<div class="audio-section">
+<h3>Speech Stimulus — conv_speech_30s.wav</h3>
+<p>This audio is played from Mac Mini speakers during tests. The device microphone captures it via air.
+Any difference between reference and captured transcripts is due to the audio path:
+speaker → air → T5838 MEMS mic → nRF5340 PDM → Opus encoder → BLE/SD → Opus decoder → WAV → STT.</p>
+<audio controls preload="metadata">
+  <source src="data:audio/wav;base64,{ref_b64}" type="audio/wav">
+</audio>
+<p><strong>Reference Transcript ({ref_wc} words):</strong></p>
+<blockquote style="background:#e8f5e9; padding:0.8em; border-left:3px solid #28a745; margin:0.5em 0;">{ref_text if ref_text else '<em>Transcription not available</em>'}</blockquote>
+<p><strong>Keywords tested:</strong> {', '.join(f'<code>{kw}</code>' for kw in REFERENCE_KEYWORDS)}</p>
+</div>
+"""
 
         # Audio players — both compact and wall-time
         audio_html = ""
@@ -1190,26 +1338,19 @@ decoded {dec.get('decoded',0)} Opus frames.</p>
 
                 txn = r.metrics.get("transcription", {})
                 if txn.get("text"):
-                    offline_html += f"""
-<div class="audio-section">
-<h3>Offline Transcription</h3>
-<p><strong>Valid:</strong> {r.metrics.get('transcription_valid', False)} — {r.metrics.get('transcription_detail', '')}</p>
-<blockquote style="background:#f0f0f0; padding:0.8em; border-left:3px solid #2d3436; margin:0.5em 0;">{txn['text']}</blockquote>
-</div>"""
+                    offline_html += self._render_transcript_comparison(
+                        "Offline Audio (SD→BLE)", txn, self.reference_transcription,
+                        r.metrics.get("wer"), r.metrics.get("keyword_breakdown"))
 
-        # Online transcription section
+        # Online transcription with comparison
         online_txn_html = ""
         for r in self.results:
             if r.name == "ble_audio_stream" and r.metrics:
                 txn = r.metrics.get("transcription", {})
                 if txn.get("text"):
-                    valid = r.metrics.get("transcription_valid", False)
-                    online_txn_html += f"""
-<div class="audio-section">
-<h3>Online Transcription</h3>
-<p><strong>Valid:</strong> {valid}</p>
-<blockquote style="background:#f0f0f0; padding:0.8em; border-left:3px solid #2d3436; margin:0.5em 0;">{txn['text']}</blockquote>
-</div>"""
+                    online_txn_html += self._render_transcript_comparison(
+                        "Online Audio (BLE Stream)", txn, self.reference_transcription,
+                        r.metrics.get("wer"), r.metrics.get("keyword_breakdown"))
 
         rows = ""
         for r in self.results:
@@ -1264,6 +1405,8 @@ decoded {dec.get('decoded',0)} Opus frames.</p>
 <tr><th>Test</th><th>Verdict</th><th>Details</th><th>Duration</th></tr>
 {rows}
 </table>
+
+{ref_audio_html}
 
 {audio_html}
 
@@ -1334,6 +1477,8 @@ async def main():
 
     subprocess.run(["SwitchAudioSource", "-s", "Mac mini Speakers"], capture_output=True)
     subprocess.run(["osascript", "-e", "set volume output volume 70"], capture_output=True)
+
+    run.transcribe_reference()
 
     print("\n[5/8] BLE Audio Stream (with speech + transcription)")
     await run.test_ble_audio_stream()
