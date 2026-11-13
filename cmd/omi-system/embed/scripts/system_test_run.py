@@ -1210,20 +1210,6 @@ class SystemTestRun:
             "artifacts": self.artifacts,
         }
         self.save_artifact("manifest.json", manifest)
-
-        # Lint manifest with anandfactory CLI (output goes to stderr)
-        manifest_path = os.path.join(self.run_dir, "manifest.json")
-        results_path = os.path.join(self.run_dir, "system_results.json")
-        lint = subprocess.run(
-            ["anandfactory", "runs", "lint", manifest_path, results_path],
-            capture_output=True, text=True)
-        lint_out = (lint.stdout.strip() + "\n" + lint.stderr.strip()).strip()
-        if lint_out:
-            for line in lint_out.splitlines():
-                print(f"  [LINT] {line}")
-        if lint.returncode != 0:
-            print(f"  [LINT] EXIT {lint.returncode}")
-
         return manifest
 
     def _render_transcript_comparison(self, label, txn, ref_txn, wer_data, kw_data):

@@ -418,3 +418,17 @@ go vet ./...                # static analysis
 ```
 
 Hardware tests are the primary verification — run on a real board with J-Link probe.
+
+### Manifest Lint (dev only)
+
+Validate manifest.json against AnandFactory schema v2.0 before uploading. Not bundled in the test binary — use during development on the dev machine only.
+
+```bash
+# After a test run, lint the output:
+anandfactory runs lint <run_dir>/manifest.json <run_dir>/system_results.json
+# Output goes to stderr. Exit 0 = upload will succeed. Warnings are advisory.
+```
+
+Known advisory warnings for local/unprovisioned runs:
+- `using legacy "device_id"` — board not provisioned (no UICR serial). Expected.
+- `prefer "program_release_id"` — only available in platform mode. Expected for local runs.
