@@ -2,13 +2,13 @@
   "station": "2.11.0",
   "firmware": "3.0.27",
   "phases": {
-    "provision": "2.11.0",
-    "fct": "2.10.2",
+    "provision": "2.13.0",
+    "fct": "2.12.0",
     "rf": "2.10.0",
     "acoustic": "2.10.0",
     "slt": "2.10.0",
-    "system": "2.15.0",
-    "flash-golden": "2.11.0",
+    "system": "2.16.0",
+    "flash-golden": "2.13.0",
     "mfg": "1.0.7"
   },
   "programs": {
