@@ -6,7 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -564,6 +566,94 @@ func CmdRun(args []string) error {
 }
 
 func runPhaseTest(port string, baud, timeoutSecs int, phase PhaseConfig) ([]string, []TestResult, map[string]string, error) {
+	if runtime.GOOS == "darwin" {
+		return runPhaseTestPyUART(port, baud, timeoutSecs, phase)
+	}
+	return runPhaseTestDirect(port, baud, timeoutSecs, phase)
+}
+
+// runPhaseTestPyUART uses a Python subprocess for UART I/O on macOS.
+// go.bug.st/serial reads break after nrfjprog touches the J-Link USB device.
+func runPhaseTestPyUART(port string, baud, timeoutSecs int, phase PhaseConfig) ([]string, []TestResult, map[string]string, error) {
+	if len(phase.Commands) == 0 {
+		return nil, nil, nil, fmt.Errorf("phase %q has no UART commands", phase.ID)
+	}
+	cmd := phase.Commands[0]
+	fmt.Printf("Sending: %s\n", cmd)
+
+	pyScript := fmt.Sprintf(`
+import serial, time, sys
+s = serial.Serial(%q, %d, timeout=5)
+time.sleep(0.5)
+s.read(s.in_waiting)
+s.write(b'\r\n')
+time.sleep(0.3)
+s.read(s.in_waiting)
+s.write((%q + '\n').encode())
+deadline = time.time() + %d
+while time.time() < deadline:
+    chunk = s.read(4096)
+    if chunk:
+        sys.stdout.buffer.write(chunk)
+        sys.stdout.buffer.flush()
+        if b'%s' in chunk:
+            break
+    else:
+        time.sleep(0.1)
+s.close()
+`, port, baud, cmd, timeoutSecs, phase.EndPrefix)
+
+	pyCmd := exec.Command("python3", "-I", "-c", pyScript)
+	stdout, err := pyCmd.StdoutPipe()
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("pyuart pipe: %w", err)
+	}
+	pyCmd.Stderr = os.Stderr
+	if err := pyCmd.Start(); err != nil {
+		return nil, nil, nil, fmt.Errorf("pyuart start: %w", err)
+	}
+
+	var rawLines []string
+	var results []TestResult
+	meta := map[string]string{}
+	started := false
+	reader := bufio.NewReader(stdout)
+
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			break
+		}
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		rawLines = append(rawLines, line)
+
+		if phase.StartMark != "" && line == phase.StartMark {
+			started = true
+			continue
+		}
+		if phase.EndPrefix != "" && strings.HasPrefix(line, phase.EndPrefix) {
+			break
+		}
+		if !started && phase.StartMark != "" {
+			continue
+		}
+		if strings.HasPrefix(line, "RESULT|") {
+			if r, ok := parseResultLine(line); ok {
+				results = append(results, r)
+			}
+		} else if phase.MetaPrefix != "" && strings.HasPrefix(line, phase.MetaPrefix) {
+			meta = parseMetaLine(line)
+		}
+	}
+
+	pyCmd.Wait()
+	return rawLines, results, meta, nil
+}
+
+func runPhaseTestDirect(port string, baud, timeoutSecs int, phase PhaseConfig) ([]string, []TestResult, map[string]string, error) {
 	mode := &serial.Mode{BaudRate: baud}
 	ser, err := serial.Open(port, mode)
 	if err != nil {
@@ -571,6 +661,8 @@ func runPhaseTest(port string, baud, timeoutSecs int, phase PhaseConfig) ([]stri
 	}
 	defer ser.Close()
 
+	ser.SetDTR(true)
+	ser.SetRTS(true)
 	ser.SetReadTimeout(2 * time.Second)
 
 	buf := make([]byte, 4096)
