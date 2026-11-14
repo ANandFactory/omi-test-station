@@ -180,6 +180,24 @@ func CmdDoctor() {
 		return fmt.Sprintf("%s (%s)", id.OrgName, id.TokenType), 0
 	})
 
+	check("Platform AI (transcription)", func() (string, int) {
+		c := Platform()
+		if c == nil {
+			if IsPlatformMode() {
+				return "SDK client not initialized", 2
+			}
+			return "no ANF_TOKEN — transcription will be skipped (set ANF_TOKEN env to enable)", 1
+		}
+		provider := ANFSTTProvider
+		if provider == "" {
+			provider = os.Getenv("ANF_STT_PROVIDER")
+		}
+		if provider == "" {
+			return "no STT provider configured", 1
+		}
+		return fmt.Sprintf("provider %s...%s", provider[:8], provider[len(provider)-4:]), 0
+	})
+
 	fmt.Printf("\n  %d passed, %d warnings, %d failed\n", pass, warn, fail)
 	if fail > 0 {
 		fmt.Println("\n  Fix FAIL items before running tests.")
