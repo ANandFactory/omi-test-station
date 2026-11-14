@@ -132,10 +132,11 @@ Builder runs on triassic-4, fetches from VPS bare repo (`ssh://vps/home/claude/g
 |--------|------|---------|
 | Test threshold (FCT) | `firmware/omi-fct-firmware/src/bom.h` | `make firmware-build-fct && make local-build PHASE=fct` |
 | UART test logic | `firmware/omi-<phase>-firmware/src/` | `make firmware-build-<phase> && make local-build PHASE=<phase>` |
-| BLE host tests (RF) | `cmd/omi-rf/embed/scripts/ble_mfg_suite.py` | `make local-build PHASE=rf` |
-| System test scripts | `cmd/omi-system/embed/scripts/` | `make local-build PHASE=system` |
+| BLE host tests (RF) | `phases/rf/embed/scripts/ble_mfg_suite.py` | `make local-build PHASE=rf` |
+| System test scripts | `phases/system/embed/scripts/` | `make local-build PHASE=system` |
+| Phase logic (Go) | `phases/<phase>/phase.go` | `make local-build PHASE=<phase>` |
 | Station library (Go) | `station/*.go` | `make local-build PHASE=<phase>` |
-| Golden firmware | `cmd/omi-flash-golden/embed/` | `make update-golden-fw VERSION=x.y.z` |
+| Golden firmware | `phases/flashgolden/embed/` | `make update-golden-fw VERSION=x.y.z` |
 
 ### Firmware Submodules
 

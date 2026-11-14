@@ -72,7 +72,7 @@ ldflags_for = $(BASE_LDFLAGS) \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-omi-1 build-all \
         run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden run-all \
-        embed-system-firmware sync-system-embed update-golden-fw \
+        embed-system-firmware update-golden-fw \
         platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
         platform-anf-package-flash-golden platform-anf-package-omi-1 \
@@ -126,7 +126,6 @@ help:
 	@echo "  make firmware-build-fct              Build FCT test firmware + embed hex"
 	@echo "  make firmware-build-all             Build all 4 test firmwares"
 	@echo "  make update-golden-fw VERSION=3.0.18"
-	@echo "  make sync-system-embed              Sync system assets: omi-system → omi-1"
 	@echo ""
 	@echo "  make mode                           Show current build mode + vars"
 	@echo "  make setup / make clean"
@@ -201,8 +200,8 @@ build-slt:
 
 build-system:
 	@mkdir -p $(BUILDDIR)
-	@SYS_APP_HEX=$$(find cmd/omi-system/embed/firmware/golden-base -name 'Omi_CV1_*.hex' ! -name '*CPUNET*' 2>/dev/null | head -1); \
-	SYS_NET_HEX=$$(find cmd/omi-system/embed/firmware/golden-base -name '*_CPUNET.hex' 2>/dev/null | head -1); \
+	@SYS_APP_HEX=$$(find phases/system/embed/firmware/golden-base -name 'Omi_CV1_*.hex' ! -name '*CPUNET*' 2>/dev/null | head -1); \
+	SYS_NET_HEX=$$(find phases/system/embed/firmware/golden-base -name '*_CPUNET.hex' 2>/dev/null | head -1); \
 	SYS_APP_HASH=""; SYS_NET_HASH=""; \
 	if [ -n "$$SYS_APP_HEX" ]; then SYS_APP_HASH=$$(sha256sum "$$SYS_APP_HEX" 2>/dev/null || shasum -a 256 "$$SYS_APP_HEX" 2>/dev/null); SYS_APP_HASH=$${SYS_APP_HASH%% *}; fi; \
 	if [ -n "$$SYS_NET_HEX" ]; then SYS_NET_HASH=$$(sha256sum "$$SYS_NET_HEX" 2>/dev/null || shasum -a 256 "$$SYS_NET_HEX" 2>/dev/null); SYS_NET_HASH=$${SYS_NET_HASH%% *}; fi; \
@@ -214,9 +213,9 @@ build-system:
 
 build-flash-golden:
 	@mkdir -p $(BUILDDIR)
-	@FG_APP_HASH=$$(sha256sum cmd/omi-flash-golden/embed/merged.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged.hex 2>/dev/null); \
+	@FG_APP_HASH=$$(sha256sum phases/flashgolden/embed/merged.hex 2>/dev/null || shasum -a 256 phases/flashgolden/embed/merged.hex 2>/dev/null); \
 	FG_APP_HASH=$${FG_APP_HASH%% *}; \
-	FG_NET_HASH=$$(sha256sum cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null); \
+	FG_NET_HASH=$$(sha256sum phases/flashgolden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 phases/flashgolden/embed/merged_CPUNET.hex 2>/dev/null); \
 	FG_NET_HASH=$${FG_NET_HASH%% *}; \
 	go build -ldflags "$(call ldflags_for,flash-golden) \
 	  -X '$(GOMOD)/station.AppHash=$$FG_APP_HASH' \
@@ -321,17 +320,17 @@ doctor:
 BSP_DIR_ABS := $(CURDIR)/firmware/omi-cv1-bsp
 NCS_DIR_ABS := $(shell cd $(CURDIR)/../../omi/firmware/v2.9.0 2>/dev/null && pwd)
 
-# Generic build rule: $(1)=phase name, $(2)=submodule dir, $(3)=embed dir
+# Generic build rule: $(1)=phase name, $(2)=submodule dir
 define fw_build_phase
 firmware-build-$(1):
 	@test -f "firmware/$(2)/Makefile" || { echo "ERROR: submodule not initialized — run: git submodule update --init"; exit 1; }
 	@test -d "$$(NCS_DIR_ABS)" || { echo "ERROR: NCS SDK not found — set NCS_DIR or install at ../../omi/firmware/v2.9.0"; exit 1; }
 	CMAKE_POLICY_VERSION_MINIMUM=3.5 $$(MAKE) -C firmware/$(2) build BSP_DIR=$$(BSP_DIR_ABS) NCS_DIR=$$(NCS_DIR_ABS)
-	cp firmware/$(2)/build/merged.hex cmd/omi-$(1)/embed/merged.hex
-	cp firmware/$(2)/build/merged_CPUNET.hex cmd/omi-$(1)/embed/merged_CPUNET.hex
+	cp firmware/$(2)/build/merged.hex phases/$(1)/embed/merged.hex
+	cp firmware/$(2)/build/merged_CPUNET.hex phases/$(1)/embed/merged_CPUNET.hex
 	@echo ""
 	@echo "=== $(1) firmware built and embedded ==="
-	@ls -lh cmd/omi-$(1)/embed/merged.hex cmd/omi-$(1)/embed/merged_CPUNET.hex
+	@ls -lh phases/$(1)/embed/merged.hex phases/$(1)/embed/merged_CPUNET.hex
 endef
 
 $(eval $(call fw_build_phase,fct,omi-fct-firmware))
@@ -344,24 +343,16 @@ firmware-build-all: firmware-build-fct firmware-build-rf firmware-build-acoustic
 # ============================================================================
 #  Firmware Embedding
 # ============================================================================
-# UART phases (fct/rf/acoustic/slt): copy merged.hex + merged_CPUNET.hex
-#   into cmd/omi-<phase>/embed/ before building.
-# System phase: use this target to refresh embedded scripts + firmware.
+# Phase packages own their embeds under phases/<phase>/embed/.
+# UART phases (fct/rf/acoustic/slt): firmware-build-<phase> copies hex there.
+# System phase: update scripts/firmware in phases/system/embed/ directly.
 
 embed-system-firmware:
 	@echo "Embedding system test firmware..."
-	cp -r firmware/* cmd/omi-system/embed/firmware/
-	cp scripts/system/*.py cmd/omi-system/embed/scripts/
-	cp scripts/shared/*.py cmd/omi-system/embed/scripts/
-	cp scripts/slt/slt_ble_central.py cmd/omi-system/embed/scripts/
-	@echo "Done."
-
-sync-system-embed:
-	@echo "Syncing system assets: omi-system → omi-1..."
-	@rsync -a --delete --exclude='__pycache__' cmd/omi-system/embed/scripts/ cmd/omi-1/embed/system/scripts/
-	@rsync -a --delete --exclude='__pycache__' cmd/omi-system/embed/firmware/ cmd/omi-1/embed/system/firmware/
-	@echo "  Scripts: $$(find cmd/omi-1/embed/system/scripts -type f | wc -l | tr -d ' ') files"
-	@echo "  Firmware: $$(find cmd/omi-1/embed/system/firmware -type f | wc -l | tr -d ' ') files"
+	cp -r firmware/* phases/system/embed/firmware/
+	cp scripts/system/*.py phases/system/embed/scripts/
+	cp scripts/shared/*.py phases/system/embed/scripts/
+	cp scripts/slt/slt_ble_central.py phases/system/embed/scripts/
 	@echo "Done."
 
 # ============================================================================
@@ -371,7 +362,7 @@ sync-system-embed:
 #   Copies hex files from firmware/golden-base/vVERSION/ into flash-golden embed/,
 #   updates golden.json manifest with hashes.
 
-GOLDEN_EMBED := cmd/omi-flash-golden/embed
+GOLDEN_EMBED := phases/flashgolden/embed
 GOLDEN_JSON  := $(GOLDEN_EMBED)/golden.json
 
 update-golden-fw:
@@ -428,14 +419,14 @@ define do_build
 	@_tmp=$$(mktemp -d) && \
 	mkdir -p "$$_tmp/$(_dirname)/runs" && \
 	_extra_ldflags=""; \
-	if [ "$(5)" = "flash-golden" ] && [ -f cmd/omi-flash-golden/embed/merged.hex ]; then \
-		_ah=$$(sha256sum cmd/omi-flash-golden/embed/merged.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged.hex 2>/dev/null); _ah=$${_ah%% *}; \
-		_nh=$$(sha256sum cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null); _nh=$${_nh%% *}; \
+	if [ "$(5)" = "flash-golden" ] && [ -f phases/flashgolden/embed/merged.hex ]; then \
+		_ah=$$(sha256sum phases/flashgolden/embed/merged.hex 2>/dev/null || shasum -a 256 phases/flashgolden/embed/merged.hex 2>/dev/null); _ah=$${_ah%% *}; \
+		_nh=$$(sha256sum phases/flashgolden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 phases/flashgolden/embed/merged_CPUNET.hex 2>/dev/null); _nh=$${_nh%% *}; \
 		_extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 	fi; \
 	if [ "$(5)" = "system" ]; then \
-		_sys_app=$$(find cmd/omi-system/embed/firmware/golden-base -name 'Omi_CV1_*.hex' ! -name '*CPUNET*' 2>/dev/null | head -1); \
-		_sys_net=$$(find cmd/omi-system/embed/firmware/golden-base -name '*_CPUNET.hex' 2>/dev/null | head -1); \
+		_sys_app=$$(find phases/system/embed/firmware/golden-base -name 'Omi_CV1_*.hex' ! -name '*CPUNET*' 2>/dev/null | head -1); \
+		_sys_net=$$(find phases/system/embed/firmware/golden-base -name '*_CPUNET.hex' 2>/dev/null | head -1); \
 		if [ -n "$$_sys_app" ]; then _ah=$$(sha256sum "$$_sys_app" 2>/dev/null || shasum -a 256 "$$_sys_app" 2>/dev/null); _ah=$${_ah%% *}; \
 		  if [ -n "$$_sys_net" ]; then _nh=$$(sha256sum "$$_sys_net" 2>/dev/null || shasum -a 256 "$$_sys_net" 2>/dev/null); _nh=$${_nh%% *}; fi; \
 		  _extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
