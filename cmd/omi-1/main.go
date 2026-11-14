@@ -2,8 +2,6 @@ package main
 
 import (
 	"embed"
-	"encoding/json"
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -84,11 +82,10 @@ func main() {
 				Purpose:    "Flash Golden — Production Firmware Flash",
 				BinaryName: "omi-1",
 				Hooks: station.PhaseHooks{
-					CustomAll:     goldenAll,
-					SkipUART:      true,
-					SkipFlash:     true,
-					SkipPreflight: true,
-					GoldenJSON:    goldenJSON,
+					CustomTest: goldenTest,
+					SkipUART:   true,
+					SkipFlash:  true,
+					GoldenJSON: goldenJSON,
 				},
 			},
 			AppHex: goldenAppHex,
@@ -167,26 +164,7 @@ func checkProvisionDeps() {
 
 // --- Flash Golden ---
 
-func goldenAll(ctx *station.RunContext) error {
-	args := os.Args[2:]
-	// In multi-phase mode, args start after "omi-1 flash-golden all ..."
-	if len(os.Args) > 3 && os.Args[1] == "flash-golden" {
-		args = os.Args[3:]
-	}
-
-	fs := flag.NewFlagSet("all", flag.ExitOnError)
-	jlink := fs.String("jlink", "", "J-Link serial number")
-	dutID := fs.String("dut-id", "DUT001", "Device under test ID")
-	board := fs.String("board", "Omi CV1", "Board name")
-	outputDir := fs.String("output", "runs", "Output directory")
-	noUpload := fs.Bool("no-upload", false, "Skip upload step")
-	serverURL := fs.String("server", "", "Override upload server URL")
-	fs.Parse(args)
-
-	if err := station.ValidateStation(); err != nil {
-		return err
-	}
-
+func goldenTest(ctx *station.RunContext) ([]station.TestResult, map[string]string, error) {
 	var results []station.TestResult
 
 	fwSizeKB := len(station.AppHex())/1024 + len(station.NetHex())/1024
@@ -200,27 +178,7 @@ func goldenAll(ctx *station.RunContext) error {
 		fmt.Sprintf("SHA256 match (app=%s net=%s)", station.HashAppHex, station.HashNetHex),
 		0))
 
-	jlinkSerial := *jlink
-	t0pf := time.Now()
-	if err := station.PreflightProvisioning(jlinkSerial); err != nil {
-		results = append(results, station.SetupMeasured("preflight", "FAIL",
-			0, 0, 10000, "ms",
-			err.Error(), int(time.Since(t0pf).Milliseconds())))
-		return err
-	}
-
-	if jlinkSerial == "" {
-		if detected, err := station.DetectJLink(); err == nil {
-			jlinkSerial = detected
-		}
-	}
-
-	preflightMs := int(time.Since(t0pf).Milliseconds())
-	serial := station.ReadUICRSerial(jlinkSerial)
-	results = append(results, station.SetupMeasured("preflight", "PASS",
-		preflightMs, 0, 10000, "ms",
-		fmt.Sprintf("Device provisioned — %s (J-Link: %s)", serial, jlinkSerial),
-		preflightMs))
+	jlinkSerial := ctx.JLink
 
 	preFlashSerial := ""
 	if jlinkSerial != "" {
@@ -233,35 +191,17 @@ func goldenAll(ctx *station.RunContext) error {
 			readMs))
 	}
 
-	start := time.Now()
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Printf("  Flash Golden — Production Firmware\n")
-	fmt.Printf("  Station: %s  DUT: %s  Board: %s\n", station.StationID, *dutID, *board)
-	fmt.Printf("  Location: %s  Firmware: %s\n", station.StationLocation, station.FwVersionString())
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Println()
-
-	hasEncrypt := station.AgePublicKey != ""
-	hasUpload := station.AuthToken != "" && station.UploadURL != "" && !*noUpload
-	steps := 1
-	if hasEncrypt {
-		steps++
-	}
-	if hasUpload {
-		steps++
-	}
-	step := 1
-
-	fmt.Printf("[%d/%d] Flash golden production firmware\n", step, steps)
+	fmt.Printf("Flashing golden production firmware...\n")
 	flashArgs := []string{"--preserve-uicr", "--no-recover"}
-	if *jlink != "" {
-		flashArgs = append(flashArgs, "--jlink", *jlink)
+	if jlinkSerial != "" {
+		flashArgs = append(flashArgs, "--jlink", jlinkSerial)
 	}
-	flashErr := station.CmdFlash(flashArgs)
-	fmt.Println()
-	step++
 
-	flashDur := int(time.Since(start).Milliseconds())
+	t0flash := time.Now()
+	flashErr := station.CmdFlash(flashArgs)
+	flashDur := int(time.Since(t0flash).Milliseconds())
+	fmt.Println()
+
 	appHashFull := station.HashAppHex
 	netHashFull := station.HashNetHex
 
@@ -293,11 +233,6 @@ func goldenAll(ctx *station.RunContext) error {
 		})
 	}
 
-	if jlinkSerial == "" {
-		if detected, err := station.DetectJLink(); err == nil {
-			jlinkSerial = detected
-		}
-	}
 	if jlinkSerial != "" {
 		uicrStart := time.Now()
 		postFlashSerial := station.ReadUICRSerial(jlinkSerial)
@@ -326,118 +261,5 @@ func goldenAll(ctx *station.RunContext) error {
 		}
 	}
 
-	summary := station.FCTSummary{Total: len(results)}
-	for _, r := range results {
-		switch r.Verdict {
-		case "PASS":
-			summary.Pass++
-		case "FAIL":
-			summary.Fail++
-		case "SKIP":
-			summary.Skip++
-		}
-	}
-	if summary.Fail > 0 {
-		summary.Verdict = "FAIL"
-	} else {
-		summary.Verdict = "PASS"
-	}
-
-	now := time.Now().UTC()
-	tsStr := now.Format("20060102-150405")
-	runName := fmt.Sprintf("FLASH-GOLDEN-%s_%s",
-		strings.ToUpper(strings.ReplaceAll(*dutID, " ", "-")), tsStr)
-	runDir := filepath.Join(*outputDir, runName)
-	os.MkdirAll(runDir, 0755)
-
-	fctData := station.FCTResults{
-		Timestamp: now.Format(time.RFC3339), Results: results,
-		Summary: summary, GroupOrder: []string{"Verify", "Setup", "Firmware Flash"},
-	}
-	fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
-	os.WriteFile(filepath.Join(runDir, "flash-golden_results.json"), fctJSON, 0644)
-
-	deviceID := *dutID
-	serialNumber := ""
-	hwIDs := station.HardwareIDs{}
-	if jlinkSerial != "" {
-		hwIDs.ChipUID = station.ReadChipUID(jlinkSerial)
-		hwIDs.Serial = station.ReadUICRSerial(jlinkSerial)
-		ficr := station.ReadFICRInfo(jlinkSerial)
-		hwIDs.FICRPart = ficr.FICRPart
-		hwIDs.FICRVariant = ficr.FICRVariant
-		hwIDs.FICRPackage = ficr.FICRPackage
-		hwIDs.FlashKB = ficr.FlashKB
-		hwIDs.RAMKB = ficr.RAMKB
-		hwIDs.BTAddr = ficr.BTAddr
-		if hwIDs.Serial != "" {
-			serialNumber = hwIDs.Serial
-			deviceID = hwIDs.Serial
-		} else if hwIDs.ChipUID != "" {
-			deviceID = hwIDs.ChipUID
-		}
-	}
-
-	elapsed := time.Since(start).Seconds()
-	manifest := station.RunManifest{
-		RunID: runName, Timestamp: now.Format(time.RFC3339),
-		ProgramID: station.ProgramID, Stage: "flash-golden",
-		Purpose: "Flash Golden — Production Firmware Flash",
-		DeviceID: deviceID, SerialNumber: serialNumber, HWIDs: hwIDs,
-		Board: *board, Firmware: station.FwVersionString(), FWHash: station.HashAppHex,
-		Host: station.StationID, Operator: station.StationOperator,
-		Location: station.StationLocation, PartNumber: "OMI-CV1-NRF5340",
-		ProductName:      station.FirstNonEmpty(station.ProductName, "Omi CV1 Wearable"),
-		ReleaseVersion:   station.ReleaseVersionString(),
-		ReleaseID:        station.ReleaseIDString(),
-		ProgramReleaseID: station.ReleaseIDString(),
-		ProgramVer:       station.ProgramVersionString(),
-		StationVer:       station.StationVersionString(),
-		Overall: summary.Verdict, Passed: summary.Pass, Failed: summary.Fail,
-		Skipped: summary.Skip, Total: summary.Total, ElapsedS: elapsed,
-		Gates: map[string]station.Gate{"flash-golden": {Verdict: summary.Verdict}},
-		FirmwareHashes: map[string]string{
-			"APP (merged.hex)":        station.HashAppHex,
-			"NET (merged_CPUNET.hex)": station.HashNetHex,
-		},
-	}
-	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
-	os.WriteFile(filepath.Join(runDir, "manifest.json"), manifestJSON, 0644)
-
-	fmt.Printf("%s\n", strings.Repeat("=", 50))
-	fmt.Printf("Flash Golden: %dP / %dF / %dS  Overall: %s\n",
-		summary.Pass, summary.Fail, summary.Skip, summary.Verdict)
-	fmt.Printf("%s\n", strings.Repeat("=", 50))
-
-	uploadPath := runDir
-	if hasEncrypt {
-		fmt.Printf("\n[%d/%d] Encrypt results\n", step, steps)
-		agePath, err := station.EncryptRunDir(runDir)
-		if err != nil {
-			return fmt.Errorf("encrypt: %w", err)
-		}
-		fmt.Printf("  Encrypted: %s\n", agePath)
-		os.RemoveAll(runDir)
-		uploadPath = agePath
-		fmt.Println()
-		step++
-	}
-
-	if hasUpload {
-		fmt.Printf("[%d/%d] Upload to server\n", step, steps)
-		uploadArgs := []string{"--file", uploadPath}
-		if *serverURL != "" {
-			uploadArgs = append(uploadArgs, "--server", *serverURL)
-		}
-		if err := station.CmdUpload(uploadArgs); err != nil {
-			fmt.Fprintf(os.Stderr, "  upload failed: %v\n", err)
-			fmt.Println("  (encrypted file preserved for manual upload)")
-		}
-	}
-
-	fmt.Println()
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Printf("  Flash Golden complete in %.1fs\n", time.Since(start).Seconds())
-	fmt.Println(strings.Repeat("=", 60))
-	return nil
+	return results, nil, nil
 }

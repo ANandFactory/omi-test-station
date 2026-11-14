@@ -46,19 +46,6 @@ func Run(phase PhaseConfig, app, net []byte) {
 			fmt.Fprintf(os.Stderr, "run: %v\n", err)
 			os.Exit(1)
 		}
-	case "all":
-		if phase.Hooks.CustomAll != nil {
-			ctx := &RunContext{Phase: phase}
-			if err := phase.Hooks.CustomAll(ctx); err != nil {
-				fmt.Fprintf(os.Stderr, "all: %v\n", err)
-				os.Exit(1)
-			}
-		} else {
-			if err := CmdAll(args); err != nil {
-				fmt.Fprintf(os.Stderr, "all: %v\n", err)
-				os.Exit(1)
-			}
-		}
 	case "upload":
 		if err := CmdUpload(args); err != nil {
 			fmt.Fprintf(os.Stderr, "upload: %v\n", err)
@@ -204,8 +191,7 @@ Usage:
 
 Commands:
   flash       Flash %s firmware to device via nrfjprog + J-Link
-  run         Run %s tests over UART, encrypt + save to runs/
-  all         Full pipeline: flash → run → encrypt → upload
+  run         Full pipeline: flash → test → encrypt → upload
   upload      Upload encrypted .age run to server
 %s  describe    Show embedded contents, firmware versions, and checksums
   doctor      Check prerequisites (nrfjprog, J-Link, UART, server)
@@ -214,16 +200,18 @@ Commands:
   version     Print version
   help        Print this help
 
-Options (apply to flash, run, all):
+Options (run):
   --uart <port>       UART device path (auto-detected if not set)
   --jlink <serial>    J-Link serial number (auto-detected if not set)
   --baud <rate>       UART baud rate (default: 230400)
   --dut-id <id>       Device under test identifier (default: DUT001)
   --board <name>      Board name for reports (default: "Omi CV1")
   --output <dir>      Output directory for runs (default: ./runs)
-
-Options (run):
-  --no-encrypt        Skip encryption (pipeline handles it separately)
+  --no-flash          Skip flash step
+  --no-upload         Skip upload step
+  --no-encrypt        Skip encryption
+  --preserve-uicr     Preserve UICR during flash (--sectorerase --no-recover)
+  --server <url>      Override upload server URL
 
 Options (upload):
   --file <path>       Encrypted .age file (auto-detected if not set)
@@ -237,7 +225,7 @@ Prerequisites:
 Station identity and firmware hashes are burned at build time.
 All test results are encrypted with age — only the server can decrypt.
 `, phase.BinaryName, Version, phase.FullName, sid, phase.Name, FwVersionString(),
-		phase.BinaryName, phase.Name, phase.Name, devCmds)
+		phase.BinaryName, phase.Name, devCmds)
 }
 
 func FwVersionStringForBinary() string {

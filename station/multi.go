@@ -50,7 +50,7 @@ func RunMulti(binaryName string, phases []PhaseDefinition) {
 	if p, ok := phaseMap[cmd]; ok {
 		if len(args) < 1 {
 			fmt.Fprintf(os.Stderr, "Usage: %s %s <command> [options]\n", binaryName, cmd)
-			fmt.Fprintf(os.Stderr, "Commands: flash, run, all, upload, describe, doctor, info, version\n")
+			fmt.Fprintf(os.Stderr, "Commands: flash, run, upload, describe, doctor, info, version\n")
 			os.Exit(2)
 		}
 		activatePhase(p)
@@ -104,19 +104,6 @@ func dispatchPhaseCmd(phase PhaseConfig, cmd string, args []string) {
 		if err := CmdRun(args); err != nil {
 			fmt.Fprintf(os.Stderr, "run: %v\n", err)
 			os.Exit(1)
-		}
-	case "all":
-		if phase.Hooks.CustomAll != nil {
-			ctx := &RunContext{Phase: phase}
-			if err := phase.Hooks.CustomAll(ctx); err != nil {
-				fmt.Fprintf(os.Stderr, "all: %v\n", err)
-				os.Exit(1)
-			}
-		} else {
-			if err := CmdAll(args); err != nil {
-				fmt.Fprintf(os.Stderr, "all: %v\n", err)
-				os.Exit(1)
-			}
 		}
 	case "upload":
 		if err := CmdUpload(args); err != nil {
@@ -184,30 +171,7 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 		fmt.Printf("[%d/%d] %s\n", i+1, len(phases), p.Config.Name)
 		fmt.Println(strings.Repeat("-", 40))
 
-		// Determine the command: phases with CustomAll use "all", provision uses "run"
-		phaseCmd := "all"
-		if p.Config.ID == "provision" {
-			phaseCmd = "run"
-		}
-
-		// Build args for the phase
-		phaseArgs := append([]string{phaseCmd}, args...)
-
-		// Temporarily set os.Args for the phase dispatch
-		origArgs := os.Args
-		os.Args = append([]string{binaryName, p.Config.ID}, phaseArgs...)
-
-		var phaseErr error
-		if phaseCmd == "all" && p.Config.Hooks.CustomAll != nil {
-			ctx := &RunContext{Phase: p.Config}
-			phaseErr = p.Config.Hooks.CustomAll(ctx)
-		} else if phaseCmd == "all" {
-			phaseErr = CmdAll(args)
-		} else {
-			phaseErr = CmdRun(args)
-		}
-
-		os.Args = origArgs
+		phaseErr := CmdRun(args)
 
 		dur := time.Since(phaseStart)
 		r := pipelineResult{
@@ -487,8 +451,7 @@ Phases:
 	fmt.Printf(`
 Phase commands:
   flash       Flash phase firmware to device
-  run         Run phase tests
-  all         Full phase pipeline: flash → run → encrypt → upload
+  run         Full pipeline: flash → test → encrypt → upload
   upload      Upload encrypted results
   describe    Show phase firmware details
   doctor      Check phase prerequisites
@@ -496,8 +459,8 @@ Phase commands:
 Examples:
   %s pipeline                      # Full manufacturing run
   %s provision run                 # Just provision a device
-  %s fct all                       # FCT flash + test + upload
-  %s flash-golden all              # Flash production firmware + upload
+  %s fct run                       # FCT flash + test + upload
+  %s flash-golden run              # Flash production firmware + upload
   %s doctor                        # Check everything is ready
 
 Options (passed to phase commands):
@@ -505,7 +468,10 @@ Options (passed to phase commands):
   --uart <port>       UART device path (auto-detected)
   --dut-id <id>       Device identifier (default: DUT001)
   --output <dir>      Output directory (default: ./runs)
+  --no-flash          Skip flash step
   --no-upload         Skip upload step
+  --no-encrypt        Skip encryption
+  --preserve-uicr     Preserve UICR during flash
 
 Prerequisites:
   - nrfjprog: Nordic nRF Command Line Tools

@@ -5,7 +5,6 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -35,7 +34,6 @@ func main() {
 		Purpose:    "System — BLE Feature Tests + OTA Validation",
 		BinaryName: "omi-system",
 		Hooks: station.PhaseHooks{
-			CustomAll:     systemAll,
 			CustomTest:    systemTest,
 			SkipUART:      true,
 			SkipFlash:     true,
@@ -276,95 +274,6 @@ func systemTest(ctx *station.RunContext) ([]station.TestResult, map[string]strin
 
 	fmt.Println("=== System Test Complete ===")
 	return nil, nil, nil
-}
-
-func systemAll(ctx *station.RunContext) error {
-	args := os.Args[2:]
-
-	allFS := flag.NewFlagSet("all", flag.ExitOnError)
-	_ = allFS.String("jlink", "", "J-Link serial number (unused — system phase flashes via Python)")
-	dutID := allFS.String("dut-id", "DUT001", "Device under test ID")
-	outputDir := allFS.String("output", "runs", "Output directory")
-	fwVersion := allFS.String("fw-version", "", "Firmware version")
-	_ = allFS.Bool("no-flash", false, "Ignored — system phase manages its own flashing")
-	noUpload := allFS.Bool("no-upload", false, "Skip upload step")
-	serverURL := allFS.String("server", "", "Override upload server URL")
-	allFS.Parse(args)
-
-	if err := station.ValidateStation(); err != nil {
-		return err
-	}
-
-	steps := 3
-	if *noUpload {
-		steps--
-	}
-
-	start := time.Now()
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Printf("  omi-system — Full Pipeline  [Station: %s]\n", station.StationID)
-	fmt.Printf("  DUT: %s  Location: %s\n", *dutID, station.StationLocation)
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Println()
-
-	step := 1
-
-	fmt.Printf("[%d/%d] Run System tests\n", step, steps)
-	runArgs := []string{
-		"run",
-		"--dut-id", *dutID,
-		"--output", *outputDir,
-		"--no-encrypt",
-	}
-	if *fwVersion != "" {
-		runArgs = append(runArgs, "--fw-version", *fwVersion)
-	}
-	// Use CmdRun which will call our CustomTest hook
-	if err := station.CmdRun(runArgs[1:]); err != nil {
-		return fmt.Errorf("run step: %w", err)
-	}
-	fmt.Println()
-	step++
-
-	absOutput, _ := filepath.Abs(*outputDir)
-	fmt.Printf("[%d/%d] Encrypt results\n", step, steps)
-	var lastAge string
-	entries, _ := os.ReadDir(absOutput)
-	for _, e := range entries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), "SYSTEM-") {
-			runPath := filepath.Join(absOutput, e.Name())
-			agePath, encErr := station.EncryptRunDir(runPath)
-			if encErr != nil {
-				fmt.Fprintf(os.Stderr, "  encrypt %s: %v\n", e.Name(), encErr)
-			} else {
-				fmt.Printf("  Encrypted: %s\n", agePath)
-				lastAge = agePath
-				os.RemoveAll(runPath)
-			}
-		}
-	}
-	fmt.Println()
-	step++
-
-	if !*noUpload && lastAge != "" {
-		fmt.Printf("[%d/%d] Upload to server\n", step, steps)
-		uploadArgs := []string{"--file", lastAge}
-		if *serverURL != "" {
-			uploadArgs = append(uploadArgs, "--server", *serverURL)
-		}
-		if err := station.CmdUpload(uploadArgs); err != nil {
-			fmt.Fprintf(os.Stderr, "  upload failed: %v\n", err)
-			fmt.Println("  (encrypted files preserved for manual upload)")
-		}
-	}
-
-	elapsed := time.Since(start)
-	fmt.Println()
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Printf("  System pipeline complete in %.1fs\n", elapsed.Seconds())
-	fmt.Println(strings.Repeat("=", 60))
-
-	return nil
 }
 
 func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string) error {

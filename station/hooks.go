@@ -15,6 +15,10 @@ type RunContext struct {
 	FWVersion  string
 	RunID      string
 	NoEncrypt  bool
+	NoFlash    bool
+	NoUpload   bool
+	PreserveUICR bool
+	ServerURL  string
 
 	// Populated during run for hooks to use
 	SetupResults []TestResult
@@ -32,32 +36,21 @@ type PostTestFunc func(ctx *RunContext) ([]TestResult, error)
 
 type CustomTestFunc func(ctx *RunContext) ([]TestResult, map[string]string, error)
 
-type CustomAllFunc func(ctx *RunContext) error
-
 type DoctorFunc func()
 
 type PhaseHooks struct {
 	PostTest   PostTestFunc
 	CustomTest CustomTestFunc
-	CustomAll  CustomAllFunc
 	Doctor     DoctorFunc
 
-	// Extra flags to register on the "run" and "all" flag sets
 	RegisterRunFlags func(ctx *RunContext)
-	RegisterAllFlags func(ctx *RunContext)
 
-	// Scripts embedded FS — extracted to temp dir before run, path set on ctx.ScriptsDir
-	ScriptsFS *embed.FS
-	// Prefix inside the embed.FS (e.g. "embed/scripts")
+	ScriptsFS     *embed.FS
 	ScriptsPrefix string
 
-	// GoldenJSON for flash-golden phase integrity verification
 	GoldenJSON []byte
 
-	// Skip UART test entirely (phase manages its own test execution)
-	SkipUART bool
-	// Skip preflight provisioning check
+	SkipUART      bool
 	SkipPreflight bool
-	// Skip flash in "all" pipeline (phase manages its own flashing)
-	SkipFlash bool
+	SkipFlash     bool
 }

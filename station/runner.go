@@ -102,8 +102,13 @@ func CmdRun(args []string) error {
 	board := fs.String("board", "Omi CV1", "Board name")
 	outputDir := fs.String("output", "runs", "Output directory")
 	timeout := fs.Int("timeout", 120, "Test timeout in seconds")
-	noEncrypt := fs.Bool("no-encrypt", false, "Skip encryption (pipeline handles it)")
-	skipPreflight := fs.Bool("skip-preflight", false, "Skip preflight (already done by pipeline)")
+	noEncrypt := fs.Bool("no-encrypt", false, "Skip encryption")
+	skipPreflight := fs.Bool("skip-preflight", false, "Skip preflight provisioning check")
+	noFlash := fs.Bool("no-flash", false, "Skip flash step")
+	preserveUICR := fs.Bool("preserve-uicr", false, "Preserve UICR during flash (--sectorerase --no-recover)")
+	noUpload := fs.Bool("no-upload", false, "Skip upload step")
+	serverURL := fs.String("server", "", "Override upload server URL")
+	fwVersion := fs.String("fw-version", "", "Override firmware version string")
 	verbose := fs.Bool("verbose", true, "Show measured values and limits for each test")
 
 	ctx := &RunContext{Phase: phase, Baud: 230400, Timeout: 120}
@@ -118,9 +123,16 @@ func CmdRun(args []string) error {
 	ctx.Baud = *baud
 	ctx.Timeout = *timeout
 	ctx.NoEncrypt = *noEncrypt
+	ctx.NoFlash = *noFlash
+	ctx.NoUpload = *noUpload
+	ctx.PreserveUICR = *preserveUICR
+	ctx.ServerURL = *serverURL
 	ctx.JLink = *jlink
 	ctx.UARTPort = *uart
 	ctx.Meta = map[string]string{}
+	if *fwVersion != "" {
+		ctx.FWVersion = *fwVersion
+	}
 
 	var setupResults []TestResult
 
@@ -161,6 +173,38 @@ func CmdRun(args []string) error {
 			preflightMs, 0, 10000, "ms",
 			fmt.Sprintf("Device provisioned — %s (J-Link: %s)", serial, jlinkSerial),
 			preflightMs))
+	}
+
+	if !*noFlash && !phase.Hooks.SkipFlash {
+		t0flash := time.Now()
+		fmt.Printf("Flashing %s firmware...\n", phase.Name)
+		var flashArgs []string
+		if jlinkSerial != "" {
+			flashArgs = append(flashArgs, "--jlink", jlinkSerial)
+		}
+		if *preserveUICR {
+			flashArgs = append(flashArgs, "--preserve-uicr", "--no-recover")
+		}
+		if err := CmdFlash(flashArgs); err != nil {
+			flashMs := int(time.Since(t0flash).Milliseconds())
+			setupResults = append(setupResults, SetupMeasured("flash", "FAIL",
+				0, 0.1, 120.0, "seconds",
+				err.Error(), flashMs))
+			errReport(err.Error())
+			return fmt.Errorf("flash step: %w", err)
+		}
+		flashMs := int(time.Since(t0flash).Milliseconds())
+		flashSec := float64(flashMs) / 1000.0
+		fwSizeKB := len(AppHex())/1024 + len(NetHex())/1024
+		detail := fmt.Sprintf("%.1fs, APP+NET %dKB (sha256=%s)", flashSec, fwSizeKB, HashAppHex)
+		if HashAppHex == "" {
+			detail = fmt.Sprintf("%.1fs, APP+NET cores flashed and verified", flashSec)
+		}
+		setupResults = append(setupResults, SetupMeasured("flash", "PASS",
+			flashSec, 0.1, 120.0, "seconds",
+			detail, flashMs))
+		fmt.Println()
+		time.Sleep(1 * time.Second)
 	}
 
 	// Extract scripts if the phase has an embedded scripts FS
@@ -297,184 +341,191 @@ func CmdRun(args []string) error {
 
 	ctx.Meta = meta
 
-	summary := FCTSummary{Total: len(results)}
-	for _, r := range results {
-		switch r.Verdict {
-		case "PASS":
-			summary.Pass++
-		case "FAIL":
-			summary.Fail++
-		case "SKIP":
-			summary.Skip++
-		}
-	}
-	if summary.Fail > 0 {
-		summary.Verdict = "FAIL"
-	} else {
-		summary.Verdict = "PASS"
-	}
+	// When CustomTest returns nil results, the phase manages its own output
+	// (e.g. system test writes its own results + manifest). Skip result writing
+	// but still handle encrypt + upload.
+	selfManaged := phase.Hooks.CustomTest != nil && results == nil
 
-	deviceID := *dutID
-	serialNumber := ""
-	if id, ok := meta["device_id"]; ok && id != "" {
-		deviceID = id
-		serialNumber = id
-	}
-
-	hwIDs := HardwareIDs{}
-	var teardownResults []TestResult
-	if jlinkSerial != "" {
-		t0hw := time.Now()
-		hwIDs.ChipUID = ReadChipUID(jlinkSerial)
-		hwIDs.Serial = ReadUICRSerial(jlinkSerial)
-		ficr := ReadFICRInfo(jlinkSerial)
-		hwIDs.FICRPart = ficr.FICRPart
-		hwIDs.FICRVariant = ficr.FICRVariant
-		hwIDs.FICRPackage = ficr.FICRPackage
-		hwIDs.FlashKB = ficr.FlashKB
-		hwIDs.RAMKB = ficr.RAMKB
-		hwIDs.BTAddr = ficr.BTAddr
-		if hwIDs.Serial != "" {
-			serialNumber = hwIDs.Serial
-			deviceID = hwIDs.Serial
-		} else if hwIDs.ChipUID != "" {
-			deviceID = hwIDs.ChipUID
-		}
-		idFields := 0
-		for _, v := range []string{hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant} {
-			if v != "" {
-				idFields++
+	if !selfManaged {
+		summary := FCTSummary{Total: len(results)}
+		for _, r := range results {
+			switch r.Verdict {
+			case "PASS":
+				summary.Pass++
+			case "FAIL":
+				summary.Fail++
+			case "SKIP":
+				summary.Skip++
 			}
 		}
-		idDetail := fmt.Sprintf("chip_uid=%s serial=%s bt=%s part=%s variant=%s",
-			hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant)
-		teardownResults = append(teardownResults, TeardownMeasured("hw_identity", "PASS",
-			idFields, 1, 5, "fields",
-			idDetail, int(time.Since(t0hw).Milliseconds())))
-	}
-
-	allResults := make([]TestResult, 0, len(setupResults)+len(results)+len(teardownResults))
-	allResults = append(allResults, setupResults...)
-	allResults = append(allResults, results...)
-	allResults = append(allResults, teardownResults...)
-	results = allResults
-
-	// Recompute summary with all results
-	summary = FCTSummary{Total: len(results)}
-	for _, r := range results {
-		switch r.Verdict {
-		case "PASS":
-			summary.Pass++
-		case "FAIL":
-			summary.Fail++
-		case "SKIP":
-			summary.Skip++
+		if summary.Fail > 0 {
+			summary.Verdict = "FAIL"
+		} else {
+			summary.Verdict = "PASS"
 		}
-	}
-	if summary.Fail > 0 {
-		summary.Verdict = "FAIL"
-	} else {
-		summary.Verdict = "PASS"
-	}
 
-	fctData := FCTResults{
-		Timestamp:  now.Format(time.RFC3339),
-		Results:    results,
-		Summary:    summary,
-		GroupOrder: phaseGroupOrder(phase.ID),
-	}
-	fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
-	resultsFileName := fmt.Sprintf("%s_results.json", phase.ID)
-	if err := os.WriteFile(filepath.Join(runDir, resultsFileName), fctJSON, 0644); err != nil {
-		return fmt.Errorf("write results: %w", err)
-	}
-
-	var elapsed float64
-	for _, r := range results {
-		elapsed += float64(r.DurationMs) / 1000.0
-	}
-
-	manifest := RunManifest{
-		RunID:        runName,
-		Timestamp:    now.Format(time.RFC3339),
-		ProgramID:    ProgramID,
-		Stage:        phase.Stage,
-		Purpose:      phase.Purpose,
-		DeviceID:     deviceID,
-		SerialNumber: serialNumber,
-		HWIDs:        hwIDs,
-		Board:        *board,
-		Firmware:     FirstNonEmpty(meta["fw"], FwVersionString()),
-		FWHash:       HashAppHex,
-		Host:         StationID,
-		Operator:     StationOperator,
-		Location:     StationLocation,
-		PartNumber:   "OMI-CV1-NRF5340",
-		ProductName:  FirstNonEmpty(ProductName, "Omi CV1 Wearable"),
-		ReleaseVersion:   ReleaseVersionString(),
-		ReleaseID:        ReleaseIDString(),
-		ProgramReleaseID: ReleaseIDString(),
-		ProgramVer:       ProgramVersionString(),
-		StationVer:       StationVersionString(),
-		Overall:          summary.Verdict,
-		Passed:           summary.Pass,
-		Failed:       summary.Fail,
-		Skipped:      summary.Skip,
-		Total:        summary.Total,
-		ElapsedS:     elapsed,
-		Gates:        map[string]Gate{phase.Stage: {Verdict: summary.Verdict}},
-		FirmwareHashes: buildFirmwareHashes(),
-		Meta:         meta,
-	}
-
-	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
-	if err := os.WriteFile(filepath.Join(runDir, "manifest.json"), manifestJSON, 0644); err != nil {
-		return fmt.Errorf("write manifest: %w", err)
-	}
-
-	fmt.Printf("\n%s\n", strings.Repeat("=", 50))
-	fmt.Printf("%s: %dP / %dF / %dS  Overall: %s\n", phase.Name, summary.Pass, summary.Fail, summary.Skip, summary.Verdict)
-	fmt.Printf("%s\n", strings.Repeat("=", 50))
-
-	for _, r := range results {
-		icon := map[string]string{"PASS": "P", "FAIL": "F", "SKIP": "S"}[r.Verdict]
-		if icon == "" {
-			icon = "?"
+		deviceID := *dutID
+		serialNumber := ""
+		if id, ok := meta["device_id"]; ok && id != "" {
+			deviceID = id
+			serialNumber = id
 		}
-		if *verbose {
-			detail := ""
-			if r.Measured != nil && r.Measured != "" {
-				detail = fmt.Sprintf("%v", r.Measured)
-				if r.Units != "" {
-					detail += " " + r.Units
+
+		hwIDs := HardwareIDs{}
+		var teardownResults []TestResult
+		if jlinkSerial != "" {
+			t0hw := time.Now()
+			hwIDs.ChipUID = ReadChipUID(jlinkSerial)
+			hwIDs.Serial = ReadUICRSerial(jlinkSerial)
+			ficr := ReadFICRInfo(jlinkSerial)
+			hwIDs.FICRPart = ficr.FICRPart
+			hwIDs.FICRVariant = ficr.FICRVariant
+			hwIDs.FICRPackage = ficr.FICRPackage
+			hwIDs.FlashKB = ficr.FlashKB
+			hwIDs.RAMKB = ficr.RAMKB
+			hwIDs.BTAddr = ficr.BTAddr
+			if hwIDs.Serial != "" {
+				serialNumber = hwIDs.Serial
+				deviceID = hwIDs.Serial
+			} else if hwIDs.ChipUID != "" {
+				deviceID = hwIDs.ChipUID
+			}
+			idFields := 0
+			for _, v := range []string{hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant} {
+				if v != "" {
+					idFields++
 				}
-				limits := ""
-				if r.LowerLimit != nil && r.LowerLimit != "" {
-					limits += fmt.Sprintf("min:%v", r.LowerLimit)
-				}
-				if r.UpperLimit != nil && r.UpperLimit != "" {
-					if limits != "" {
-						limits += " "
+			}
+			idDetail := fmt.Sprintf("chip_uid=%s serial=%s bt=%s part=%s variant=%s",
+				hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant)
+			teardownResults = append(teardownResults, TeardownMeasured("hw_identity", "PASS",
+				idFields, 1, 5, "fields",
+				idDetail, int(time.Since(t0hw).Milliseconds())))
+		}
+
+		allResults := make([]TestResult, 0, len(setupResults)+len(results)+len(teardownResults))
+		allResults = append(allResults, setupResults...)
+		allResults = append(allResults, results...)
+		allResults = append(allResults, teardownResults...)
+		results = allResults
+
+		summary = FCTSummary{Total: len(results)}
+		for _, r := range results {
+			switch r.Verdict {
+			case "PASS":
+				summary.Pass++
+			case "FAIL":
+				summary.Fail++
+			case "SKIP":
+				summary.Skip++
+			}
+		}
+		if summary.Fail > 0 {
+			summary.Verdict = "FAIL"
+		} else {
+			summary.Verdict = "PASS"
+		}
+
+		fctData := FCTResults{
+			Timestamp:  now.Format(time.RFC3339),
+			Results:    results,
+			Summary:    summary,
+			GroupOrder: phaseGroupOrder(phase.ID),
+		}
+		fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
+		resultsFileName := fmt.Sprintf("%s_results.json", phase.ID)
+		if err := os.WriteFile(filepath.Join(runDir, resultsFileName), fctJSON, 0644); err != nil {
+			return fmt.Errorf("write results: %w", err)
+		}
+
+		var elapsed float64
+		for _, r := range results {
+			elapsed += float64(r.DurationMs) / 1000.0
+		}
+
+		manifest := RunManifest{
+			RunID:        runName,
+			Timestamp:    now.Format(time.RFC3339),
+			ProgramID:    ProgramID,
+			Stage:        phase.Stage,
+			Purpose:      phase.Purpose,
+			DeviceID:     deviceID,
+			SerialNumber: serialNumber,
+			HWIDs:        hwIDs,
+			Board:        *board,
+			Firmware:     FirstNonEmpty(meta["fw"], FwVersionString()),
+			FWHash:       HashAppHex,
+			Host:         StationID,
+			Operator:     StationOperator,
+			Location:     StationLocation,
+			PartNumber:   "OMI-CV1-NRF5340",
+			ProductName:  FirstNonEmpty(ProductName, "Omi CV1 Wearable"),
+			ReleaseVersion:   ReleaseVersionString(),
+			ReleaseID:        ReleaseIDString(),
+			ProgramReleaseID: ReleaseIDString(),
+			ProgramVer:       ProgramVersionString(),
+			StationVer:       StationVersionString(),
+			Overall:          summary.Verdict,
+			Passed:           summary.Pass,
+			Failed:       summary.Fail,
+			Skipped:      summary.Skip,
+			Total:        summary.Total,
+			ElapsedS:     elapsed,
+			Gates:        map[string]Gate{phase.Stage: {Verdict: summary.Verdict}},
+			FirmwareHashes: buildFirmwareHashes(),
+			Meta:         meta,
+		}
+
+		manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
+		if err := os.WriteFile(filepath.Join(runDir, "manifest.json"), manifestJSON, 0644); err != nil {
+			return fmt.Errorf("write manifest: %w", err)
+		}
+
+		fmt.Printf("\n%s\n", strings.Repeat("=", 50))
+		fmt.Printf("%s: %dP / %dF / %dS  Overall: %s\n", phase.Name, summary.Pass, summary.Fail, summary.Skip, summary.Verdict)
+		fmt.Printf("%s\n", strings.Repeat("=", 50))
+
+		for _, r := range results {
+			icon := map[string]string{"PASS": "P", "FAIL": "F", "SKIP": "S"}[r.Verdict]
+			if icon == "" {
+				icon = "?"
+			}
+			if *verbose {
+				detail := ""
+				if r.Measured != nil && r.Measured != "" {
+					detail = fmt.Sprintf("%v", r.Measured)
+					if r.Units != "" {
+						detail += " " + r.Units
 					}
-					limits += fmt.Sprintf("max:%v", r.UpperLimit)
+					limits := ""
+					if r.LowerLimit != nil && r.LowerLimit != "" {
+						limits += fmt.Sprintf("min:%v", r.LowerLimit)
+					}
+					if r.UpperLimit != nil && r.UpperLimit != "" {
+						if limits != "" {
+							limits += " "
+						}
+						limits += fmt.Sprintf("max:%v", r.UpperLimit)
+					}
+					if limits != "" {
+						detail += " (" + limits + ")"
+					}
 				}
-				if limits != "" {
-					detail += " (" + limits + ")"
+				if r.Detail != "" && detail == "" {
+					detail = r.Detail
 				}
-			}
-			if r.Detail != "" && detail == "" {
-				detail = r.Detail
-			}
-			if detail != "" {
-				fmt.Printf("  [%s] %-25s — %s\n", icon, r.TestID, detail)
+				if detail != "" {
+					fmt.Printf("  [%s] %-25s — %s\n", icon, r.TestID, detail)
+				} else {
+					fmt.Printf("  [%s] %s\n", icon, r.TestID)
+				}
 			} else {
 				fmt.Printf("  [%s] %s\n", icon, r.TestID)
 			}
-		} else {
-			fmt.Printf("  [%s] %s\n", icon, r.TestID)
 		}
 	}
 
+	uploadPath := runDir
 	if *noEncrypt {
 		fmt.Printf("\nRun dir: %s\n", runDir)
 	} else if AgePublicKey != "" {
@@ -485,9 +536,22 @@ func CmdRun(args []string) error {
 		}
 		fmt.Printf("Encrypted: %s\n", agePath)
 		os.RemoveAll(runDir)
+		uploadPath = agePath
 	} else {
 		fmt.Printf("\nRun dir: %s\n", runDir)
 		fmt.Println("WARNING: no age key — results saved in plaintext (dev mode)")
+	}
+
+	if !*noUpload && !*noEncrypt && AuthToken != "" && UploadURL != "" {
+		fmt.Println("\nUploading to server...")
+		uploadArgs := []string{"--file", uploadPath}
+		if *serverURL != "" {
+			uploadArgs = append(uploadArgs, "--server", *serverURL)
+		}
+		if err := CmdUpload(uploadArgs); err != nil {
+			fmt.Fprintf(os.Stderr, "  upload failed: %v\n", err)
+			fmt.Println("  (encrypted file preserved for manual upload)")
+		}
 	}
 
 	return nil
@@ -756,6 +820,10 @@ func phaseGroupOrder(phaseID string) []string {
 		return []string{"Setup", "Verify", "Microphone", "Audio Pipeline", "Teardown"}
 	case "slt":
 		return []string{"Setup", "Verify", "Audio Path", "Teardown"}
+	case "flash-golden":
+		return []string{"Setup", "Verify", "Firmware Flash", "Teardown"}
+	case "system":
+		return []string{"Setup", "Firmware Flash", "BLE Radio", "Audio Pipeline", "Time Sync", "Battery", "OTA Firmware Update", "Teardown"}
 	default:
 		return []string{"Setup", "Verify", "Teardown"}
 	}
