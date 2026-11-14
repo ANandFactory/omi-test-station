@@ -13,6 +13,7 @@ runs/
 !resources/audio/*.wav
 !cmd/*/embed/*.wav
 !cmd/*/embed/**/*.wav
+!phases/*/embed/**/*.wav
 
 # Firmware build artifacts (transient)
 firmware/3.0.*

@@ -83,10 +83,28 @@ func tarRunDir(runDir string) ([]byte, error) {
 		relPath := base + "/" + strings.TrimPrefix(path, runDir+string(os.PathSeparator))
 		relPath = filepath.ToSlash(relPath)
 
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			return tw.WriteHeader(&tar.Header{
+				Typeflag: tar.TypeSymlink,
+				Name:     relPath,
+				Linkname: target,
+				Mode:     0644,
+			})
+		}
+
+		realInfo, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+
 		header := &tar.Header{
 			Name: relPath,
 			Mode: 0644,
-			Size: info.Size(),
+			Size: realInfo.Size(),
 		}
 		if err := tw.WriteHeader(header); err != nil {
 			return err
