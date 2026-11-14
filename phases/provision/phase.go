@@ -56,48 +56,19 @@ func provisionTest(ctx *station.RunContext) ([]station.TestResult, map[string]st
 	if serial != "" {
 		fmt.Printf("  Chip UID:  %s\n", chipUID)
 		fmt.Printf("  Serial:    %s\n", serial)
-		fmt.Printf("  Status:    already provisioned — verifying identity\n\n")
-
-		var results []station.TestResult
-
-		results = append(results, station.VerifyMeasured("probe_jlink", "PASS",
-			jlink, jlink, jlink, "",
-			fmt.Sprintf("J-Link probe %s", jlink), 0))
-
-		uidVerdict := "PASS"
-		if chipUID == "" {
-			uidVerdict = "FAIL"
-		}
-		results = append(results, station.VerifyMeasured("read_chip_uid", uidVerdict,
-			chipUID, "", "", "",
-			fmt.Sprintf("FICR DEVICEID %s", chipUID), 0))
-
-		results = append(results, station.VerifyMeasured("read_uicr_serial", "PASS",
-			serial, serial, serial, "",
-			fmt.Sprintf("UICR magic 0x4F4D4931 + serial %s", serial), 0))
-
-		validFormat := strings.HasPrefix(serial, "DEV-") || strings.HasPrefix(serial, "OMI-")
-		fmtVerdict := "PASS"
-		if !validFormat {
-			fmtVerdict = "FAIL"
-		}
-		results = append(results, station.VerifyMeasured("serial_format", fmtVerdict,
-			serial, "", "", "",
-			fmt.Sprintf("Format check: prefix=%s", serial[:4]), 0))
-
-		meta := map[string]string{
-			"serial":   serial,
-			"chip_uid": chipUID,
-		}
-		return results, meta, nil
+	} else {
+		fmt.Printf("  Chip UID:  %s\n", chipUID)
+		fmt.Printf("  Serial:    (not provisioned)\n")
 	}
-
-	fmt.Printf("  Chip UID:  %s\n", chipUID)
-	fmt.Printf("  Serial:    (not provisioned)\n")
-	fmt.Printf("  Status:    running provisioning\n\n")
 
 	if ctx.ScriptsDir == "" {
 		return nil, nil, fmt.Errorf("no scripts directory — provisioning requires embedded scripts")
+	}
+
+	if serial != "" {
+		fmt.Printf("  Status:    re-provisioning via platform API (recover → mint → write)\n\n")
+	} else {
+		fmt.Printf("  Status:    new device — provisioning via platform API\n\n")
 	}
 
 	scriptPath := filepath.Join(ctx.ScriptsDir, "provision.py")

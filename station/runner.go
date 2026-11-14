@@ -85,6 +85,7 @@ type RunManifest struct {
 	Total          int               `json:"total"`
 	ElapsedS       float64           `json:"elapsed_s"`
 	Gates          map[string]Gate   `json:"gates"`
+	ResultsFile    string            `json:"results_file,omitempty"`
 	FirmwareHashes map[string]string `json:"firmware_hashes,omitempty"`
 	Meta           map[string]string `json:"meta,omitempty"`
 }
@@ -465,6 +466,7 @@ func CmdRun(args []string) error {
 			Skipped:        summary.Skip,
 			Total:          summary.Total,
 			ElapsedS:       elapsed,
+			ResultsFile:    fmt.Sprintf("%s_results.json", phase.ID),
 			Gates:          map[string]Gate{phase.Stage: {Verdict: summary.Verdict}},
 			FirmwareHashes: buildFirmwareHashes(),
 			Meta:           meta,

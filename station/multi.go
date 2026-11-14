@@ -347,8 +347,6 @@ func savePipelineReport(phasesResult []pipelineResult, verdict string, elapsed t
 	}
 	mergedJSON, _ := json.MarshalIndent(mergedResults, "", "  ")
 	os.WriteFile(filepath.Join(runDir, "manufacturing_results.json"), mergedJSON, 0644)
-	os.WriteFile(filepath.Join(runDir, "system_results.json"), mergedJSON, 0644)
-	os.WriteFile(filepath.Join(runDir, "fct_results.json"), mergedJSON, 0644)
 
 	manifest := RunManifest{
 		RunID:          runName,
@@ -373,6 +371,7 @@ func savePipelineReport(phasesResult []pipelineResult, verdict string, elapsed t
 		Skipped:        totalS,
 		Total:          totalP + totalF + totalS,
 		ElapsedS:       elapsed.Seconds(),
+		ResultsFile:    "manufacturing_results.json",
 		Gates:          gates,
 		FirmwareHashes: buildFirmwareHashes(),
 		Meta:           phaseRuns,
