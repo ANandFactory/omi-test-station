@@ -148,7 +148,6 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 }
 
 func (p *flashGoldenPhase) Doctor() {
-	station.CmdDoctor()
 }
 
 // Phase returns the legacy PhaseDefinition for backward compatibility.

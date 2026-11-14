@@ -94,7 +94,6 @@ func (p *acousticPhase) Run(ctx *station.RunContext) (*station.PhaseResult, erro
 }
 
 func (p *acousticPhase) Doctor() {
-	station.CmdDoctor()
 }
 
 // Phase returns the legacy PhaseDefinition for backward compatibility.

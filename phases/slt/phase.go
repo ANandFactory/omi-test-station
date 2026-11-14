@@ -95,7 +95,6 @@ func (p *sltPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 }
 
 func (p *sltPhase) Doctor() {
-	station.CmdDoctor()
 }
 
 // Phase returns the legacy PhaseDefinition for backward compatibility.

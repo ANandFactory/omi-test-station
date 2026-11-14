@@ -106,7 +106,7 @@ func (p *fctPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 }
 
 func (p *fctPhase) Doctor() {
-	station.CmdDoctor()
+	// No extra checks beyond station-level doctor
 }
 
 func groupOrder() []string {
