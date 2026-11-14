@@ -76,7 +76,7 @@ ldflags_for = $(BASE_LDFLAGS) \
         platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
         platform-anf-package-flash-golden platform-anf-package-omi-1 \
-        fw-build-fct fw-build-rf fw-build-acoustic fw-build-slt fw-build-all \
+        firmware-build-fct firmware-build-rf firmware-build-acoustic firmware-build-slt firmware-build-all \
         platform-anf-status platform-anf-releases platform-anf-release platform-anf-release-all \
         platform-anf-push platform-anf-build platform-anf-download platform-anf-run \
         platform-anf-programs-sync platform-anf-pipeline platform-anf-render platform-anf-upload
@@ -116,8 +116,8 @@ help:
 	@echo ""
 	@echo "─── Firmware ───"
 	@echo ""
-	@echo "  make fw-build-fct                   Build FCT from submodule + embed hex"
-	@echo "  make fw-build-all                   Build all 4 test firmwares"
+	@echo "  make firmware-build-fct              Build FCT test firmware + embed hex"
+	@echo "  make firmware-build-all             Build all 4 test firmwares"
 	@echo "  make update-golden-fw VERSION=3.0.18"
 	@echo ""
 	@echo "  make mode                           Show current build mode + vars"
@@ -301,11 +301,11 @@ doctor:
 # ============================================================================
 #  Firmware Build from Submodules
 # ============================================================================
-#   make fw-build-fct        Build FCT firmware + embed hex
-#   make fw-build-rf         Build RF firmware + embed hex
-#   make fw-build-acoustic   Build Acoustic firmware + embed hex
-#   make fw-build-slt        Build SLT firmware + embed hex
-#   make fw-build-all        Build all 4 test firmwares
+#   make firmware-build-fct        Build FCT test firmware + embed hex
+#   make firmware-build-rf         Build RF test firmware + embed hex
+#   make firmware-build-acoustic   Build Acoustic test firmware + embed hex
+#   make firmware-build-slt        Build SLT test firmware + embed hex
+#   make firmware-build-all        Build all 4 test firmwares
 #
 # Prerequisites: NCS v2.9.0 + Zephyr SDK 0.16.8 (see firmware/omi-fct-firmware/Makefile doctor)
 # Submodules: firmware/omi-{fct,rf,acoustic,slt}-firmware + firmware/omi-cv1-bsp
@@ -315,7 +315,7 @@ NCS_DIR_ABS := $(shell cd $(CURDIR)/../../omi/firmware/v2.9.0 2>/dev/null && pwd
 
 # Generic build rule: $(1)=phase name, $(2)=submodule dir, $(3)=embed dir
 define fw_build_phase
-fw-build-$(1):
+firmware-build-$(1):
 	@test -f "firmware/$(2)/Makefile" || { echo "ERROR: submodule not initialized — run: git submodule update --init"; exit 1; }
 	@test -d "$$(NCS_DIR_ABS)" || { echo "ERROR: NCS SDK not found — set NCS_DIR or install at ../../omi/firmware/v2.9.0"; exit 1; }
 	CMAKE_POLICY_VERSION_MINIMUM=3.5 $$(MAKE) -C firmware/$(2) build BSP_DIR=$$(BSP_DIR_ABS) NCS_DIR=$$(NCS_DIR_ABS)
@@ -331,7 +331,7 @@ $(eval $(call fw_build_phase,rf,omi-rf-firmware))
 $(eval $(call fw_build_phase,acoustic,omi-acoustic-firmware))
 $(eval $(call fw_build_phase,slt,omi-slt-firmware))
 
-fw-build-all: fw-build-fct fw-build-rf fw-build-acoustic fw-build-slt
+firmware-build-all: firmware-build-fct firmware-build-rf firmware-build-acoustic firmware-build-slt
 
 # ============================================================================
 #  Firmware Embedding

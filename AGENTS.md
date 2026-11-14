@@ -130,8 +130,8 @@ Builder runs on triassic-4, fetches from VPS bare repo (`ssh://vps/home/claude/g
 
 | Change | Edit | Rebuild |
 |--------|------|---------|
-| Test threshold (FCT) | `firmware/omi-fct-firmware/src/bom.h` | `make fw-build-fct && make local-build PHASE=fct` |
-| UART test logic | `firmware/omi-<phase>-firmware/src/` | `make fw-build-<phase> && make local-build PHASE=<phase>` |
+| Test threshold (FCT) | `firmware/omi-fct-firmware/src/bom.h` | `make firmware-build-fct && make local-build PHASE=fct` |
+| UART test logic | `firmware/omi-<phase>-firmware/src/` | `make firmware-build-<phase> && make local-build PHASE=<phase>` |
 | BLE host tests (RF) | `cmd/omi-rf/embed/scripts/ble_mfg_suite.py` | `make local-build PHASE=rf` |
 | System test scripts | `cmd/omi-system/embed/scripts/` | `make local-build PHASE=system` |
 | Station library (Go) | `station/*.go` | `make local-build PHASE=<phase>` |
@@ -147,7 +147,7 @@ Builder runs on triassic-4, fetches from VPS bare repo (`ssh://vps/home/claude/g
 | omi-slt-firmware | `firmware/omi-slt-firmware/` |
 | omi-cv1-bsp | `firmware/omi-cv1-bsp/` (shared board def + Opus) |
 
-Build: `make fw-build-<phase>` (needs NCS v2.9.0 + Zephyr SDK 0.16.8)
+Build: `make firmware-build-<phase>` (needs NCS v2.9.0 + Zephyr SDK 0.16.8)
 
 ## Hardware Testing
 
