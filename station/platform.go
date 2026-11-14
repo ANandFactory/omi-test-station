@@ -1,6 +1,9 @@
 package station
 
 import (
+	"fmt"
+	"os"
+	"strings"
 	"sync"
 
 	anf "anandfactory/sdk"
@@ -13,6 +16,29 @@ var (
 
 func IsPlatformMode() bool {
 	return BuildMode == "platform"
+}
+
+// ValidatePlatformVars checks that all required ANF_ vars are set in platform mode.
+// Call at startup before any platform operations. Exits with error if any are missing.
+func ValidatePlatformVars() {
+	if !IsPlatformMode() {
+		return
+	}
+	required := map[string]string{
+		"ANF_TOKEN":      ANFToken,
+		"ANF_PUBLIC_KEY":  ANFPublicKey,
+		"ANF_PROGRAM_ID":  ANFProgramID,
+	}
+	var missing []string
+	for name, val := range required {
+		if val == "" {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		fmt.Fprintf(os.Stderr, "FATAL: platform mode requires these vars (got empty): %s\n", strings.Join(missing, ", "))
+		os.Exit(1)
+	}
 }
 
 func Platform() *anf.Client {

@@ -41,6 +41,13 @@ ANF_PROGRAM_ID   ?=
 ANF_PRODUCT_ID   ?= a503ef31-8b58-4b47-a693-8e2075728b71
 ANF_REVISION_ID  ?= ab97a79f-52ad-43d6-a115-ba89e9a53835
 
+# Platform mode: fail fast if required vars are missing
+ifeq ($(BUILD_MODE),platform)
+  $(if $(ANF_TOKEN),,$(error ANF_TOKEN required in platform mode))
+  $(if $(ANF_PUBLIC_KEY),,$(error ANF_PUBLIC_KEY required in platform mode))
+  $(if $(filter DEV,$(STATION_ID)),$(error STATION_ID cannot be DEV in platform mode),)
+endif
+
 BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.StationID=$(STATION_ID)' \
   -X '$(GOMOD)/station.StationLocation=$(STATION_LOCATION)' \

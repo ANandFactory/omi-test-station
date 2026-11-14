@@ -16,6 +16,7 @@ type PhaseDefinition struct {
 }
 
 func RunMulti(binaryName string, phases []PhaseDefinition) {
+	ValidatePlatformVars()
 	if IsPlatformMode() {
 		for i := range phases {
 			phases[i].Config.StationOnly = true

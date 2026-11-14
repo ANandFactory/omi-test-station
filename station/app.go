@@ -8,6 +8,7 @@ import (
 )
 
 func Run(phase PhaseConfig, app, net []byte) {
+	ValidatePlatformVars()
 	if IsPlatformMode() {
 		phase.StationOnly = true
 	}
