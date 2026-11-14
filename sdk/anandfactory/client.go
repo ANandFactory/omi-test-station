@@ -31,6 +31,9 @@ import (
 	"time"
 )
 
+// DefaultBaseURL is the production AnandFactory platform URL.
+const DefaultBaseURL = "https://platform.anandfactory.com"
+
 // Client is the AnandFactory platform API client. Use New to create one.
 type Client struct {
 	baseURL   string
@@ -40,7 +43,11 @@ type Client struct {
 
 // New creates a client for the given server URL and auth token.
 // The token can be a platform admin token (pa_...), org token, or station token (st_...).
+// Pass an empty baseURL to use DefaultBaseURL.
 func New(baseURL, token string) *Client {
+	if baseURL == "" {
+		baseURL = DefaultBaseURL
+	}
 	hc := &http.Client{Timeout: 10 * time.Minute}
 	t := newTransport(token, hc.Transport)
 	return &Client{

@@ -43,7 +43,7 @@ func ValidatePlatformVars() {
 
 func Platform() *anf.Client {
 	platformOnce.Do(func() {
-		if ANFBaseURL != "" && ANFToken != "" {
+		if ANFToken != "" {
 			platformClient = anf.New(ANFBaseURL, ANFToken).
 				WithUserAgent("omi-test-station/" + Version).
 				WithRetryPolicy(anf.DefaultRetryPolicy())
