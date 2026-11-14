@@ -15,6 +15,7 @@ import (
 )
 
 var LastRunDir string
+var LastRunVerdict string
 var InPipeline bool
 
 type TestResult struct {
@@ -419,6 +420,7 @@ func CmdRun(args []string) error {
 		} else {
 			summary.Verdict = "PASS"
 		}
+		LastRunVerdict = summary.Verdict
 
 		fctData := FCTResults{
 			Timestamp:  now.Format(time.RFC3339),

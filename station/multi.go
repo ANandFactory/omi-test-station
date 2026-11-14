@@ -180,6 +180,7 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 		fmt.Printf("[%d/%d] %s\n", i+1, len(phases), p.Config.Name)
 		fmt.Println(strings.Repeat("-", 40))
 
+		LastRunVerdict = ""
 		phaseErr := CmdRun(args)
 
 		dur := time.Since(phaseStart)
@@ -195,6 +196,11 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 			r.Error = phaseErr.Error()
 			allPass = false
 			failedAt = i
+		} else if LastRunVerdict == "FAIL" {
+			r.Verdict = "FAIL"
+			r.Error = "test failures detected"
+			allPass = false
+			failedAt = i
 		} else {
 			r.Verdict = "PASS"
 		}
@@ -202,7 +208,7 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 		results = append(results, r)
 		fmt.Println()
 
-		if phaseErr != nil {
+		if r.Verdict == "FAIL" {
 			fmt.Printf("  %s FAILED — stopping pipeline.\n\n", p.Config.Name)
 			break
 		}
@@ -342,6 +348,7 @@ func savePipelineReport(phasesResult []pipelineResult, verdict string, elapsed t
 	mergedJSON, _ := json.MarshalIndent(mergedResults, "", "  ")
 	os.WriteFile(filepath.Join(runDir, "manufacturing_results.json"), mergedJSON, 0644)
 	os.WriteFile(filepath.Join(runDir, "system_results.json"), mergedJSON, 0644)
+	os.WriteFile(filepath.Join(runDir, "fct_results.json"), mergedJSON, 0644)
 
 	manifest := RunManifest{
 		RunID:          runName,
