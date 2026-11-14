@@ -497,10 +497,10 @@ AF_STATION    := $(call station_id,$(STATION))
 # Standard phases (excludes mfg — separate binary)
 AF_PHASES     := provision fct rf acoustic slt system flash-golden
 
-# Build command template — the builder expands these Go template vars.
-# StationID/Location/Operator come from builder env vars (auto-injected).
-AF_BUILD_CMD   = make package-$(1) OUTPUT_PATH={{.OutputPath}} GOOS={{.GOOS}} GOARCH={{.GOARCH}} BUILD_MODE=platform ANF_TOKEN={{.AuthToken}} ANF_PUBLIC_KEY={{.AgePublic}}
-AF_BUILD_CMD_MFG = make package-omi-1 OUTPUT_PATH={{.OutputPath}} GOOS={{.GOOS}} GOARCH={{.GOARCH}} BUILD_MODE=platform ANF_TOKEN={{.AuthToken}} ANF_PUBLIC_KEY={{.AgePublic}}
+# Build command template — builder injects ANF_* and STATION_* as env vars.
+# Only OUTPUT_PATH (template var) and BUILD_MODE (our decision) are explicit.
+AF_BUILD_CMD   = make package-$(1) OUTPUT_PATH={{.OutputPath}} BUILD_MODE=platform
+AF_BUILD_CMD_MFG = make package-omi-1 OUTPUT_PATH={{.OutputPath}} BUILD_MODE=platform
 
 af-status:
 	@echo "=== Omi CV1 — AnandFactory Programs ==="
