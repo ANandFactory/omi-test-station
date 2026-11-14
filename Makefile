@@ -8,6 +8,7 @@
 #   make local-run-all           Run all phases
 
 VERSIONS_FILE := versions.json
+PLATFORM_FILE := platform.json
 STATION_VER  ?= $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['station'])" 2>/dev/null || echo "dev")
 FW_VERSION   ?= $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['firmware'])" 2>/dev/null || echo "dev")
 GOMOD        := omi-test-station
@@ -20,13 +21,13 @@ GOARCH       ?=
 phase_ver = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['phases'].get('$(1)','dev'))" 2>/dev/null || echo "dev")
 
 # Read per-phase program ID: $(call program_id,<phase>)
-program_id = $(shell python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['programs'].get('$(1)',''))" 2>/dev/null)
+program_id = $(shell python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['programs'].get('$(1)',''))" 2>/dev/null)
 
 # Read platform config: $(call platform,<field>)
-platform = $(shell python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['platform']['$(1)'])" 2>/dev/null)
+platform = $(shell python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['$(1)'])" 2>/dev/null)
 
 # Read station ID: $(call station_id,<name>)
-station_id = $(shell python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['platform']['stations']['$(1)'])" 2>/dev/null)
+station_id = $(shell python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['stations']['$(1)'])" 2>/dev/null)
 
 # Station identity — injected at build time via -ldflags
 # Defaults enable zero-friction local dev: `make local-run PHASE=fct` just works.
@@ -39,9 +40,9 @@ ANF_BASE_URL     ?=
 ANF_TOKEN        ?=
 ANF_PUBLIC_KEY   ?=
 ANF_PROGRAM_ID   ?=
-ANF_PRODUCT_ID   ?= a503ef31-8b58-4b47-a693-8e2075728b71
-ANF_REVISION_ID  ?= ab97a79f-52ad-43d6-a115-ba89e9a53835
-ANF_STT_PROVIDER ?= $(shell python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)')).get('ai',{}).get('stt_provider',''))" 2>/dev/null)
+ANF_PRODUCT_ID   ?= $(call platform,product_id)
+ANF_REVISION_ID  ?= $(call platform,revision_id)
+ANF_STT_PROVIDER ?= $(shell python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)')).get('ai',{}).get('stt_provider',''))" 2>/dev/null)
 
 # Platform mode: fail fast if required vars are missing
 ifeq ($(BUILD_MODE),platform)
@@ -523,7 +524,7 @@ qualify:
 #  ANF Platform (AnandFactory)
 # ============================================================================
 #
-# All platform config in versions.json → platform section.
+# Platform config in platform.json, versions in versions.json.
 # Builder injects all ANF_* env vars automatically (de1846c).
 #
 # Workflow:
@@ -557,7 +558,7 @@ platform-anf-status:
 	@printf "  %-14s %-38s %-10s %s\n" "PHASE" "PROGRAM_ID" "LATEST" "STATUS"
 	@printf "  %-14s %-38s %-10s %s\n" "-----" "----------" "------" "------"
 	@for phase in $(ANF_PHASES) mfg; do \
-		pid=$$(python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['programs'].get('$$phase',''))" 2>/dev/null); \
+		pid=$$(python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['programs'].get('$$phase',''))" 2>/dev/null); \
 		if [ -z "$$pid" ]; then \
 			printf "  %-14s %-38s %-10s %s\n" "$$phase" "(not registered)" "—" "—"; \
 			continue; \
@@ -600,7 +601,7 @@ platform-anf-release-all:
 	echo "Commit: $$REF"; \
 	for phase in $(ANF_PHASES); do \
 		echo ""; echo "=== Releasing $$phase $(VERSION) ==="; \
-		pid=$$(python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['programs']['$$phase'])" 2>/dev/null); \
+		pid=$$(python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['programs']['$$phase'])" 2>/dev/null); \
 		RID=$$($(ANF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" 2>&1 \
 			| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
 		test -n "$$RID" || { echo "  Skipped (exists?)"; continue; }; \
@@ -644,7 +645,7 @@ platform-anf-run:
 platform-anf-programs-sync:
 	@echo "=== Syncing build configs to platform ==="
 	@for phase in $(ANF_PHASES); do \
-		pid=$$(python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['programs']['$$phase'])" 2>/dev/null); \
+		pid=$$(python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['programs']['$$phase'])" 2>/dev/null); \
 		echo "  $$phase ($$pid):"; \
 		$(ANF_CLI) programs update "$$pid" \
 			"repo_url=$(ANF_REPO)" "repo_ref=$(ANF_REF)" \

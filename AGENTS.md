@@ -185,13 +185,12 @@ APPROTECT-safe nRF5340 flash:
 | T5838 AAD silences mic in quiet | Acoustic/SLT/System | Play speech WAV; SKIP on 0 frames |
 | BLE advertising window is 20s | RF/SLT/System | Reset via nrfjprog before scan |
 
-## Versioning
+## Config Files
 
-All in `versions.json`:
-- `phases.*` — per-phase program version
-- `programs.*` — program IDs on platform
-- `station` — shared library version
-- `firmware` — firmware version for embedded hex
+| File | Contents | Who edits |
+|------|----------|-----------|
+| `versions.json` | Station version, firmware version, per-phase versions | Dev (bump on release) |
+| `platform.json` | Program IDs, station IDs, product/revision IDs, repo URL, AI providers | Platform ops (rarely) |
 
 ## Formatting
 
