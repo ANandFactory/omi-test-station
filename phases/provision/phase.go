@@ -37,6 +37,23 @@ func Phase() station.PhaseDefinition {
 }
 
 func provisionTest(ctx *station.RunContext) ([]station.TestResult, map[string]string, error) {
+	jlink := ctx.JLink
+	if jlink == "" {
+		jlink, _ = station.DetectJLink()
+	}
+	if jlink != "" {
+		if serial := station.ReadUICRSerial(jlink); serial != "" {
+			fmt.Printf("=== Device Provisioning ===\n")
+			fmt.Printf("  Device already provisioned: %s\n", serial)
+			fmt.Println("  Skipping provisioning (UICR serial present)")
+			fmt.Println()
+			return []station.TestResult{
+				station.VerifyMeasured("provision_check", "PASS", serial, serial, serial, "",
+					fmt.Sprintf("Already provisioned — %s", serial), 0),
+			}, map[string]string{"serial": serial}, nil
+		}
+	}
+
 	if ctx.ScriptsDir == "" {
 		return nil, nil, fmt.Errorf("no scripts directory — provisioning requires embedded scripts")
 	}
