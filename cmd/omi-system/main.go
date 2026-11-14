@@ -141,6 +141,9 @@ func stationEnv(runsDir, fwDir string) []string {
 	if fwDir != "" {
 		env = append(env, "OMI_FW_DIR="+fwDir)
 	}
+	if exe, err := os.Executable(); err == nil {
+		env = append(env, "OMI_BINARY="+exe)
+	}
 	return env
 }
 

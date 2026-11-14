@@ -15,11 +15,12 @@ var (
 	Version         string // program + station version (e.g. "2.1.0")
 
 	// Platform
-	BuildMode     string // "platform" enables ANF_ features; empty or "local" = dev mode
-	ANFBaseURL    string // platform base URL (e.g. "https://platform.anandfactory.com")
-	ANFProgramID  string // AnandFactory program UUID
-	ANFToken      string // platform auth token
-	ANFPublicKey  string // age X25519 public key for result encryption
-	ANFProductID  string // product UUID (provisioning)
-	ANFRevisionID string // revision UUID (provisioning)
+	BuildMode      string // "platform" enables ANF_ features; empty or "local" = dev mode
+	ANFBaseURL     string // platform base URL (e.g. "https://platform.anandfactory.com")
+	ANFProgramID   string // AnandFactory program UUID
+	ANFToken       string // platform auth token
+	ANFPublicKey   string // age X25519 public key for result encryption
+	ANFProductID   string // product UUID (provisioning)
+	ANFRevisionID  string // revision UUID (provisioning)
+	ANFSTTProvider string // AI STT provider UUID for transcription
 )

@@ -80,6 +80,11 @@ func Run(phase PhaseConfig, app, net []byte) {
 			fmt.Fprintf(os.Stderr, "releases: %v\n", err)
 			os.Exit(1)
 		}
+	case "transcribe":
+		if err := CmdTranscribe(args); err != nil {
+			fmt.Fprintf(os.Stderr, "transcribe: %v\n", err)
+			os.Exit(1)
+		}
 	case "ports":
 		if err := CmdPorts(); err != nil {
 			fmt.Fprintf(os.Stderr, "ports: %v\n", err)

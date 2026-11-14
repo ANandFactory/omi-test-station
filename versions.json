@@ -21,6 +21,9 @@
     "flash-golden": "c5d1347c-f0b6-45db-aa51-3073c2a6b82e",
     "mfg": "2dfa1489-56c3-4b68-a0d1-a3874287bac5"
   },
+  "ai": {
+    "stt_provider": "1c3b89df-deaf-4a1e-afee-de5aac28d22c"
+  },
   "platform": {
     "base_url": "https://platform.anandfactory.com",
     "product_id": "a503ef31-8b58-4b47-a693-8e2075728b71",

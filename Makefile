@@ -41,6 +41,7 @@ ANF_PUBLIC_KEY   ?=
 ANF_PROGRAM_ID   ?=
 ANF_PRODUCT_ID   ?= a503ef31-8b58-4b47-a693-8e2075728b71
 ANF_REVISION_ID  ?= ab97a79f-52ad-43d6-a115-ba89e9a53835
+ANF_STT_PROVIDER ?= $(shell python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)')).get('ai',{}).get('stt_provider',''))" 2>/dev/null)
 
 # Platform mode: fail fast if required vars are missing
 ifeq ($(BUILD_MODE),platform)
@@ -59,7 +60,8 @@ BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.ANFToken=$(ANF_TOKEN)' \
   -X '$(GOMOD)/station.ANFPublicKey=$(ANF_PUBLIC_KEY)' \
   -X '$(GOMOD)/station.ANFProductID=$(ANF_PRODUCT_ID)' \
-  -X '$(GOMOD)/station.ANFRevisionID=$(ANF_REVISION_ID)'
+  -X '$(GOMOD)/station.ANFRevisionID=$(ANF_REVISION_ID)' \
+  -X '$(GOMOD)/station.ANFSTTProvider=$(ANF_STT_PROVIDER)'
 
 ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.ANFProgramID=$(if $(ANF_PROGRAM_ID),$(ANF_PROGRAM_ID),$(call program_id,$(1)))' \

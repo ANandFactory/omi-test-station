@@ -73,6 +73,11 @@ func RunMulti(binaryName string, phases []PhaseDefinition) {
 		for _, p := range phases {
 			fmt.Printf("  %-20s %s\n", p.Config.ID, p.Config.FullName)
 		}
+	case "transcribe":
+		if err := CmdTranscribe(args); err != nil {
+			fmt.Fprintf(os.Stderr, "transcribe: %v\n", err)
+			os.Exit(1)
+		}
 	case "ports":
 		if err := CmdPorts(); err != nil {
 			fmt.Fprintf(os.Stderr, "ports: %v\n", err)

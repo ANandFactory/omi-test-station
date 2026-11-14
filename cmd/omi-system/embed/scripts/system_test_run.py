@@ -90,8 +90,7 @@ OMI_FEATURE_OFFLINE_STORAGE = (1 << 6)
 
 REFERENCE_KEYWORDS = ["goal", "personal computers", "proud", "family", "friends", "ship"]
 
-AF_STT_PROVIDER = "1c3b89df-deaf-4a1e-afee-de5aac28d22c"
-AF_STT_PROGRAM  = "e0da1973-c3e2-412f-8d00-8c5d3223d0d9"
+OMI_BINARY = os.environ.get("OMI_BINARY", "")
 
 
 def decode_opus_frames_to_wav(frames_data, output_path):
@@ -124,23 +123,25 @@ def decode_opus_frames_to_wav(frames_data, output_path):
 
 
 def transcribe_wav(wav_path, language="en"):
-    """Transcribe WAV via AnandFactory platform STT (HighPerfASR)."""
+    """Transcribe WAV via platform STT using the parent Go binary."""
+    if not OMI_BINARY:
+        return {"text": "", "word_count": 0, "error": "OMI_BINARY not set (no transcription available)"}
     try:
         result = subprocess.run(
-            ["anandfactory", "ai", "transcribe", AF_STT_PROVIDER, AF_STT_PROGRAM, wav_path],
-            capture_output=True, text=True, timeout=45
+            [OMI_BINARY, "transcribe", wav_path],
+            capture_output=True, text=True, timeout=60
         )
         if result.returncode == 0:
             data = json.loads(result.stdout)
             text = data.get("text", "").strip()
             return {"text": text, "word_count": len(text.split()) if text else 0}
-        return {"text": "", "word_count": 0, "error": f"Platform STT failed: {result.stderr[:200]}"}
+        return {"text": "", "word_count": 0, "error": f"Transcribe failed: {result.stderr[:200]}"}
     except subprocess.TimeoutExpired:
-        return {"text": "", "word_count": 0, "error": "Platform STT timed out (45s)"}
+        return {"text": "", "word_count": 0, "error": "Transcribe timed out (60s)"}
     except FileNotFoundError:
-        return {"text": "", "word_count": 0, "error": "anandfactory CLI not found"}
+        return {"text": "", "word_count": 0, "error": f"Binary not found: {OMI_BINARY}"}
     except json.JSONDecodeError:
-        return {"text": "", "word_count": 0, "error": "Platform STT returned invalid JSON"}
+        return {"text": "", "word_count": 0, "error": "Transcribe returned invalid JSON"}
     except Exception as e:
         return {"text": "", "word_count": 0, "error": str(e)}
 
