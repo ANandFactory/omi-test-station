@@ -120,7 +120,7 @@ make platform-anf-release-all VERSION=v3.0.0          # release all phases
 make platform-anf-build PHASE=fct                     # trigger build
 make platform-anf-download PHASE=fct                  # download binary
 make platform-anf-upload RUN_DIR=runs/...             # upload results
-make platform-anf-render RUN_DIR=runs/...             # render WATS report locally
+make report-preview RUN_DIR=runs/...                  # preview ANF report locally
 make platform-anf-programs-sync                        # sync build configs to platform
 ```
 

@@ -79,7 +79,8 @@ ldflags_for = $(BASE_LDFLAGS) \
         firmware-build-fct firmware-build-rf firmware-build-acoustic firmware-build-slt firmware-build-all \
         platform-anf-status platform-anf-releases platform-anf-release platform-anf-release-all \
         platform-anf-push platform-anf-build platform-anf-download platform-anf-run \
-        platform-anf-programs-sync platform-anf-pipeline platform-anf-render platform-anf-upload
+        platform-anf-programs-sync platform-anf-pipeline platform-anf-upload \
+        report-preview
 
 # ============================================================================
 #  Help
@@ -113,6 +114,12 @@ help:
 	@echo "  make platform-anf-programs-sync              Sync build configs to platform"
 	@echo "  make platform-anf-upload RUN_DIR=runs/..."
 	@echo "                                      Upload test results"
+	@echo ""
+	@echo "─── Report ───"
+	@echo ""
+	@echo "  make report-preview                 Preview ANF report from latest run"
+	@echo "  make report-preview RUN_DIR=runs/..."
+	@echo "                                      Preview ANF report from specific run"
 	@echo ""
 	@echo "─── Firmware ───"
 	@echo ""
@@ -633,10 +640,10 @@ platform-anf-pipeline:
 
 RUN_DIR ?=
 
-platform-anf-render:
+report-preview:
 	@RD="$(or $(RUN_DIR),$(shell ls -dt runs/*/ 2>/dev/null | head -1))"; \
-	test -n "$$RD" || { echo "No runs. Usage: make platform-anf-render RUN_DIR=runs/..."; exit 1; }; \
-	echo "=== Rendering: $$RD ==="; \
+	test -n "$$RD" || { echo "No runs. Usage: make report-preview RUN_DIR=runs/..."; exit 1; }; \
+	echo "=== Preview ANF report: $$RD ==="; \
 	$(ANF_CLI) reports render "$$RD"
 
 platform-anf-upload:
