@@ -37,29 +37,70 @@ func Phase() station.PhaseDefinition {
 }
 
 func provisionTest(ctx *station.RunContext) ([]station.TestResult, map[string]string, error) {
+	fmt.Printf("=== Device Provisioning ===\n")
+	fmt.Printf("  Program: %s\n", station.ProgramVersionString())
+	fmt.Printf("  Station: %s\n", station.StationVersionString())
+	fmt.Println()
+
 	jlink := ctx.JLink
 	if jlink == "" {
 		jlink, _ = station.DetectJLink()
 	}
-	if jlink != "" {
-		if serial := station.ReadUICRSerial(jlink); serial != "" {
-			fmt.Printf("=== Device Provisioning ===\n")
-			fmt.Printf("  Device already provisioned: %s\n", serial)
-			fmt.Println("  Skipping provisioning (UICR serial present)")
-			fmt.Println()
-			return []station.TestResult{
-				station.VerifyMeasured("provision_check", "PASS", serial, serial, serial, "",
-					fmt.Sprintf("Already provisioned — %s", serial), 0),
-			}, map[string]string{"serial": serial}, nil
-		}
+	if jlink == "" {
+		return nil, nil, fmt.Errorf("no J-Link probe detected")
 	}
+
+	chipUID := station.ReadChipUID(jlink)
+	serial := station.ReadUICRSerial(jlink)
+
+	if serial != "" {
+		fmt.Printf("  Chip UID:  %s\n", chipUID)
+		fmt.Printf("  Serial:    %s\n", serial)
+		fmt.Printf("  Status:    already provisioned — verifying identity\n\n")
+
+		var results []station.TestResult
+
+		results = append(results, station.VerifyMeasured("probe_jlink", "PASS",
+			jlink, jlink, jlink, "",
+			fmt.Sprintf("J-Link probe %s", jlink), 0))
+
+		uidVerdict := "PASS"
+		if chipUID == "" {
+			uidVerdict = "FAIL"
+		}
+		results = append(results, station.VerifyMeasured("read_chip_uid", uidVerdict,
+			chipUID, "", "", "",
+			fmt.Sprintf("FICR DEVICEID %s", chipUID), 0))
+
+		results = append(results, station.VerifyMeasured("read_uicr_serial", "PASS",
+			serial, serial, serial, "",
+			fmt.Sprintf("UICR magic 0x4F4D4931 + serial %s", serial), 0))
+
+		validFormat := strings.HasPrefix(serial, "DEV-") || strings.HasPrefix(serial, "OMI-")
+		fmtVerdict := "PASS"
+		if !validFormat {
+			fmtVerdict = "FAIL"
+		}
+		results = append(results, station.VerifyMeasured("serial_format", fmtVerdict,
+			serial, "", "", "",
+			fmt.Sprintf("Format check: prefix=%s", serial[:4]), 0))
+
+		meta := map[string]string{
+			"serial":   serial,
+			"chip_uid": chipUID,
+		}
+		return results, meta, nil
+	}
+
+	fmt.Printf("  Chip UID:  %s\n", chipUID)
+	fmt.Printf("  Serial:    (not provisioned)\n")
+	fmt.Printf("  Status:    running provisioning\n\n")
 
 	if ctx.ScriptsDir == "" {
 		return nil, nil, fmt.Errorf("no scripts directory — provisioning requires embedded scripts")
 	}
 
 	scriptPath := filepath.Join(ctx.ScriptsDir, "provision.py")
-
 	pyArgs := []string{"-I", scriptPath}
 
 	env := os.Environ()
@@ -88,11 +129,6 @@ func provisionTest(ctx *station.RunContext) ([]station.TestResult, map[string]st
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Dir = ctx.ScriptsDir
-
-	fmt.Printf("=== Device Provisioning ===\n")
-	fmt.Printf("  Program: %s\n", station.ProgramVersionString())
-	fmt.Printf("  Station: %s\n", station.StationVersionString())
-	fmt.Println()
 
 	if err := cmd.Run(); err != nil {
 		return nil, nil, err
