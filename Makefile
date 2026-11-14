@@ -38,8 +38,8 @@ ANF_BASE_URL     ?=
 ANF_TOKEN        ?=
 ANF_PUBLIC_KEY   ?=
 ANF_PROGRAM_ID   ?=
-ANF_PRODUCT_ID   ?= $(call platform,product_id)
-ANF_REVISION_ID  ?= $(call platform,revision_id)
+ANF_PRODUCT_ID   := $(or $(ANF_PRODUCT_ID),$(call platform,product_id))
+ANF_REVISION_ID  := $(or $(ANF_REVISION_ID),$(call platform,revision_id))
 ANF_STT_PROVIDER ?= $(shell python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)')).get('ai',{}).get('stt_provider',''))" 2>/dev/null)
 
 # Platform mode: fail fast if required vars are missing
