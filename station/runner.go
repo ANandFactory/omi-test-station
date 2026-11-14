@@ -423,6 +423,8 @@ func CmdRun(args []string) error {
 		}
 		LastRunVerdict = summary.Verdict
 
+		assignTestGroups(results)
+
 		fctData := FCTResults{
 			Timestamp:  now.Format(time.RFC3339),
 			Results:    results,
@@ -826,6 +828,52 @@ func phaseGroupOrder(phaseID string) []string {
 		return []string{"Setup", "Firmware Flash", "BLE Radio", "Audio Pipeline", "Time Sync", "Battery", "OTA Firmware Update", "Teardown"}
 	default:
 		return []string{"Setup", "Verify", "Teardown"}
+	}
+}
+
+var testIDGroupMap = map[string]string{
+	"flash_id": "SPI NOR Flash", "flash_rw": "SPI NOR Flash", "flash_write_speed": "SPI NOR Flash", "flash_read_speed": "SPI NOR Flash",
+	"sd_detect": "SD Card", "sd_rw": "SD Card", "sd_write_speed": "SD Card", "sd_read_speed": "SD Card",
+	"imu_id": "IMU Sensor", "imu_accel": "IMU Sensor",
+	"mic_noisefloor": "Microphone", "mic_alive": "Microphone", "mic_hum": "Microphone",
+	"battery_v": "Battery", "battery_chg": "Battery",
+	"ble_addr": "BLE Radio", "ble_scan": "BLE Radio", "ble_throughput": "BLE Radio",
+	"ble_per": "BLE Radio", "ble_stability": "BLE Radio", "ble_bond": "BLE Radio",
+	"ble_phy": "BLE Radio", "rfsw": "BLE Radio",
+	"wifi_scan": "WiFi Radio", "wifi_ssid": "WiFi Radio",
+	"led_rgb": "Peripherals", "motor_vib": "Peripherals", "button": "Peripherals",
+	"bom_mcu": "BOM", "bom_wifi_mac": "BOM",
+	"flash_golden_base": "Firmware Flash", "flash_target": "Firmware Flash",
+	"flash_app_core": "Firmware Flash", "flash_net_core": "Firmware Flash",
+	"uicr_preserved": "Firmware Flash",
+	"ble_audio_stream": "Audio Pipeline", "ble_time_sync": "Time Sync", "ble_battery": "Battery",
+	"ble_advertising": "BLE Radio", "ble_gatt_discovery": "BLE Radio", "ble_dis": "BLE Radio",
+	"offline_audio_sync": "Audio Pipeline",
+	"ota_forward": "OTA Firmware Update", "ota_backward": "OTA Firmware Update",
+	"boot_log": "Boot & UART",
+}
+
+var testPrefixGroupMap = map[string]string{
+	"flash": "SPI NOR Flash", "sd": "SD Card", "imu": "IMU Sensor",
+	"mic": "Microphone", "battery": "Battery", "ble": "BLE Radio",
+	"rfsw": "BLE Radio", "wifi": "WiFi Radio",
+	"led": "Peripherals", "motor": "Peripherals", "button": "Peripherals",
+	"ota": "OTA Firmware Update", "boot": "Boot & UART", "bom": "BOM",
+}
+
+func assignTestGroups(results []TestResult) {
+	for i := range results {
+		if results[i].Group != "" {
+			continue
+		}
+		if g, ok := testIDGroupMap[results[i].TestID]; ok {
+			results[i].Group = g
+			continue
+		}
+		prefix := strings.Split(results[i].TestID, "_")[0]
+		if g, ok := testPrefixGroupMap[prefix]; ok {
+			results[i].Group = g
+		}
 	}
 }
 

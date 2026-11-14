@@ -2,6 +2,7 @@ package provision
 
 import (
 	"embed"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -71,6 +72,10 @@ func provisionTest(ctx *station.RunContext) ([]station.TestResult, map[string]st
 		fmt.Printf("  Status:    new device — provisioning via platform API\n\n")
 	}
 
+	// provision.py writes results to OMI_RUNS_DIR; point it at ctx.RunDir's parent
+	// so we can find and read back the results
+	pyRunsDir := filepath.Dir(ctx.RunDir)
+
 	scriptPath := filepath.Join(ctx.ScriptsDir, "provision.py")
 	pyArgs := []string{"-I", scriptPath}
 
@@ -88,6 +93,7 @@ func provisionTest(ctx *station.RunContext) ([]station.TestResult, map[string]st
 		"OMI_PROGRAM_VERSION":  station.ProgramVersionString(),
 		"OMI_RELEASE_VERSION":  station.ReleaseVersionString(),
 		"OMI_STATION_VERSION":  station.StationVersionString(),
+		"OMI_RUNS_DIR":         pyRunsDir,
 	}
 	for k, v := range envVars {
 		if v != "" {
@@ -101,11 +107,118 @@ func provisionTest(ctx *station.RunContext) ([]station.TestResult, map[string]st
 	cmd.Stderr = os.Stderr
 	cmd.Dir = ctx.ScriptsDir
 
-	if err := cmd.Run(); err != nil {
-		return nil, nil, err
+	pyErr := cmd.Run()
+
+	// Read back provision results from the Python script's output
+	results, meta := readProvisionResults(pyRunsDir, ctx.RunDir)
+
+	if pyErr != nil {
+		if len(results) == 0 {
+			return nil, nil, pyErr
+		}
+		// Return partial results so they appear in the report even on failure
+		return results, meta, pyErr
 	}
 
-	return nil, nil, nil
+	if len(results) == 0 {
+		// Script succeeded but no results file — create a synthetic PASS
+		results = append(results, station.TestResult{
+			TestID:  "provision",
+			Verdict: "PASS",
+			Detail:  "Device provisioned successfully",
+		})
+	}
+
+	return results, meta, nil
+}
+
+type pyProvisionResults struct {
+	Results []struct {
+		TestID     string `json:"test_id"`
+		Verdict    string `json:"verdict"`
+		Measured   any    `json:"measured"`
+		LowerLimit any    `json:"lower_limit"`
+		UpperLimit any    `json:"upper_limit"`
+		Units      string `json:"units"`
+		DurationMs int    `json:"duration_ms"`
+		Detail     string `json:"detail"`
+	} `json:"results"`
+	ChipUID        string `json:"chip_uid"`
+	Serial         string `json:"serial"`
+	DeviceID       string `json:"device_id"`
+	ActivationCode string `json:"activation_code"`
+}
+
+func readProvisionResults(runsDir, runDir string) ([]station.TestResult, map[string]string) {
+	// Find the most recent PROVISION_* directory in runsDir
+	entries, err := os.ReadDir(runsDir)
+	if err != nil {
+		return nil, nil
+	}
+
+	var provDir string
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		if e.IsDir() && strings.HasPrefix(e.Name(), "PROVISION_") {
+			provDir = filepath.Join(runsDir, e.Name())
+			break
+		}
+	}
+	if provDir == "" {
+		return nil, nil
+	}
+
+	data, err := os.ReadFile(filepath.Join(provDir, "provision_results.json"))
+	if err != nil {
+		return nil, nil
+	}
+
+	var parsed pyProvisionResults
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return nil, nil
+	}
+
+	var results []station.TestResult
+	for _, r := range parsed.Results {
+		results = append(results, station.TestResult{
+			TestID:     r.TestID,
+			Verdict:    r.Verdict,
+			Measured:   r.Measured,
+			LowerLimit: r.LowerLimit,
+			UpperLimit: r.UpperLimit,
+			Units:      r.Units,
+			DurationMs: r.DurationMs,
+			Detail:     r.Detail,
+		})
+	}
+
+	meta := map[string]string{}
+	if parsed.Serial != "" {
+		meta["device_id"] = parsed.Serial
+		meta["provision_serial"] = parsed.Serial
+	}
+	if parsed.ChipUID != "" {
+		meta["chip_uid"] = parsed.ChipUID
+	}
+	if parsed.ActivationCode != "" {
+		meta["activation_code"] = parsed.ActivationCode
+	}
+
+	// Move provision results into the phase run dir so the merger can find them
+	srcResults := filepath.Join(provDir, "provision_results.json")
+	dstResults := filepath.Join(runDir, "provision_results.json")
+	if data, err := os.ReadFile(srcResults); err == nil {
+		os.WriteFile(dstResults, data, 0644)
+	}
+	srcManifest := filepath.Join(provDir, "manifest.json")
+	dstManifest := filepath.Join(runDir, "manifest.json")
+	if data, err := os.ReadFile(srcManifest); err == nil {
+		os.WriteFile(dstManifest, data, 0644)
+	}
+	// Clean up the Python script's run directory
+	os.RemoveAll(provDir)
+
+	return results, meta
 }
 
 func checkDeps() {
