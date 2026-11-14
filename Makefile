@@ -89,8 +89,8 @@ help:
 	@echo "Dev workflow (local build, no platform):"
 	@echo "  make doctor              Check prerequisites (Go, Python, nrfjprog)"
 	@echo "  make build-fct           Build omi-fct binary"
-	@echo "  make build-mfg           Build omi-mfg orchestrator"
-	@echo "  make build-all           Build all phase binaries + mfg"
+	@echo "  make build-omi-1         Build omi-1 manufacturing binary"
+	@echo "  make build-all           Build all phase binaries"
 	@echo "  make run-fct             Build + flash + run FCT"
 	@echo "  make run-fct NO_FLASH=1  Build + run tests only (skip flash)"
 	@echo "  make run-rf              Build + flash + run RF"
@@ -100,8 +100,8 @@ help:
 	@echo "  make run-flash-golden    Build + flash golden production FW"
 	@echo "  make run-all             Run all phases sequentially"
 	@echo ""
-	@echo "Manufacturing package (Provision + FCT + Flash Golden):"
-	@echo "  make package-mfg         Build omi-mfg bundle (4 binaries in one zip)"
+	@echo "Manufacturing (single binary — Provision + FCT + Flash Golden):"
+	@echo "  make build-omi-1         Build omi-1 (all 3 phases in one binary)"
 	@echo ""
 	@echo "AnandFactory platform:"
 	@echo "  make af-pipeline PHASE=fct VERSION=v3.0.0"
@@ -194,13 +194,13 @@ build-flash-golden:
 	  -o $(BUILDDIR)/omi-flash-golden ./cmd/omi-flash-golden/
 	@echo "Built: $(BUILDDIR)/omi-flash-golden (v$(call phase_ver,flash-golden))"
 
-build-mfg:
+build-omi-1:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(call ldflags_for,mfg) -X 'main.Version=$(call phase_ver,mfg)'" \
-		-o $(BUILDDIR)/omi-mfg ./cmd/omi-mfg/
-	@echo "Built: $(BUILDDIR)/omi-mfg (v$(call phase_ver,mfg))"
+	go build -ldflags "$(call ldflags_for,mfg)" \
+		-o $(BUILDDIR)/omi-1 ./cmd/omi-1/
+	@echo "Built: $(BUILDDIR)/omi-1 (v$(call phase_ver,mfg))"
 
-build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-mfg
+build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-omi-1
 	@echo ""
 	@echo "All binaries:"
 	@ls -lh $(BUILDDIR)/omi-*
@@ -455,65 +455,8 @@ package-system:
 package-flash-golden:
 	$(call package_phase,./cmd/omi-flash-golden,omi-flash-golden,flash-golden)
 
-# Manufacturing bundle: download pre-built sub-binaries from the platform,
-# build only the omi-mfg orchestrator from source.
-# Sub-binaries are the EXACT same artifacts the platform built for each program —
-# no code divergence risk.
-# Requires: UPLOAD_URL, AUTH_TOKEN, STATION_ID (injected by the platform builder).
-# Prerequisite: each sub-program (provision, fct, flash-golden) must already be
-# built for this station + target OS. If not, the build fails with a clear error.
-AF_DOWNLOAD_BIN := scripts/af-download-binary.sh
-
-# $(call do_mfg_build,goos,goarch)
-define do_mfg_build
-	$(eval _suffix := $(if $(filter windows,$(1)),.exe,))
-	$(eval _display := $(call os_display,$(1),$(2)))
-	$(eval _mver := $(call phase_ver,mfg))
-	$(eval _dirname := omi-mfg-$(_mver)-$(_display))
-	$(eval _target := $(1)-$(2))
-	@echo "  Assembling $(_dirname) (download 3 + build 1)..."
-	@echo "  Pinned sub-programs (from versions.json mfg_bundle):"
-	@echo "    provision:    $(call mfg_field,provision,version) ($(call mfg_field,provision,release_id))"
-	@echo "    fct:          $(call mfg_field,fct,version) ($(call mfg_field,fct,release_id))"
-	@echo "    flash-golden: $(call mfg_field,flash-golden,version) ($(call mfg_field,flash-golden,release_id))"
-	@_tmp=$$(mktemp -d) && \
-	mkdir -p "$$_tmp/$(_dirname)/runs" && \
-	echo "    Downloading omi-provision ($(call mfg_field,provision,version) → $(_target))..." && \
-	$(AF_DOWNLOAD_BIN) "$(call mfg_field,provision,program_id)" "$(_target)" "omi-provision" "$$_tmp/$(_dirname)/omi-provision$(_suffix)" "$(call mfg_field,provision,version)" && \
-	echo "    Downloading omi-fct ($(call mfg_field,fct,version) → $(_target))..." && \
-	$(AF_DOWNLOAD_BIN) "$(call mfg_field,fct,program_id)" "$(_target)" "omi-fct" "$$_tmp/$(_dirname)/omi-fct$(_suffix)" "$(call mfg_field,fct,version)" && \
-	echo "    Downloading omi-flash-golden ($(call mfg_field,flash-golden,version) → $(_target))..." && \
-	$(AF_DOWNLOAD_BIN) "$(call mfg_field,flash-golden,program_id)" "$(_target)" "omi-flash-golden" "$$_tmp/$(_dirname)/omi-flash-golden$(_suffix)" "$(call mfg_field,flash-golden,version)" && \
-	echo "    Building omi-mfg (orchestrator only)..." && \
-	GOOS=$(1) GOARCH=$(2) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,mfg) -X 'main.Version=$(call phase_ver,mfg)'" \
-		-o "$$_tmp/$(_dirname)/omi-mfg$(_suffix)" ./cmd/omi-mfg/ && \
-	printf 'Omi CV1 — Manufacturing Pipeline\nomi-mfg v%s\n\nIncludes: omi-provision, omi-fct, omi-flash-golden\n(Sub-binaries are pre-built platform artifacts — identical to standalone releases.)\n\nSetup (macOS only — run once after download):\n  xattr -cr omi-mfg omi-provision omi-fct omi-flash-golden\n  chmod +x omi-mfg omi-provision omi-fct omi-flash-golden\n\nQuick start:\n  ./omi-mfg doctor\n  ./omi-mfg all\n' \
-		"$(_mver)" > "$$_tmp/$(_dirname)/README.txt" && \
-	if [ -n "$(OUTPUT_PATH)" ]; then \
-		(cd "$$_tmp" && zip -rq "$(_dirname).zip" "$(_dirname)") && \
-		mv "$$_tmp/$(_dirname).zip" "$(OUTPUT_PATH)" && \
-		echo "  Assembled: $(OUTPUT_PATH)"; \
-	else \
-		(cd "$$_tmp" && zip -rq "$(_dirname).zip" "$(_dirname)") && \
-		mv "$$_tmp/$(_dirname).zip" "$(BUILDDIR)/$(_dirname).zip" && \
-		echo "  Assembled: $(BUILDDIR)/$(_dirname).zip"; \
-	fi && \
-	rm -rf "$$_tmp"
-endef
-
-package-mfg:
-	@echo "=== Packaging omi-mfg v$(call phase_ver,mfg) (Provision + FCT + Flash Golden) ==="
-	@echo "  Station:        $(STATION_ID)"
-	@echo "  Provision:      $(call mfg_field,provision,version)"
-	@echo "  FCT:            $(call mfg_field,fct,version)"
-	@echo "  Flash Golden:   $(call mfg_field,flash-golden,version)"
-	@echo ""
-	@mkdir -p $(BUILDDIR)
-	$(if $(and $(GOOS),$(GOARCH)), \
-		$(call do_mfg_build,$(GOOS),$(GOARCH)), \
-		$(call do_mfg_build,darwin,arm64) \
-		$(call do_mfg_build,linux,amd64) \
-		$(call do_mfg_build,windows,amd64))
+package-omi-1:
+	$(call package_phase,./cmd/omi-1,omi-1,mfg)
 
 # ============================================================================
 #  Firmware Build + Golden Base Qualification

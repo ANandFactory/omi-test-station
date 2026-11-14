@@ -13,7 +13,7 @@ Omi CV1 manufacturing test station. One repo, 8 binaries — each binary is a st
 | `omi-slt` | SLT | MFG-SLT | UART SLT commands (mic→SD, mic→BLE, SD→BLE) |
 | `omi-system` | System | production (golden-base) | Production feature tests (GATT, audio, DIS, time sync, battery) + OTA validation |
 | `omi-flash-golden` | Flash Golden | production | J-Link flash APP+NET, verify UICR preserved |
-| `omi-mfg` | Manufacturing | none | Orchestrates: Provision → FCT → Flash Golden |
+| `omi-1` | Manufacturing | provision + FCT + golden | Single binary: Provision → FCT → Flash Golden |
 
 ## Two Build Modes
 
@@ -192,7 +192,7 @@ All versions tracked in `versions.json`:
 - `firmware` — firmware version built into embedded hex files
 - `phases.*` — per-phase program version
 - `programs.*` — program IDs on platform
-- `mfg_bundle.*` — release IDs for omi-mfg sub-programs
+- `mfg_bundle.*` — release IDs for omi-1 sub-programs
 
 When bumping versions: update `versions.json`, then rebuild. The Makefile reads versions from this file via `python3 -c "..."` shell calls.
 
@@ -398,7 +398,7 @@ Tests the **real production firmware** over BLE — the same path a user's phone
 make build-all              # compile check — all 8 binaries
 go vet ./...                # static analysis
 ./build/omi-fct describe    # verify embedded contents
-./build/omi-mfg describe    # verify all 3 sub-programs
+./build/omi-1 describe      # verify all 3 sub-programs
 ```
 
 Hardware tests are the primary verification — run on a real board with J-Link probe.
