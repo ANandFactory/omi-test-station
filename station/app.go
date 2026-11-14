@@ -7,10 +7,8 @@ import (
 	"strings"
 )
 
-var Version = "1.3.0" // fallback; overridden by StationVersion at runtime
-
 func Run(phase PhaseConfig, app, net []byte) {
-	if StationOnlyFlag == "true" {
+	if IsPlatformMode() {
 		phase.StationOnly = true
 	}
 	Init(phase, app, net)
@@ -98,7 +96,6 @@ func Run(phase PhaseConfig, app, net []byte) {
 	case "version":
 		fmt.Printf("Program:  %s\n", ProgramVersionString())
 		fmt.Printf("Station:  %s\n", StationVersionString())
-		fmt.Printf("Firmware: %s\n", FwVersionString())
 	case "help", "-h", "--help":
 		PrintUsage()
 	default:
@@ -119,7 +116,6 @@ func PrintInfo() {
 		fmt.Printf("  ID:       %s\n", bm.StationID)
 		fmt.Printf("  Location: %s\n", bm.Location)
 		fmt.Printf("  Operator: %s\n", bm.Operator)
-		fmt.Printf("  Built:    %s\n", bm.BuildTime)
 		fmt.Printf("  Phase:    %s\n", bm.Phase)
 	} else {
 		fmt.Println("Station: (NOT SET — binary built without station identity)")
@@ -127,7 +123,6 @@ func PrintInfo() {
 
 	fmt.Println()
 	fmt.Println("Firmware (embedded):")
-	fmt.Printf("  Version: %s\n", FwVersionString())
 	if gv := GoldenFirmwareVersion(); gv != "" {
 		fmt.Printf("  Golden:  v%s (from %s)\n", gv, goldenManifest.Source)
 	}
@@ -136,9 +131,6 @@ func PrintInfo() {
 		fmt.Printf("  NET hex: sha256:%s\n", bm.FWNetSHA256[:16]+"...")
 	} else {
 		fmt.Println("  (hashes not set — dev build)")
-	}
-	if bm.NCSVersion != "" {
-		fmt.Printf("  NCS SDK: %s\n", bm.NCSVersion)
 	}
 
 	fmt.Println()
@@ -153,13 +145,9 @@ func PrintInfo() {
 	} else {
 		fmt.Println("  Encryption: (no age key — results will NOT be encrypted)")
 	}
-	if UploadURL != "" {
-		fmt.Printf("  Upload URL: %s\n", UploadURL)
-	}
-	if AuthToken != "" {
-		fmt.Printf("  Auth token: %s...%s\n", AuthToken[:8], AuthToken[len(AuthToken)-4:])
-	} else {
-		fmt.Println("  Auth token: (not set — uploads will fail server auth)")
+	if IsPlatformMode() {
+		fmt.Printf("  Platform:   %s\n", ANFBaseURL)
+		fmt.Printf("  Auth token: %s...%s\n", ANFToken[:8], ANFToken[len(ANFToken)-4:])
 	}
 
 	fmt.Println()
@@ -184,7 +172,7 @@ func PrintUsage() {
 	}
 
 	fmt.Printf(`%s %s — Omi CV1 %s
-Station: %s | Phase: %s | Firmware: %s
+Station: %s | Phase: %s
 
 Usage:
   %s <command> [options]
@@ -224,10 +212,13 @@ Prerequisites:
 
 Station identity and firmware hashes are burned at build time.
 All test results are encrypted with age — only the server can decrypt.
-`, phase.BinaryName, Version, phase.FullName, sid, phase.Name, FwVersionString(),
+`, phase.BinaryName, VersionString(), phase.FullName, sid, phase.Name,
 		phase.BinaryName, phase.Name, devCmds)
 }
 
-func FwVersionStringForBinary() string {
-	return strings.TrimPrefix(FwVersion, "v")
+func VersionString() string {
+	if Version != "" {
+		return "v" + strings.TrimPrefix(Version, "v")
+	}
+	return "dev"
 }

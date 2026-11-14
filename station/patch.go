@@ -14,9 +14,6 @@ import (
 	"time"
 )
 
-// CmdPatch creates git format-patch files and uploads them to the platform.
-// No flags — the base revision comes from the burned-in firmware version,
-// and commit messages come from git itself.
 func CmdPatch(args []string) error {
 	base, err := patchBase()
 	if err != nil {
@@ -53,19 +50,17 @@ func CmdPatch(args []string) error {
 	return patchUpload(patches)
 }
 
-// patchBase determines the base commit for format-patch.
-// Priority: FwVersion tag → GitSHA → latest tag → first commit.
 func patchBase() (string, error) {
-	if FwVersion != "" {
-		tag := FwVersion
+	if Version != "" {
+		tag := Version
 		if !strings.HasPrefix(tag, "v") {
 			tag = "v" + tag
 		}
 		if err := exec.Command("git", "rev-parse", "--verify", tag+"^{commit}").Run(); err == nil {
 			return tag, nil
 		}
-		if err := exec.Command("git", "rev-parse", "--verify", FwVersion+"^{commit}").Run(); err == nil {
-			return FwVersion, nil
+		if err := exec.Command("git", "rev-parse", "--verify", Version+"^{commit}").Run(); err == nil {
+			return Version, nil
 		}
 	}
 
@@ -82,19 +77,18 @@ func patchBase() (string, error) {
 
 	out, err = exec.Command("git", "rev-list", "--max-parents=0", "HEAD").Output()
 	if err != nil {
-		return "", fmt.Errorf("cannot determine base commit — no tags, no FwVersion, no root commit")
+		return "", fmt.Errorf("cannot determine base commit — no tags, no Version, no root commit")
 	}
 	return strings.TrimSpace(string(out)), nil
 }
 
 func patchUpload(patches []string) error {
-	url := BaseURL()
+	url := ANFBaseURL
 	if url == "" {
-		return fmt.Errorf("no server URL — binary not built with UPLOAD_URL")
+		return fmt.Errorf("no server URL — binary not built with ANF_BASE_URL")
 	}
 
-	phase := ActivePhase()
-	tpID := resolveProgramID(phase)
+	tpID := ANFProgramID
 	endpoint := fmt.Sprintf("%s/api/v1/programs/%s/patches", url, tpID)
 
 	var body bytes.Buffer
@@ -122,19 +116,20 @@ func patchUpload(patches []string) error {
 		writer.WriteField("author", strings.TrimSpace(string(gitUser)))
 	}
 
-	if FwVersion != "" {
-		writer.WriteField("base_version", FwVersion)
+	if Version != "" {
+		writer.WriteField("base_version", Version)
 	}
 
 	writer.Close()
 
+	phase := ActivePhase()
 	fmt.Printf("Uploading %d patch(es) for %s...\n", len(patches), phase.Name)
 
 	headers := map[string]string{
 		"Content-Type": writer.FormDataContentType(),
 	}
-	if AuthToken != "" {
-		headers["Authorization"] = "Bearer " + AuthToken
+	if ANFToken != "" {
+		headers["Authorization"] = "Bearer " + ANFToken
 	}
 
 	resp, err := httpDoWithRetry("POST", endpoint, body.Bytes(), headers, 120*time.Second)

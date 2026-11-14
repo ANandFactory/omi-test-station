@@ -16,13 +16,12 @@ type PhaseDefinition struct {
 }
 
 func RunMulti(binaryName string, phases []PhaseDefinition) {
-	if StationOnlyFlag == "true" {
+	if IsPlatformMode() {
 		for i := range phases {
 			phases[i].Config.StationOnly = true
 		}
 	}
 
-	// Initialize with first phase that has firmware (for version display)
 	for _, p := range phases {
 		if len(p.AppHex) > 0 {
 			Init(p.Config, p.AppHex, p.NetHex)
@@ -46,7 +45,6 @@ func RunMulti(binaryName string, phases []PhaseDefinition) {
 	cmd := os.Args[1]
 	args := os.Args[2:]
 
-	// Check if first arg is a phase name
 	if p, ok := phaseMap[cmd]; ok {
 		if len(args) < 1 {
 			fmt.Fprintf(os.Stderr, "Usage: %s %s <command> [options]\n", binaryName, cmd)
@@ -68,9 +66,8 @@ func RunMulti(binaryName string, phases []PhaseDefinition) {
 	case "info":
 		multiInfo(binaryName, phases)
 	case "version":
-		fmt.Printf("%s v%s\n", binaryName, StationVersionString())
+		fmt.Printf("%s %s\n", binaryName, VersionString())
 		fmt.Printf("Station: %s\n", StationVersionString())
-		fmt.Printf("Firmware: %s\n", FwVersionString())
 		fmt.Println()
 		for _, p := range phases {
 			fmt.Printf("  %-20s %s\n", p.Config.ID, p.Config.FullName)
@@ -122,7 +119,6 @@ func dispatchPhaseCmd(phase PhaseConfig, cmd string, args []string) {
 	case "version":
 		fmt.Printf("Program:  %s\n", ProgramVersionString())
 		fmt.Printf("Station:  %s\n", StationVersionString())
-		fmt.Printf("Firmware: %s\n", FwVersionString())
 	default:
 		fmt.Fprintf(os.Stderr, "unknown phase command: %s\n", cmd)
 		os.Exit(2)
@@ -231,7 +227,7 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 }
 
 func uploadPipelineReport(phasesResult []pipelineResult, verdict string, passed, failed int, elapsed time.Duration) {
-	if UploadURL == "" || AgePublicKey == "" {
+	if !IsPlatformMode() {
 		return
 	}
 
@@ -272,27 +268,28 @@ func uploadPipelineReport(phasesResult []pipelineResult, verdict string, passed,
 	os.WriteFile(runDir+"/manufacturing_results.json", resultsJSON, 0644)
 
 	manifest := RunManifest{
-		RunID:       runName,
-		Timestamp:   now.Format(time.RFC3339),
-		ProgramID:   ProgramID,
-		Stage:       "manufacturing",
-		Purpose:     "Manufacturing pipeline — single binary",
-		DeviceID:    deviceID,
-		Board:       "Omi CV1",
-		Firmware:    FwVersionString(),
-		Host:        StationID,
-		Operator:    StationOperator,
-		Location:    StationLocation,
-		PartNumber:  "OMI-CV1-NRF5340",
-		ProductName: FirstNonEmpty(ProductName, "Omi CV1 Wearable"),
-		ProgramVer:  ProgramVersionString(),
-		StationVer:  StationVersionString(),
-		Overall:     verdict,
-		Passed:      passed,
-		Failed:      failed,
-		Total:       passed + failed,
-		ElapsedS:    elapsed.Seconds(),
-		Gates:       gates,
+		RunID:          runName,
+		Timestamp:      now.Format(time.RFC3339),
+		ProgramID:      ANFProgramID,
+		Stage:          "manufacturing",
+		Purpose:        "Manufacturing pipeline — single binary",
+		DeviceID:       deviceID,
+		Board:          "Omi CV1",
+		Firmware:       ProgramVersionString(),
+		Host:           StationID,
+		Operator:       StationOperator,
+		Location:       StationLocation,
+		PartNumber:     "OMI-CV1-NRF5340",
+		ProductName:    "Omi CV1 Wearable",
+		ReleaseVersion: ReleaseVersionString(),
+		ProgramVer:     ProgramVersionString(),
+		StationVer:     StationVersionString(),
+		Overall:        verdict,
+		Passed:         passed,
+		Failed:         failed,
+		Total:          passed + failed,
+		ElapsedS:       elapsed.Seconds(),
+		Gates:          gates,
 	}
 	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
 	os.WriteFile(runDir+"/manifest.json", manifestJSON, 0644)
@@ -306,7 +303,7 @@ func uploadPipelineReport(phasesResult []pipelineResult, verdict string, passed,
 	}
 	os.RemoveAll(runDir)
 
-	if err := UploadFile(agePath, UploadURL, AuthToken); err != nil {
+	if err := UploadFile(agePath, ANFBaseURL+"/api/v1/upload", ANFToken); err != nil {
 		fmt.Fprintf(os.Stderr, "  WARNING: upload failed: %v\n", err)
 	}
 }
@@ -365,7 +362,6 @@ func multiInfo(binaryName string, phases []PhaseDefinition) {
 		fmt.Printf("  ID:       %s\n", bm.StationID)
 		fmt.Printf("  Location: %s\n", bm.Location)
 		fmt.Printf("  Operator: %s\n", bm.Operator)
-		fmt.Printf("  Built:    %s\n", bm.BuildTime)
 	}
 
 	fmt.Printf("\nPhases: %d\n", len(phases))
@@ -381,8 +377,8 @@ func multiInfo(binaryName string, phases []PhaseDefinition) {
 
 	fmt.Println()
 	fmt.Println("Security:")
-	if AgePublicKey != "" {
-		pk := AgePublicKey
+	if ANFPublicKey != "" {
+		pk := ANFPublicKey
 		if len(pk) > 20 {
 			pk = pk[:20] + "..."
 		}
@@ -390,8 +386,8 @@ func multiInfo(binaryName string, phases []PhaseDefinition) {
 	} else {
 		fmt.Println("  Encryption: (no age key)")
 	}
-	if UploadURL != "" {
-		fmt.Printf("  Upload URL: %s\n", UploadURL)
+	if IsPlatformMode() {
+		fmt.Printf("  Platform:   %s\n", ANFBaseURL)
 	}
 }
 
@@ -426,7 +422,7 @@ func printMultiUsage(binaryName string, phases []PhaseDefinition) {
 	}
 
 	fmt.Printf(`%s — Omi CV1 Manufacturing Station
-Station: %s | Firmware: %s
+Station: %s | Version: %s
 
 One binary. All phases. Plug in a board and go.
 
@@ -440,7 +436,7 @@ Usage:
   %s help                           Print this help
 
 Phases:
-`, binaryName, sid, FwVersionString(),
+`, binaryName, sid, VersionString(),
 		binaryName, binaryName, pipelineStr,
 		binaryName, binaryName, binaryName, binaryName, binaryName)
 

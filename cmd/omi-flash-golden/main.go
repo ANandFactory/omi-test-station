@@ -45,7 +45,7 @@ func flashGoldenTest(ctx *station.RunContext) ([]station.TestResult, map[string]
 
 	results = append(results, station.VerifyMeasured("firmware_integrity", "PASS",
 		fwSizeKB, 1, 2048, "KB",
-		fmt.Sprintf("SHA256 match (app=%s net=%s)", station.HashAppHex, station.HashNetHex),
+		fmt.Sprintf("SHA256 match (app=%s net=%s)", station.AppHash, station.NetHash),
 		0))
 
 	jlinkSerial := ctx.JLink
@@ -72,8 +72,8 @@ func flashGoldenTest(ctx *station.RunContext) ([]station.TestResult, map[string]
 	flashDur := int(time.Since(t0flash).Milliseconds())
 	fmt.Println()
 
-	appHashFull := station.HashAppHex
-	netHashFull := station.HashNetHex
+	appHashFull := station.AppHash
+	netHashFull := station.NetHash
 
 	if flashErr == nil {
 		results = append(results, station.TestResult{

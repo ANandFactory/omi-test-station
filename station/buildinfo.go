@@ -8,34 +8,30 @@ import (
 
 type BuildManifest struct {
 	Version     string `json:"version"`
-	FWVersion   string `json:"fw_version,omitempty"`
 	GitSHA      string `json:"git_sha,omitempty"`
 	Phase       string `json:"phase"`
 	StationID   string `json:"station_id"`
 	Location    string `json:"station_location"`
 	Operator    string `json:"station_operator"`
-	BuildTime   string `json:"build_time"`
-	NCSVersion  string `json:"ncs_version"`
 	FWAppSHA256 string `json:"fw_app_sha256"`
 	FWNetSHA256 string `json:"fw_net_sha256"`
 	PublicKey   string `json:"age_public_key"`
+	BuildMode   string `json:"build_mode,omitempty"`
 }
 
 func GetBuildManifest() BuildManifest {
 	phase := ActivePhase()
 	return BuildManifest{
 		Version:     Version,
-		FWVersion:   FwVersion,
 		GitSHA:      GitSHA,
 		Phase:       phase.ID,
 		StationID:   StationID,
 		Location:    StationLocation,
 		Operator:    StationOperator,
-		BuildTime:   BuildTime,
-		NCSVersion:  NcsVersion,
-		FWAppSHA256: HashAppHex,
-		FWNetSHA256: HashNetHex,
-		PublicKey:    AgePublicKey,
+		FWAppSHA256: AppHash,
+		FWNetSHA256: NetHash,
+		PublicKey:    ANFPublicKey,
+		BuildMode:   BuildMode,
 	}
 }
 
@@ -89,15 +85,15 @@ func VerifyGoldenManifest(manifestJSON, appData, netData []byte) error {
 }
 
 func VerifyEmbeddedAssets() error {
-	if HashAppHex == "" {
+	if AppHash == "" {
 		return nil
 	}
 	checks := []struct {
 		name, expected string
 		data           []byte
 	}{
-		{"merged.hex", HashAppHex, AppHex()},
-		{"merged_CPUNET.hex", HashNetHex, NetHex()},
+		{"merged.hex", AppHash, AppHex()},
+		{"merged_CPUNET.hex", NetHash, NetHex()},
 	}
 	for _, c := range checks {
 		if c.expected == "" || len(c.data) == 0 {

@@ -33,35 +33,29 @@ mfg_field = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FI
 STATION_ID       ?= DEV
 STATION_LOCATION ?= local
 STATION_OPERATOR ?= dev
-UPLOAD_URL       ?=
-AGE_PUBLIC       ?=
-AUTH_TOKEN       ?=
-PROGRAM_ID       ?=
-AF_PRODUCT_ID    ?= a503ef31-8b58-4b47-a693-8e2075728b71
-AF_REVISION_ID   ?= ab97a79f-52ad-43d6-a115-ba89e9a53835
-STATION_ONLY     ?=
-RELEASE_ID       ?=
-PROGRAM_VERSION  ?=
+BUILD_MODE       ?=
+ANF_BASE_URL     ?=
+ANF_TOKEN        ?=
+ANF_PUBLIC_KEY   ?=
+ANF_PROGRAM_ID   ?=
+ANF_PRODUCT_ID   ?= a503ef31-8b58-4b47-a693-8e2075728b71
+ANF_REVISION_ID  ?= ab97a79f-52ad-43d6-a115-ba89e9a53835
 
 BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.StationID=$(STATION_ID)' \
   -X '$(GOMOD)/station.StationLocation=$(STATION_LOCATION)' \
   -X '$(GOMOD)/station.StationOperator=$(STATION_OPERATOR)' \
-  -X '$(GOMOD)/station.StationVersion=$(STATION_VER)' \
-  -X '$(GOMOD)/station.FwVersion=$(FW_VERSION)' \
-  -X '$(GOMOD)/station.BuildTime=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)' \
   -X '$(GOMOD)/station.GitSHA=$(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)' \
-  -X '$(GOMOD)/station.UploadURL=$(UPLOAD_URL)' \
-  -X '$(GOMOD)/station.AgePublicKey=$(AGE_PUBLIC)' \
-  -X '$(GOMOD)/station.AuthToken=$(AUTH_TOKEN)' \
-  -X '$(GOMOD)/station.AFProductID=$(AF_PRODUCT_ID)' \
-  -X '$(GOMOD)/station.AFRevisionID=$(AF_REVISION_ID)' \
-  -X '$(GOMOD)/station.StationOnlyFlag=$(STATION_ONLY)' \
-  -X '$(GOMOD)/station.ReleaseID=$(RELEASE_ID)'
+  -X '$(GOMOD)/station.BuildMode=$(BUILD_MODE)' \
+  -X '$(GOMOD)/station.ANFBaseURL=$(ANF_BASE_URL)' \
+  -X '$(GOMOD)/station.ANFToken=$(ANF_TOKEN)' \
+  -X '$(GOMOD)/station.ANFPublicKey=$(ANF_PUBLIC_KEY)' \
+  -X '$(GOMOD)/station.ANFProductID=$(ANF_PRODUCT_ID)' \
+  -X '$(GOMOD)/station.ANFRevisionID=$(ANF_REVISION_ID)'
 
 ldflags_for = $(BASE_LDFLAGS) \
-  -X '$(GOMOD)/station.ProgramID=$(if $(PROGRAM_ID),$(PROGRAM_ID),$(1)-dev)' \
-  -X '$(GOMOD)/station.ProgramVersion=$(if $(PROGRAM_VERSION),$(PROGRAM_VERSION),$(call phase_ver,$(1)))'
+  -X '$(GOMOD)/station.ANFProgramID=$(if $(ANF_PROGRAM_ID),$(ANF_PROGRAM_ID),$(1)-dev)' \
+  -X '$(GOMOD)/station.Version=$(call phase_ver,$(1))'
 
 FWKIT_DIR      := $(shell cd .. && pwd)/omi-fwkit
 FW_DIR         := $(CURDIR)/firmware
@@ -177,8 +171,8 @@ build-system:
 	if [ -n "$$SYS_APP_HEX" ]; then SYS_APP_HASH=$$(sha256sum "$$SYS_APP_HEX" 2>/dev/null || shasum -a 256 "$$SYS_APP_HEX" 2>/dev/null); SYS_APP_HASH=$${SYS_APP_HASH%% *}; fi; \
 	if [ -n "$$SYS_NET_HEX" ]; then SYS_NET_HASH=$$(sha256sum "$$SYS_NET_HEX" 2>/dev/null || shasum -a 256 "$$SYS_NET_HEX" 2>/dev/null); SYS_NET_HASH=$${SYS_NET_HASH%% *}; fi; \
 	go build -ldflags "$(call ldflags_for,system) \
-	  -X '$(GOMOD)/station.HashAppHex=$$SYS_APP_HASH' \
-	  -X '$(GOMOD)/station.HashNetHex=$$SYS_NET_HASH'" \
+	  -X '$(GOMOD)/station.AppHash=$$SYS_APP_HASH' \
+	  -X '$(GOMOD)/station.NetHash=$$SYS_NET_HASH'" \
 	  -o $(BUILDDIR)/omi-system ./cmd/omi-system/
 	@echo "Built: $(BUILDDIR)/omi-system (v$(call phase_ver,system))"
 
@@ -189,8 +183,8 @@ build-flash-golden:
 	FG_NET_HASH=$$(sha256sum cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null); \
 	FG_NET_HASH=$${FG_NET_HASH%% *}; \
 	go build -ldflags "$(call ldflags_for,flash-golden) \
-	  -X '$(GOMOD)/station.HashAppHex=$$FG_APP_HASH' \
-	  -X '$(GOMOD)/station.HashNetHex=$$FG_NET_HASH'" \
+	  -X '$(GOMOD)/station.AppHash=$$FG_APP_HASH' \
+	  -X '$(GOMOD)/station.NetHash=$$FG_NET_HASH'" \
 	  -o $(BUILDDIR)/omi-flash-golden ./cmd/omi-flash-golden/
 	@echo "Built: $(BUILDDIR)/omi-flash-golden (v$(call phase_ver,flash-golden))"
 
@@ -370,7 +364,7 @@ update-golden-fw:
 #  Platform Packaging (used by AF build server + local distribution)
 # ============================================================================
 #
-#   Local:  make package-fct STATION_ID=HAL-MAC-01 PROGRAM_ID=8b2b...
+#   Local:  make package-fct STATION_ID=HAL-MAC-01
 #   Server: make package-fct OUTPUT_PATH=/tmp/out GOOS=darwin GOARCH=arm64
 
 DISPLAY_NAMES := darwin-arm64=macOS-Apple-Silicon darwin-amd64=macOS-Intel \
@@ -393,14 +387,14 @@ define do_build
 	if [ "$(5)" = "flash-golden" ] && [ -f cmd/omi-flash-golden/embed/merged.hex ]; then \
 		_ah=$$(sha256sum cmd/omi-flash-golden/embed/merged.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged.hex 2>/dev/null); _ah=$${_ah%% *}; \
 		_nh=$$(sha256sum cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 cmd/omi-flash-golden/embed/merged_CPUNET.hex 2>/dev/null); _nh=$${_nh%% *}; \
-		_extra_ldflags="-X '$(GOMOD)/station.HashAppHex=$$_ah' -X '$(GOMOD)/station.HashNetHex=$$_nh'"; \
+		_extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 	fi; \
 	if [ "$(5)" = "system" ]; then \
 		_sys_app=$$(find cmd/omi-system/embed/firmware/golden-base -name 'Omi_CV1_*.hex' ! -name '*CPUNET*' 2>/dev/null | head -1); \
 		_sys_net=$$(find cmd/omi-system/embed/firmware/golden-base -name '*_CPUNET.hex' 2>/dev/null | head -1); \
 		if [ -n "$$_sys_app" ]; then _ah=$$(sha256sum "$$_sys_app" 2>/dev/null || shasum -a 256 "$$_sys_app" 2>/dev/null); _ah=$${_ah%% *}; \
 		  if [ -n "$$_sys_net" ]; then _nh=$$(sha256sum "$$_sys_net" 2>/dev/null || shasum -a 256 "$$_sys_net" 2>/dev/null); _nh=$${_nh%% *}; fi; \
-		  _extra_ldflags="-X '$(GOMOD)/station.HashAppHex=$$_ah' -X '$(GOMOD)/station.HashNetHex=$$_nh'"; \
+		  _extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 		fi; \
 	fi; \
 	GOOS=$(3) GOARCH=$(4) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,$(5)) $$_extra_ldflags" \
@@ -422,9 +416,9 @@ endef
 
 # $(call package_phase,cmd_path,binary_name,phase_id)
 define package_phase
-	@echo "=== Packaging $(2) v$(call phase_ver,$(3)) (station v$(STATION_VER), fw v$(FW_VERSION)) ==="
+	@echo "=== Packaging $(2) v$(call phase_ver,$(3)) (station v$(STATION_VER)) ==="
 	@echo "  Station: $(STATION_ID)"
-	@echo "  Program: $(PROGRAM_ID)"
+	@echo "  Mode: $(or $(BUILD_MODE),local)"
 	@echo ""
 	@mkdir -p $(BUILDDIR)
 	$(if $(and $(GOOS),$(GOARCH)), \
@@ -643,7 +637,7 @@ af-update-programs:
 		$(AF_CLI) programs update "$$pid" \
 			"repo_url=$(AF_VPS_REPO)" \
 			repo_ref="main" \
-			"build_cmd=make package-$$phase OUTPUT_PATH={{.OutputPath}} PROGRAM_VERSION={{.ProgramVersion}}" \
+			"build_cmd=make package-$$phase OUTPUT_PATH={{.OutputPath}}" \
 			2>&1 | sed 's/^/    /'; \
 	done
 	@pid=$$($(AF_LOOKUP) mfg); \
@@ -652,7 +646,7 @@ af-update-programs:
 		$(AF_CLI) programs update "$$pid" \
 			"repo_url=$(AF_VPS_REPO)" \
 			repo_ref="main" \
-			"build_cmd=make package-mfg OUTPUT_PATH={{.OutputPath}} PROGRAM_VERSION={{.ProgramVersion}}" \
+			"build_cmd=make package-mfg OUTPUT_PATH={{.OutputPath}}" \
 			2>&1 | sed 's/^/    /'; \
 	fi
 	@echo ""

@@ -113,15 +113,14 @@ func provisionTest(ctx *station.RunContext) ([]station.TestResult, map[string]st
 		"OMI_STATION_ID":       station.StationID,
 		"OMI_STATION_LOCATION": station.StationLocation,
 		"OMI_OPERATOR":         station.StationOperator,
-		"OMI_PROGRAM_ID":       station.ProgramID,
-		"OMI_PRODUCT_ID":       station.AFProductID,
-		"OMI_REVISION_ID":      station.AFRevisionID,
-		"OMI_UPLOAD_URL":       station.UploadURL,
-		"OMI_AGE_PUBLIC_KEY":   station.AgePublicKey,
-		"OMI_AUTH_TOKEN":       station.AuthToken,
+		"OMI_PROGRAM_ID":       station.ANFProgramID,
+		"OMI_PRODUCT_ID":       station.ANFProductID,
+		"OMI_REVISION_ID":      station.ANFRevisionID,
+		"OMI_BASE_URL":         station.ANFBaseURL,
+		"OMI_AGE_PUBLIC_KEY":   station.ANFPublicKey,
+		"OMI_AUTH_TOKEN":       station.ANFToken,
 		"OMI_PROGRAM_VERSION":  station.ProgramVersionString(),
 		"OMI_RELEASE_VERSION":  station.ReleaseVersionString(),
-		"OMI_RELEASE_ID":       station.ReleaseIDString(),
 		"OMI_STATION_VERSION":  station.StationVersionString(),
 	}
 	for k, v := range envVars {
@@ -175,7 +174,7 @@ func goldenTest(ctx *station.RunContext) ([]station.TestResult, map[string]strin
 
 	results = append(results, station.VerifyMeasured("firmware_integrity", "PASS",
 		fwSizeKB, 1, 2048, "KB",
-		fmt.Sprintf("SHA256 match (app=%s net=%s)", station.HashAppHex, station.HashNetHex),
+		fmt.Sprintf("SHA256 match (app=%s net=%s)", station.AppHash, station.NetHash),
 		0))
 
 	jlinkSerial := ctx.JLink
@@ -202,8 +201,8 @@ func goldenTest(ctx *station.RunContext) ([]station.TestResult, map[string]strin
 	flashDur := int(time.Since(t0flash).Milliseconds())
 	fmt.Println()
 
-	appHashFull := station.HashAppHex
-	netHashFull := station.HashNetHex
+	appHashFull := station.AppHash
+	netHashFull := station.NetHash
 
 	if flashErr == nil {
 		results = append(results, station.TestResult{

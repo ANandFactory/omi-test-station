@@ -15,11 +15,11 @@ import (
 )
 
 func EncryptRunDir(runDir string) (string, error) {
-	if AgePublicKey == "" {
+	if ANFPublicKey == "" {
 		return runDir, nil
 	}
 
-	recipient, err := age.ParseX25519Recipient(AgePublicKey)
+	recipient, err := age.ParseX25519Recipient(ANFPublicKey)
 	if err != nil {
 		return "", fmt.Errorf("invalid age public key: %w", err)
 	}

@@ -1,9 +1,9 @@
 package station
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +15,6 @@ func CmdDoctor() {
 	phase := ActivePhase()
 	fmt.Printf("=== %s doctor (%s) ===\n\n", phase.BinaryName, phase.FullName)
 
-	isPlatform := AgePublicKey != "" || AuthToken != ""
 	pass, warn, fail := 0, 0, 0
 
 	check := func(name string, fn func() (string, int)) {
@@ -42,46 +41,46 @@ func CmdDoctor() {
 		return fmt.Sprintf("%s (%s)", StationID, StationLocation), 0
 	})
 
-	check("Program ID", func() (string, int) {
-		if ProgramID == "" {
-			return "not set — build with PROGRAM_ID=<uuid>", 2
+	check("Build mode", func() (string, int) {
+		if IsPlatformMode() {
+			return "platform", 0
 		}
-		return ProgramID, 0
+		return "local (dev)", 0
+	})
+
+	check("Program ID", func() (string, int) {
+		if ANFProgramID == "" {
+			if IsPlatformMode() {
+				return "not set — build with ANF_PROGRAM_ID=<uuid>", 2
+			}
+			return "local mode (not required)", 3
+		}
+		return ANFProgramID, 0
 	})
 
 	check("Encryption key", func() (string, int) {
-		if AgePublicKey == "" {
-			if isPlatform {
+		if ANFPublicKey == "" {
+			if IsPlatformMode() {
 				return "not set — results will NOT be encrypted", 2
 			}
 			return "local mode (platform builds encrypt automatically)", 3
 		}
-		return fmt.Sprintf("age X25519 (%s...)", AgePublicKey[:20]), 0
-	})
-
-	check("Upload URL", func() (string, int) {
-		if UploadURL == "" {
-			if isPlatform {
-				return "not set — results won't upload", 2
-			}
-			return "local mode (platform builds upload automatically)", 3
-		}
-		return UploadURL, 0
+		return fmt.Sprintf("age X25519 (%s...)", ANFPublicKey[:20]), 0
 	})
 
 	check("Auth token", func() (string, int) {
-		if AuthToken == "" {
-			if isPlatform {
+		if ANFToken == "" {
+			if IsPlatformMode() {
 				return "not set — uploads will be rejected", 2
 			}
 			return "local mode (platform builds include auth)", 3
 		}
-		return fmt.Sprintf("%s...%s", AuthToken[:8], AuthToken[len(AuthToken)-4:]), 0
+		return fmt.Sprintf("%s...%s", ANFToken[:8], ANFToken[len(ANFToken)-4:]), 0
 	})
 
-	check("Firmware version", func() (string, int) {
-		v := FwVersionString()
-		if FwVersion == "" {
+	check("Version", func() (string, int) {
+		v := VersionString()
+		if Version == "" {
 			return fmt.Sprintf("%s (no version tag — dev build)", v), 1
 		}
 		return v, 0
@@ -105,13 +104,13 @@ func CmdDoctor() {
 	})
 
 	check("Firmware integrity", func() (string, int) {
-		if HashAppHex == "" {
+		if AppHash == "" {
 			return "no hashes embedded (dev build — skipping verification)", 1
 		}
 		if err := VerifyEmbeddedAssets(); err != nil {
 			return fmt.Sprintf("MISMATCH — %v", err), 2
 		}
-		return fmt.Sprintf("APP sha256:%s… NET sha256:%s… — verified", HashAppHex[:16], HashNetHex[:16]), 0
+		return fmt.Sprintf("APP sha256:%s… NET sha256:%s… — verified", AppHash[:16], NetHash[:16]), 0
 	})
 
 	check("nrfjprog", func() (string, int) {
@@ -164,25 +163,21 @@ func CmdDoctor() {
 		return fmt.Sprintf("%s (auto-detected)", port), 0
 	})
 
-	check("Server connectivity", func() (string, int) {
-		if UploadURL == "" {
-			if isPlatform {
-				return "skipped (no upload URL)", 1
-			}
+	check("Platform connectivity", func() (string, int) {
+		if !IsPlatformMode() {
 			return "local mode (no server needed)", 3
 		}
-		client := &http.Client{Timeout: 10 * time.Second}
-		base := strings.TrimSuffix(UploadURL, "/upload")
-		base = strings.TrimSuffix(base, "/api/v1")
-		resp, err := client.Get(base + "/health")
+		c := Platform()
+		if c == nil {
+			return "SDK client not initialized", 2
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		id, err := c.WhoAmI(ctx)
 		if err != nil {
-			return fmt.Sprintf("cannot reach server: %v", err), 2
+			return fmt.Sprintf("cannot reach platform: %v", err), 2
 		}
-		resp.Body.Close()
-		if resp.StatusCode == 200 {
-			return "platform.anandfactory.com reachable", 0
-		}
-		return fmt.Sprintf("server returned %d", resp.StatusCode), 1
+		return fmt.Sprintf("%s (%s)", id.OrgName, id.TokenType), 0
 	})
 
 	fmt.Printf("\n  %d passed, %d warnings, %d failed\n", pass, warn, fail)
