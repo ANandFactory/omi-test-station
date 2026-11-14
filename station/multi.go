@@ -341,7 +341,7 @@ func savePipelineReport(phasesResult []pipelineResult, verdict string, elapsed t
 	}
 	mergedJSON, _ := json.MarshalIndent(mergedResults, "", "  ")
 	os.WriteFile(filepath.Join(runDir, "manufacturing_results.json"), mergedJSON, 0644)
-	os.Symlink("manufacturing_results.json", filepath.Join(runDir, "system_results.json"))
+	os.WriteFile(filepath.Join(runDir, "system_results.json"), mergedJSON, 0644)
 
 	manifest := RunManifest{
 		RunID:          runName,
