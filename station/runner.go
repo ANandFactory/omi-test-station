@@ -251,8 +251,12 @@ func CmdRun(args []string) error {
 		ctx.SetupResults = setupResults
 		customResults, customMeta, err := phase.Hooks.CustomTest(ctx)
 		if err != nil {
-			errReport(err.Error())
-			return err
+			if len(customResults) == 0 {
+				errReport(err.Error())
+				return err
+			}
+			// CustomTest returned partial results with an error — keep the results
+			// so they appear in the report, but propagate the error after writing
 		}
 		results = customResults
 		if customMeta != nil {

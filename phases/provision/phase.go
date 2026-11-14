@@ -114,9 +114,13 @@ func provisionTest(ctx *station.RunContext) ([]station.TestResult, map[string]st
 
 	if pyErr != nil {
 		if len(results) == 0 {
-			return nil, nil, pyErr
+			// No results file — create a synthetic FAIL so the phase appears in the report
+			results = append(results, station.TestResult{
+				TestID:  "provision",
+				Verdict: "FAIL",
+				Detail:  pyErr.Error(),
+			})
 		}
-		// Return partial results so they appear in the report even on failure
 		return results, meta, pyErr
 	}
 
