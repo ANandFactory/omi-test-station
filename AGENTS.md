@@ -436,11 +436,13 @@ anandfactory reports render <run_dir>/
 anandfactory --org based releases create <program_id> <version> build_ref=$(git rev-parse HEAD)
 anandfactory --org based releases update <release_id> status=published
 
-# 2. Upload run results
+# 2. Upload run results — MUST include results file for WATS report generation
 anandfactory --org gettop stations upload-run <station_id> <run_dir>/manifest.json <run_dir>/system_results.json
 
 # 3. View report on platform — URL returned in upload response
 ```
+
+**`has_report` on platform:** determined by whether the server finds a results file alongside the manifest. The server looks for (in order): `fct_results.json`, `{stage}_results.json`, or inline `results`+`summary` in the manifest. No results file → `has_report=false`, no rendered report. Platform-built binaries encrypt manifest + results into one `.age` archive, so the server always finds both after decryption. For manual CLI uploads, always pass both manifest and results files.
 
 **Version prefix pitfall:** The platform stores release versions with "v" prefix (e.g., `v2.15.0`). The manifest's `release_version` field must match exactly. If versions.json stores `2.15.0`, the Go binary must prepend "v" when writing the manifest, or the upload will 422.
 
