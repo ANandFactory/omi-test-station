@@ -73,12 +73,13 @@ Two modes, baked at compile time via `BuildMode` ldflags:
 ## Dev Workflow
 
 ```bash
-make doctor                   # check Go, Python, nrfjprog
-make build-fct                # build one phase
-make build-all                # build all 8 binaries
-make run-fct                  # build + run FCT
-make run-fct NO_FLASH=1       # skip flash
-make run-all                  # all phases sequentially
+make local-doctor                   # check Go, Python, nrfjprog
+make local-build PHASE=fct          # build one phase
+make local-build-all                # build all 8 binaries
+make local-run PHASE=fct            # build + run FCT
+make local-run PHASE=fct NO_FLASH=1 # skip flash
+make local-run-all                  # all phases sequentially
+make mode                           # show current build mode + vars
 ```
 
 ## AnandFactory Platform
@@ -113,13 +114,14 @@ anandfactory configure --org gettop --token <token>
 ### Platform Operations
 
 ```bash
-make af-status                              # show programs + releases
-make af-pipeline PHASE=fct VERSION=v3.0.0   # sync → release → build → download → run
-make af-release-all VERSION=v3.0.0          # release all phases
-make af-build PHASE=fct                     # trigger build
-make af-download PHASE=fct                  # download binary
-make af-upload RUN_DIR=runs/...             # upload results
-make af-render RUN_DIR=runs/...             # render WATS report locally
+make platform-anf-status                              # show programs + releases
+make platform-anf-pipeline PHASE=fct VERSION=v3.0.0   # push → release → build → download → run
+make platform-anf-release-all VERSION=v3.0.0          # release all phases
+make platform-anf-build PHASE=fct                     # trigger build
+make platform-anf-download PHASE=fct                  # download binary
+make platform-anf-upload RUN_DIR=runs/...             # upload results
+make platform-anf-render RUN_DIR=runs/...             # render WATS report locally
+make platform-anf-sync                                # sync build configs to platform
 ```
 
 Builder runs on triassic-4, fetches from VPS bare repo (`ssh://vps/home/claude/git/omi-test-station.git`). Push to VPS is sufficient.
@@ -128,11 +130,11 @@ Builder runs on triassic-4, fetches from VPS bare repo (`ssh://vps/home/claude/g
 
 | Change | Edit | Rebuild |
 |--------|------|---------|
-| Test threshold (FCT) | `firmware/omi-fct-firmware/src/bom.h` | `make fw-build-fct && make build-fct` |
-| UART test logic | `firmware/omi-<phase>-firmware/src/` | `make fw-build-<phase> && make build-<phase>` |
-| BLE host tests (RF) | `cmd/omi-rf/embed/scripts/ble_mfg_suite.py` | `make build-rf` |
-| System test scripts | `cmd/omi-system/embed/scripts/` | `make build-system` |
-| Station library (Go) | `station/*.go` | `make build-<phase>` |
+| Test threshold (FCT) | `firmware/omi-fct-firmware/src/bom.h` | `make fw-build-fct && make local-build PHASE=fct` |
+| UART test logic | `firmware/omi-<phase>-firmware/src/` | `make fw-build-<phase> && make local-build PHASE=<phase>` |
+| BLE host tests (RF) | `cmd/omi-rf/embed/scripts/ble_mfg_suite.py` | `make local-build PHASE=rf` |
+| System test scripts | `cmd/omi-system/embed/scripts/` | `make local-build PHASE=system` |
+| Station library (Go) | `station/*.go` | `make local-build PHASE=<phase>` |
 | Golden firmware | `cmd/omi-flash-golden/embed/` | `make update-golden-fw VERSION=x.y.z` |
 
 ### Firmware Submodules
@@ -201,7 +203,7 @@ All in `versions.json`:
 ## Testing
 
 ```bash
-make build-all              # compile all 8 binaries
+make local-build-all        # compile all 8 binaries
 go vet ./...                # static analysis
 ./build/omi-fct describe    # verify embedded contents
 ```
