@@ -2,103 +2,98 @@
 
 ## Overview
 
-Omi CV1 manufacturing test station. One repo, 8 binaries — each binary is a standalone CLI for one manufacturing phase. All binaries share the `station/` Go library.
+Omi CV1 manufacturing test station. One repo, 8 binaries — each is a standalone CLI for one phase. All share the `station/` Go library.
 
-| Binary | Phase | Firmware | Test Method |
-|--------|-------|----------|-------------|
-| `omi-provision` | Provision | none | J-Link recover → chip UID → mint serial → UICR write |
-| `omi-fct` | FCT | MFG-FCT | UART autotest (28 HW tests) |
-| `omi-rf` | RF | MFG-RF | UART rf_test + BLE host suite |
-| `omi-acoustic` | Acoustic | MFG-ACOUSTIC | UART acoustic commands + speaker playback |
-| `omi-slt` | SLT | MFG-SLT | UART SLT commands (mic→SD, mic→BLE, SD→BLE) |
-| `omi-system` | System | production (golden-base) | Production feature tests (GATT, audio, DIS, time sync, battery) + OTA validation |
-| `omi-flash-golden` | Flash Golden | production | J-Link flash APP+NET, verify UICR preserved |
-| `omi-1` | Manufacturing | provision + FCT + golden | Single binary: Provision → FCT → Flash Golden |
+| Binary | Phase | Test Method |
+|--------|-------|-------------|
+| `omi-provision` | Provision | J-Link recover → chip UID → mint serial → UICR write |
+| `omi-fct` | FCT | UART autotest (28 HW tests) |
+| `omi-rf` | RF | UART rf_test + BLE host suite |
+| `omi-acoustic` | Acoustic | UART acoustic + speaker playback |
+| `omi-slt` | SLT | UART SLT (mic→SD, mic→BLE, SD→BLE) |
+| `omi-system` | System | BLE host tests (GATT, audio, DIS, OTA) on production FW |
+| `omi-flash-golden` | Flash Golden | J-Link flash APP+NET, verify UICR preserved |
+| `omi-1` | Manufacturing | Single binary: Provision → FCT → Flash Golden |
 
-## Two Build Modes
+## CLI
 
-### Local Mode (development/testing)
-
-Build locally with `make build-*`. No platform identity — dev builds only.
+Every binary has one pipeline command: `run`. It does flash → test → encrypt → upload.
 
 ```bash
-make build-fct STATION_ID=HAL-MAC-01 STATION_LOCATION="Lab" STATION_OPERATOR=hal \
-  PROGRAM_ID=8b2b4615-a514-49a0-9913-8035af1ce623
+omi-fct run                   # full pipeline
+omi-fct run --no-flash        # skip flash, test only
+omi-fct run --no-upload       # skip upload
+omi-fct run --no-encrypt      # skip encryption
+omi-fct describe              # show build info
+omi-fct doctor                # check prerequisites
 ```
 
-Local builds lack: encryption key (AGE_PUBLIC_KEY), upload token (AUTH_TOKEN), release ID. Test results cannot be encrypted or uploaded.
+## Build Modes
 
-Firmware hashes (HASH_APP/HASH_NET) are computed automatically at build time for `build-system`, `build-flash-golden`, and their `package-*` counterparts. The Makefile finds the embedded hex files via `find` and injects sha256 via ldflags. Verify with `./build/omi-system describe` — should show hashes, not "(not embedded)".
+Two modes, baked at compile time via `BuildMode` ldflags:
 
-### Platform Mode (AnandFactory production)
+| | Local (default) | Platform (`BuildMode=platform`) |
+|---|---|---|
+| Purpose | Dev bench | Factory floor (AnandFactory) |
+| Encrypt | skipped | age X25519 (`ANFPublicKey`) |
+| Upload | skipped | via ANF Go SDK (`ANFToken`) |
+| Identity | `STATION_ID` override | burned by platform build |
 
-The platform builds the binary with station identity, encryption keys, and upload tokens burned in. This is the production path.
+### Build-Time Variables (14 total)
 
-**Token roles — who does what:**
+**Local (7)** — always present:
 
-| Action | Token | Profile |
-|--------|-------|---------|
-| Create/publish releases | Based Hardware Inc. (product owner) | `--org based` |
-| Build + download binaries | Gettop or AN&F (manufacturer/station) | `--org gettop` or `--org andf` |
-| Upload test results | Station upload token (`st_` prefix) | burned into binary at build time |
-| Provision API (mint serial) | Station upload token (`st_` prefix) | burned into binary at build time |
+| Var | Makefile override | Purpose |
+|-----|-------------------|---------|
+| `StationID` | `STATION_ID` | Station identifier |
+| `StationLocation` | `STATION_LOCATION` | Physical location |
+| `StationOperator` | `STATION_OPERATOR` | Operator name |
+| `GitSHA` | (auto) | Git commit hash |
+| `AppHash` | (auto) | sha256 of embedded APP hex |
+| `NetHash` | (auto) | sha256 of embedded NET hex |
+| `Version` | (from versions.json) | Program version |
 
-**Release flow (product owner):**
+**Platform (7)** — only meaningful when `BuildMode=platform`:
+
+| Var | Makefile override | Purpose |
+|-----|-------------------|---------|
+| `BuildMode` | `BUILD_MODE` | `"platform"` or empty |
+| `ANFBaseURL` | `ANF_BASE_URL` | Platform URL |
+| `ANFProgramID` | `ANF_PROGRAM_ID` | Program UUID |
+| `ANFToken` | `ANF_TOKEN` | Auth token |
+| `ANFPublicKey` | `ANF_PUBLIC_KEY` | age encryption key |
+| `ANFProductID` | `ANF_PRODUCT_ID` | Product UUID (provisioning) |
+| `ANFRevisionID` | `ANF_REVISION_ID` | Revision UUID (provisioning) |
+
+### Key functions
+
+- `IsPlatformMode()` — returns true when `BuildMode == "platform"`
+- `Platform()` — lazy-initialized AnandFactory Go SDK client singleton
+
+## Dev Workflow
 
 ```bash
-# 1. Create release — must use full commit hash, not short
-anandfactory --org based releases create \
-  --program-id <program_id> \
-  --version v2.10.2 \
-  --build-ref $(git rev-parse HEAD)
-
-# 2. Publish (makes it available for station builds)
-anandfactory --org based releases publish <release_id>
+make doctor                   # check Go, Python, nrfjprog
+make build-fct                # build one phase
+make build-all                # build all 8 binaries
+make run-fct                  # build + run FCT
+make run-fct NO_FLASH=1       # skip flash
+make run-all                  # all phases sequentially
 ```
-
-**Build + download flow (station/manufacturer):**
-
-```bash
-# 3. Build for target platform — uses station's build-config
-anandfactory --org gettop stations build <station_id> darwin-arm64 \
-  --program <program_id>
-
-# 4. Download the built binary (zip archive)
-anandfactory --org gettop stations download <station_id> darwin-arm64 \
-  --program <program_id>
-
-# 5. Extract and run
-unzip station-*.zip -d ./
-chmod +x omi-fct-*/omi-fct
-./omi-fct-*/omi-fct describe   # verify contents
-./omi-fct-*/omi-fct all        # full pipeline
-```
-
-**What the platform burns into the binary (from station build-config):**
-- `STATION_ID` — station identifier (e.g., `12321560-...`)
-- `STATION_LOCATION` — physical location
-- `STATION_OPERATOR` — operator name
-- `AGE_PUBLIC_KEY` — age encryption public key (results encrypted, only server decrypts)
-- `AUTH_TOKEN` — station upload token (`st_...`)
-- `UPLOAD_URL` — platform upload endpoint
-- `PROGRAM_ID`, `RELEASE_ID` — traceability
 
 ## AnandFactory Platform
 
 ### CLI Config
 
-Config: `~/.config/anandfactory/config.json`
-
 ```bash
-anandfactory configure --org based --token <based_hw_token> --default
-anandfactory configure --org gettop --token <gettop_token>
-anandfactory configure --org andf --token <andf_token>
+anandfactory configure --org based --token <token> --default
+anandfactory configure --org gettop --token <token>
 ```
 
-### Program IDs
+### Programs
 
-| Program | ID |
-|---------|-----|
+| Phase | Program ID |
+|-------|-----------|
 | Provision | `f7dc6a58-d754-4699-9890-207fd65735f5` |
 | FCT | `8b2b4615-a514-49a0-9913-8035af1ce623` |
 | RF | `e096e63c-ee86-421d-a8f1-7894396ac479` |
@@ -112,278 +107,89 @@ anandfactory configure --org andf --token <andf_token>
 
 | Station | ID | Org |
 |---------|-----|-----|
-| HAL (AN&F) | `8df6bf85-4bf0-46c5-83b0-c48d286022b9` | AN & FACTORY |
+| HAL | `8df6bf85-4bf0-46c5-83b0-c48d286022b9` | AN & FACTORY |
 | Gettop | `12321560-c45f-4da0-a9b2-ae534753b50b` | Gettop Electroacoustics |
 
-### Builder
+### Platform Operations
 
-The platform builder runs on triassic-4 (`100.88.68.3`). It fetches from VPS (`claude@100.125.36.102:/home/claude/git/omi-test-station.git`) at build time, checks out the ref, and runs the Makefile target. Push to VPS (`git push origin main`) is sufficient — no need to push to triassic-4 separately.
+```bash
+make af-status                              # show programs + releases
+make af-pipeline PHASE=fct VERSION=v3.0.0   # sync → release → build → download → run
+make af-release-all VERSION=v3.0.0          # release all phases
+make af-build PHASE=fct                     # trigger build
+make af-download PHASE=fct                  # download binary
+make af-upload RUN_DIR=runs/...             # upload results
+make af-render RUN_DIR=runs/...             # render WATS report locally
+```
 
-### Known Issues
+Builder runs on triassic-4, fetches from VPS bare repo (`ssh://vps/home/claude/git/omi-test-station.git`). Push to VPS is sufficient.
 
-- **`releases create` short hashes**: Work for branch/tag tips only (resolved via `ls-remote`). Non-tip commits need full 40-char hash (`git rev-parse HEAD`).
-- **Draft releases block version reuse**: If a draft exists for a version, creating another returns 409. Delete the draft first: `anandfactory releases delete <id>`.
+## Where to Edit
+
+| Change | Edit | Rebuild |
+|--------|------|---------|
+| Test threshold (FCT) | `firmware/omi-fct-firmware/src/bom.h` | `make fw-build-fct && make build-fct` |
+| UART test logic | `firmware/omi-<phase>-firmware/src/` | `make fw-build-<phase> && make build-<phase>` |
+| BLE host tests (RF) | `cmd/omi-rf/embed/scripts/ble_mfg_suite.py` | `make build-rf` |
+| System test scripts | `cmd/omi-system/embed/scripts/` | `make build-system` |
+| Station library (Go) | `station/*.go` | `make build-<phase>` |
+| Golden firmware | `cmd/omi-flash-golden/embed/` | `make update-golden-fw VERSION=x.y.z` |
+
+### Firmware Submodules
+
+| Submodule | Path |
+|-----------|------|
+| omi-fct-firmware | `firmware/omi-fct-firmware/` |
+| omi-rf-firmware | `firmware/omi-rf-firmware/` |
+| omi-acoustic-firmware | `firmware/omi-acoustic-firmware/` |
+| omi-slt-firmware | `firmware/omi-slt-firmware/` |
+| omi-cv1-bsp | `firmware/omi-cv1-bsp/` (shared board def + Opus) |
+
+Build: `make fw-build-<phase>` (needs NCS v2.9.0 + Zephyr SDK 0.16.8)
 
 ## Hardware Testing
 
 ### Prerequisites
 
 - J-Link probe connected (nrfjprog)
-- Device provisioned (UICR serial present) — all phases except Provision require this
-- UART auto-detected from J-Link serial
+- Device provisioned (UICR serial) — all phases except Provision require this
 
-### UART Responsiveness
+### Phase Requirements
 
-**UART becomes unresponsive after multiple consecutive autotest runs.** Between test sessions, reset the device:
-
-```bash
-nrfjprog --reset -f NRF53 --snr <jlink_serial>
-```
-
-Wait 2-3 seconds after reset before sending UART commands.
+| Phase | Flash | UART | BLE Host | Speaker |
+|-------|-------|------|----------|---------|
+| Provision | no | no | no | no |
+| FCT | APP+NET | yes | no | no |
+| RF | APP only | yes | optional | no |
+| Acoustic | APP only | yes | no | yes |
+| SLT | APP+NET | yes | yes | yes |
+| System | APP+NET (golden) | optional | yes | yes |
+| Flash Golden | APP+NET | no | no | no |
 
 ### Flash Sequence
 
-All phases use APPROTECT-safe nRF5340 flash:
+APPROTECT-safe nRF5340 flash:
+1. Detect UICR serial → if present, `--sectorerase` (preserves serial)
+2. If fresh device, full erase + recover
+3. Flash APP → verify → Flash NET → verify → reset
 
-1. Detect UICR serial → if present, use `--sectorerase` (preserves serial)
-2. If no serial (fresh device), use full erase + recover
-3. Flash APP core → verify
-4. Flash NET core → verify (skipped for APP-only phases: RF, Acoustic)
-5. Reset device
+### Known Issues
 
-### Phase Test Requirements
-
-| Phase | Needs Flash | Needs UART | Needs BLE Host | Needs Speaker |
-|-------|-------------|------------|----------------|---------------|
-| Provision | no | no | no | no |
-| FCT | yes (APP+NET) | yes | no (UART BLE tests) | no |
-| RF | yes (APP only) | yes | optional (BLE suite) | no |
-| Acoustic | yes (APP only) | yes | no | yes (tone playback) |
-| SLT | yes (APP+NET) | yes | yes (mic→BLE, SD→BLE) | yes (speech playback) |
-| System | yes (golden-base APP+NET) | optional (boot log) | yes (feature tests + OTA via BLE) | yes (audio stream test) |
-| Flash Golden | yes (APP+NET) | no | no | no |
-
-### UICR Serial
-
-Serial stored at UICR address `0x00FF8200`:
-- Bytes 0-3: Magic `0x4F4D4931` ("OMI1" little-endian)
-- Bytes 4-7: Length (uint32 LE)
-- Bytes 8+: Serial string (ASCII)
-
-If serial is lost (e.g., after `nrfjprog --recover`), write it back manually:
-
-```bash
-nrfjprog --memwr 0x00FF8200 --val 0x4F4D4931 -f NRF53 --snr <jlink>  # magic
-nrfjprog --memwr 0x00FF8204 --val 0x00000010 -f NRF53 --snr <jlink>  # length=16
-nrfjprog --memwr 0x00FF8208 --val <word1> -f NRF53 --snr <jlink>     # serial bytes 0-3 (LE)
-nrfjprog --memwr 0x00FF820C --val <word2> -f NRF53 --snr <jlink>     # serial bytes 4-7 (LE)
-# ... continue for remaining serial bytes
-```
-
-### Encryption
-
-Production binaries encrypt test results with age. Dev builds (no AGE_PUBLIC_KEY) skip encryption — `--no-encrypt` flag or the error "no age public key burned into binary" is expected.
+| Issue | Affects | Fix |
+|-------|---------|-----|
+| UART unresponsive after multiple runs | FCT/RF/Acoustic/SLT | `nrfjprog --reset` between sessions |
+| CoreBluetooth caches stale names | RF/SLT/System | Use `advertisement_data.local_name` |
+| J-Link VCOM DTR resets nRF53 | All UART | `ser.dtr = False; ser.rts = False` before open |
+| T5838 AAD silences mic in quiet | Acoustic/SLT/System | Play speech WAV; SKIP on 0 frames |
+| BLE advertising window is 20s | RF/SLT/System | Reset via nrfjprog before scan |
 
 ## Versioning
 
-All versions tracked in `versions.json`:
-- `station` — shared station library version
-- `firmware` — firmware version built into embedded hex files
+All in `versions.json`:
 - `phases.*` — per-phase program version
 - `programs.*` — program IDs on platform
-- `mfg_bundle.*` — release IDs for omi-1 sub-programs
-
-When bumping versions: update `versions.json`, then rebuild. The Makefile reads versions from this file via `python3 -c "..."` shell calls.
-
-## Phase Workflows
-
-Every test phase follows the same pattern: **edit → build → test on hardware → release**. The difference is *where you edit* and *what gets rebuilt*.
-
-### Quick Reference — Where to Edit What
-
-| Phase | Test logic lives in | Scripts | Build command | Run command |
-|-------|-------------------|---------|---------------|-------------|
-| **FCT** | `firmware/omi-fct-firmware/src/` (C) | — | `make fw-build-fct && make build-fct` | `./build/omi-fct all` |
-| **RF** | `firmware/omi-rf-firmware/src/rf_test.c` (C) + `cmd/omi-rf/embed/scripts/ble_mfg_suite.py` (Python BLE host) | `scripts/rf/` | `make fw-build-rf && make build-rf` | `./build/omi-rf all` |
-| **Acoustic** | `firmware/omi-acoustic-firmware/src/acoustic_test.c` (C) | `scripts/acoustic/` | `make fw-build-acoustic && make build-acoustic` | `./build/omi-acoustic all` |
-| **SLT** | `firmware/omi-slt-firmware/src/slt.c` (C) | `scripts/slt/` | `make fw-build-slt && make build-slt` | `./build/omi-slt all` |
-| **System** | `cmd/omi-system/embed/scripts/system_test_run.py` (Python BLE host) | `scripts/system/` | `make build-system` | `./build/omi-system run` |
-
-### Universal Steps (all phases)
-
-```bash
-# 1. Edit test logic (see table above for the right file)
-# 2. Build
-make fw-build-<phase>   # compile firmware (skip for System — no custom FW)
-make build-<phase>       # rebuild Go binary (embeds FW hex + scripts)
-# 3. Test on hardware
-./build/omi-<phase> all  # flash + run on connected device (System uses "run")
-# 4. Sync standalone script copy (if phase has Python scripts)
-cp cmd/omi-<phase>/embed/scripts/*.py scripts/<phase>/
-# 5. Release to platform
-make push                # push to VPS git
-anandfactory --org based releases create --program-id <id> --version <ver> --build-ref $(git rev-parse HEAD)
-anandfactory --org based releases publish <release_id>
-anandfactory --org gettop stations build <station_id> darwin-arm64 --program <program_id>
-```
-
-### Firmware Submodules
-
-Test logic for FCT/RF/Acoustic/SLT runs on the nRF5340. The Go station binary is a dumb runner — it flashes, sends UART commands, and records output.
-
-| Submodule | Path | Key source files |
-|-----------|------|-----------------|
-| **omi-fct-firmware** | `firmware/omi-fct-firmware/` | `src/autotest.c` (test logic), `src/bom.h` (thresholds), `src/shell_*.c` (per-subsystem) |
-| **omi-rf-firmware** | `firmware/omi-rf-firmware/` | `src/rf_test.c` (DTM, BLE scan/TX) |
-| **omi-acoustic-firmware** | `firmware/omi-acoustic-firmware/` | `src/acoustic_test.c` (PDM capture, tone analysis) |
-| **omi-slt-firmware** | `firmware/omi-slt-firmware/` | `src/slt.c` (mic→SD, mic→BLE, SD→BLE paths), `src/shell_sd.c` |
-| **omi-cv1-bsp** | `firmware/omi-cv1-bsp/` | Board definition, pin config, Opus 1.2.1 library (shared by all) |
-
-VPS bare repos: `ssh://vps/home/claude/git/<name>.git`
-
-First-time clone: `git clone --recurse-submodules <repo-url>`
-After pull: `git submodule update --init`
-
-### Build Toolchain (Mac Mini)
-
-- **NCS v2.9.0**: `~/ncs/v2.9.0/` (Nordic Connect SDK)
-- **Zephyr SDK 0.16.8**: `~/zephyr-sdk-0.16.8/` (arm-zephyr-eabi-gcc)
-- **Tools**: cmake, ninja, dtc, gperf, west (all via Homebrew)
-
-### FCT — Functional Component Test
-
-UART-based hardware tests (28 subsystems). Station sends `autotest` command, firmware runs all tests, prints structured results.
-
-**Key files:**
-- `firmware/omi-fct-firmware/src/bom.h` — thresholds (resistor values, voltage limits, MAC format)
-- `firmware/omi-fct-firmware/src/autotest.c` — test sequencing and pass/fail logic
-- `firmware/omi-fct-firmware/src/shell_*.c` — per-subsystem test commands (mic, ble, sd, flash, imu, etc.)
-
-**What changes where:**
-
-| Change | Edit | Rebuild |
-|--------|------|---------|
-| Test threshold (e.g. mic_hum 30→50%) | `firmware/omi-fct-firmware/src/bom.h` | `make fw-build-fct && make build-fct` |
-| New test or change test logic | `firmware/omi-fct-firmware/src/autotest.c` | `make fw-build-fct && make build-fct` |
-| Station behavior (parsing, upload) | `station/*.go` | `make build-fct` only |
-| Board definition, pin mapping | `firmware/omi-cv1-bsp/` | `make fw-build-fct && make build-fct` |
-
-### RF — Radio Frequency Test
-
-UART-based RF tests (DTM, BLE scan, TX power) + optional BLE host suite from Mac.
-
-**Key files:**
-- `firmware/omi-rf-firmware/src/rf_test.c` — DTM commands, BLE scan, TX test
-- `cmd/omi-rf/embed/scripts/ble_mfg_suite.py` — BLE host tests (throughput, PER, stability, bond)
-- `scripts/rf/rf_test_run.py` — standalone RF test runner
-
-**What changes where:**
-
-| Change | Edit | Rebuild |
-|--------|------|---------|
-| RF test logic (DTM, scan, TX) | `firmware/omi-rf-firmware/src/rf_test.c` | `make fw-build-rf && make build-rf` |
-| BLE host suite (throughput, PER) | `cmd/omi-rf/embed/scripts/ble_mfg_suite.py` | `make build-rf` only |
-
-### Acoustic — Audio Quality Test
-
-UART-based acoustic capture + Mac-side tone/speech analysis. Requires speaker playing test tones.
-
-**Key files:**
-- `firmware/omi-acoustic-firmware/src/acoustic_test.c` — PDM mic capture, PCMBIN2 output
-- `scripts/acoustic/acoustic_test_run.py` — tone playback + SNR analysis
-- `scripts/acoustic/audio_comparative_analysis.py` — speech correlation analysis
-- `cmd/omi-acoustic/embed/tone_1khz_5s.wav` — embedded reference tone
-
-**What changes where:**
-
-| Change | Edit | Rebuild |
-|--------|------|---------|
-| Mic capture format or firmware commands | `firmware/omi-acoustic-firmware/src/acoustic_test.c` | `make fw-build-acoustic && make build-acoustic` |
-| Tone analysis thresholds | `scripts/acoustic/acoustic_test_run.py` | `make build-acoustic` only |
-| Reference tone WAV | `cmd/omi-acoustic/embed/tone_1khz_5s.wav` | `make build-acoustic` only |
-
-### SLT — System Level Test
-
-Tests the 3 production audio paths (mic→SD, mic→BLE, SD→BLE) using MFG SLT firmware + BLE host. Requires speaker playing speech clip.
-
-**Key files:**
-- `firmware/omi-slt-firmware/src/slt.c` — Opus encode paths, ring buffer write/read, BLE transport
-- `firmware/omi-slt-firmware/src/shell_sd.c` — SD card commands
-- `scripts/slt/slt_ble_central.py` — BLE host: subscribe audio, receive SD→BLE sync
-- `cmd/omi-slt/embed/conv_speech_5s.wav` — embedded reference speech (5s)
-
-**What changes where:**
-
-| Change | Edit | Rebuild |
-|--------|------|---------|
-| Audio path logic (encode, buffer, transport) | `firmware/omi-slt-firmware/src/slt.c` | `make fw-build-slt && make build-slt` |
-| BLE host capture/decode | `scripts/slt/slt_ble_central.py` | `make build-slt` only |
-| Frame count thresholds | `scripts/slt/slt_full_run.py` | `make build-slt` only |
-
-### System — Production Feature Test
-
-Tests the **real production firmware** over BLE — the same path a user's phone takes. No custom MFG firmware. Flashes golden-base hex, then validates features + OTA.
-
-**Key files:**
-- `cmd/omi-system/embed/scripts/system_test_run.py` — BLE feature tests (GATT, audio, DIS, time sync, battery)
-- `cmd/omi-system/embed/scripts/opus_walltime_decoder.py` — Opus → WAV with wall-time alignment
-- `cmd/omi-system/embed/scripts/ota_test_run.py` — OTA chain validation (golden-base → mock)
-- `cmd/omi-system/embed/firmware/golden-base/` — production hex files
-- `cmd/omi-system/embed/firmware/mock/` — DFU zip for OTA target
-- `cmd/omi-system/embed/scripts/audio/conv_speech_30s.wav` — reference speech for audio tests
-
-**Test flow:**
-
-```
-[1/3] Flash Golden-Base (J-Link) → reset → wait for BLE advertising
-[2/3] Production Feature Tests (BLE):
-      boot_log → ble_advertising → ble_gatt_discovery → ble_dis →
-      ble_audio_stream (online + transcribe) → ble_time_sync →
-      offline_audio_sync (SD record + BLE sync + transcribe) → ble_battery
-[3/3] OTA Validation: mcumgr DFU upload → verify hash + DIS version
-```
-
-**Two audio paths tested:**
-
-| Path | How it works | Test method |
-|------|-------------|-------------|
-| **Online** | Mic → Opus → BLE GATT notify (19B10001) | Subscribe, capture 10s, decode Opus → WAV, transcribe via platform STT |
-| **Offline** | Mic → Opus → SD ring buffer (BLE disconnected) | Disconnect, play speech 15s, reconnect, sync via Storage Service (30295780), decode → WAV, transcribe via platform STT |
-
-**What changes where:**
-
-| Change | Edit | Rebuild |
-|--------|------|---------|
-| Add/modify a BLE feature test | `cmd/omi-system/embed/scripts/system_test_run.py` | `make build-system` |
-| Opus decoder / wall-time logic | `cmd/omi-system/embed/scripts/opus_walltime_decoder.py` | `make build-system` |
-| OTA test (chain, hash check) | `cmd/omi-system/embed/scripts/ota_test_run.py` | `make build-system` |
-| Update golden-base firmware | `cmd/omi-system/embed/firmware/golden-base/` | `make build-system` |
-| Update mock DFU zip | `cmd/omi-system/embed/firmware/mock/` | `make build-system` |
-| Go orchestration (step order, merge) | `cmd/omi-system/main.go` | `make build-system` |
-
-### Prerequisites by Phase
-
-| Requirement | FCT | RF | Acoustic | SLT | System |
-|-------------|-----|-----|----------|-----|--------|
-| J-Link probe | yes | yes | yes | yes | yes |
-| UART (J-Link VCOM) | yes | yes | yes | yes | optional |
-| BLE host (Mac + bleak) | no | optional | no | yes | yes |
-| Speaker | no | no | yes | yes | yes |
-| anandfactory CLI (STT) | no | no | no | no | yes |
-| Python deps | no | optional | yes | yes | yes |
-
-### Known Friction
-
-| # | Issue | Affects | Mitigation |
-|---|-------|---------|------------|
-| 1 | CoreBluetooth caches stale device names | RF/SLT/System BLE | Use `advertisement_data.local_name` from packet, not `device.name` |
-| 2 | J-Link VCOM DTR resets nRF53 | All UART phases | Set `ser.dtr = False; ser.rts = False` before `ser.open()` |
-| 4 | T5838 AAD silences mic during quiet | Acoustic/SLT/System | Play speech WAV via speaker; SKIP (not FAIL) on 0 frames |
-| 5 | BLE advertising window is 20s | RF/SLT/System | Reset via nrfjprog right before scan; minimize dead time |
-| 7 | SD card remount delay after BLE reconnect | System offline | Firmware waits 5s; test retries ring info 3x with 2s delay |
-| 8 | UART unresponsive after multiple runs | FCT/RF/Acoustic/SLT | `nrfjprog --reset` between sessions |
-| 11 | mcumgr BLE connect timeout after flash | System (OTA) | BT toggle + longer settle + retry needed |
+- `station` — shared library version
+- `firmware` — firmware version for embedded hex
 
 ## Formatting
 
@@ -395,68 +201,9 @@ Tests the **real production firmware** over BLE — the same path a user's phone
 ## Testing
 
 ```bash
-make build-all              # compile check — all 8 binaries
+make build-all              # compile all 8 binaries
 go vet ./...                # static analysis
 ./build/omi-fct describe    # verify embedded contents
-./build/omi-1 describe      # verify all 3 sub-programs
 ```
 
 Hardware tests are the primary verification — run on a real board with J-Link probe.
-
-### Manifest Lint (dev only)
-
-Validate manifest.json against AnandFactory schema v2.0 before uploading. Not bundled in the test binary — use during development on the dev machine only.
-
-```bash
-# After a test run, lint the output:
-anandfactory runs lint <run_dir>/manifest.json <run_dir>/system_results.json
-# Output goes to stderr. Exit 0 = upload will succeed. Warnings are advisory.
-```
-
-Known advisory warnings for local/unprovisioned runs:
-- `using legacy "device_id"` — board not provisioned (no UICR serial). Expected.
-- `prefer "program_release_id"` — only available in platform mode. Expected for local runs.
-
-### WATS Report Workflow
-
-**Local render (iterate on format without uploading):**
-
-```bash
-# After a test run, render WATS report locally:
-anandfactory reports render <run_dir>/
-# Reads manifest.json + system_results.json, writes report.html
-# Open in browser: file://<run_dir>/report.html
-```
-
-**Upload results to platform:**
-
-```bash
-# 1. Ensure release exists and is published for the version in manifest.json
-#    The release_version in manifest.json must match exactly (including "v" prefix)
-anandfactory --org based releases create <program_id> <version> build_ref=$(git rev-parse HEAD)
-anandfactory --org based releases update <release_id> status=published
-
-# 2. Upload run results — MUST include results file for WATS report generation
-anandfactory --org gettop stations upload-run <station_id> <run_dir>/manifest.json <run_dir>/system_results.json
-
-# 3. View report on platform — URL returned in upload response
-```
-
-**`has_report` on platform:** determined by whether the server finds a results file alongside the manifest. The server looks for (in order): `fct_results.json`, `{stage}_results.json`, or inline `results`+`summary` in the manifest. No results file → `has_report=false`, no rendered report. Platform-built binaries encrypt manifest + results into one `.age` archive, so the server always finds both after decryption. For manual CLI uploads, always pass both manifest and results files.
-
-**Version prefix pitfall:** The platform stores release versions with "v" prefix (e.g., `v2.15.0`). The manifest's `release_version` field must match exactly. If versions.json stores `2.15.0`, the Go binary must prepend "v" when writing the manifest, or the upload will 422.
-
-### WATS Report Structure
-
-The report organizes test steps into groups via the `group` field in each result entry. The platform renderer uses `group` as the primary source (no hardcoded whitelist).
-
-**System test groups:**
-- Boot — UART boot log capture
-- BLE Connectivity — advertising, GATT discovery, DIS
-- Audio Path — Online — BLE audio stream, WER, keyword match (with transcripts)
-- Audio Path — Offline — SD card sync, WER, keyword match (with transcripts)
-- System Services — time sync, battery
-- Firmware Flash — golden-base J-Link flash
-- OTA — firmware update chain validation
-
-**Transcript data:** WER and keyword_match steps include a `transcript` field with `{reference, captured, keywords}`. The renderer shows Reference Transcript, Captured Transcript, and per-keyword Passed/Failed results as StringValues.

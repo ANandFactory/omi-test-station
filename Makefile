@@ -3,9 +3,8 @@
 # Quick start:
 #   make help              Show all targets
 #   make doctor            Check prerequisites
-#   make run-fct           Build + flash + run FCT tests
-#   make run-all           Run all 6 phases sequentially
-#   make af-build          Trigger AnandFactory platform build
+#   make run-fct           Build + run FCT
+#   make run-all           Run all phases
 
 VERSIONS_FILE := versions.json
 STATION_VER  ?= $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['station'])" 2>/dev/null || echo "dev")
@@ -63,11 +62,11 @@ QUALIFY_SCRIPT := scripts/system/golden_base_qualify.py
 MOCK_VERSION   ?= 3.0.999
 
 .PHONY: help build build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
-        build-mfg build-all clean setup doctor \
+        build-omi-1 build-all clean setup doctor \
         run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden run-all \
         embed-system-firmware update-golden-fw \
         package-provision package-fct package-rf package-acoustic package-slt package-system package-flash-golden \
-        package-mfg \
+        package-omi-1 \
         fw-build-fct fw-build-rf fw-build-acoustic fw-build-slt fw-build-all \
         fw-build fw-verify qualify \
         af-status af-releases af-download af-run af-release af-release-all \
@@ -80,57 +79,33 @@ MOCK_VERSION   ?= 3.0.999
 help:
 	@echo "omi-test-station — Omi CV1 Manufacturing Test Station"
 	@echo ""
-	@echo "Dev workflow (local build, no platform):"
-	@echo "  make doctor              Check prerequisites (Go, Python, nrfjprog)"
-	@echo "  make build-fct           Build omi-fct binary"
-	@echo "  make build-omi-1         Build omi-1 manufacturing binary"
-	@echo "  make build-all           Build all phase binaries"
-	@echo "  make run-fct             Build + flash + run FCT"
-	@echo "  make run-fct NO_FLASH=1  Build + run tests only (skip flash)"
-	@echo "  make run-rf              Build + flash + run RF"
-	@echo "  make run-acoustic        Build + flash + run Acoustic"
-	@echo "  make run-slt             Build + flash + run SLT"
-	@echo "  make run-system          Build + flash + run System"
-	@echo "  make run-flash-golden    Build + flash golden production FW"
-	@echo "  make run-all             Run all phases sequentially"
+	@echo "Dev (local mode — no platform needed):"
+	@echo "  make doctor                Check prerequisites"
+	@echo "  make build-fct             Build omi-fct binary"
+	@echo "  make build-omi-1           Build omi-1 (Provision + FCT + Flash Golden)"
+	@echo "  make build-all             Build all 8 binaries"
+	@echo "  make run-fct               Build + run FCT"
+	@echo "  make run-fct NO_FLASH=1    Skip flash, test only"
+	@echo "  make run-all               Run all phases sequentially"
 	@echo ""
-	@echo "Manufacturing (single binary — Provision + FCT + Flash Golden):"
-	@echo "  make build-omi-1         Build omi-1 (all 3 phases in one binary)"
-	@echo ""
-	@echo "AnandFactory platform:"
+	@echo "Platform (AnandFactory — BUILD_MODE=platform):"
+	@echo "  make af-status             Programs + latest releases"
 	@echo "  make af-pipeline PHASE=fct VERSION=v3.0.0"
-	@echo "                           One command: sync → release → build → download → run"
-	@echo "  make af-status           Show programs + latest releases"
-	@echo "  make af-sync             Push code to VPS"
+	@echo "                             sync → release → build → download → run"
 	@echo "  make af-release-all VERSION=v3.0.0"
-	@echo "                           Create + publish release for all phases"
-	@echo "  make af-build PHASE=fct  Trigger platform build for one phase"
-	@echo "  make af-download PHASE=fct  Download built binary from platform"
-	@echo "  make af-run PHASE=fct    Extract + run from downloaded package"
-	@echo "  make af-render RUN_DIR=runs/...  Render WATS report locally (HTML)"
-	@echo "  make af-upload RUN_DIR=runs/...  Upload test results to platform"
+	@echo "                             Release all phases"
+	@echo "  make af-build PHASE=fct    Trigger build"
+	@echo "  make af-upload RUN_DIR=runs/...  Upload results"
 	@echo ""
 	@echo "Firmware:"
-	@echo "  make fw-build-fct                  Build FCT from submodule + embed hex"
-	@echo "  make fw-build-rf                   Build RF from submodule + embed hex"
-	@echo "  make fw-build-acoustic             Build Acoustic from submodule + embed hex"
-	@echo "  make fw-build-slt                  Build SLT from submodule + embed hex"
-	@echo "  make fw-build-all                  Build all 4 test firmwares"
-	@echo "  make fw-build FW_VERSION=3.0.24    Build with fwkit (custom MCUboot)"
-	@echo "  make fw-verify FW_VERSION=3.0.24   Verify firmware signature"
-	@echo "  make qualify FW_VERSION=3.0.24     Golden base qualification on HW"
+	@echo "  make fw-build-fct          Build FCT from submodule + embed hex"
+	@echo "  make fw-build-all          Build all 4 test firmwares"
+	@echo "  make fw-build FW_VERSION=3.0.24  Build production FW with fwkit"
+	@echo "  make update-golden-fw VERSION=3.0.18  Update golden embed"
 	@echo ""
-	@echo "Golden firmware:"
-	@echo "  make update-golden-fw VERSION=3.0.18"
-	@echo "                           Update flash-golden embed from firmware/golden-base/"
+	@echo "  make setup / make clean"
 	@echo ""
-	@echo "Other:"
-	@echo "  make setup               Install Python + Go dependencies"
-	@echo "  make clean               Remove build/"
-	@echo "  make embed-system-firmware  Copy FW + scripts into system embed dir"
-	@echo ""
-	@echo "Dev builds auto-skip encrypt + upload (no platform credentials)."
-	@echo "Results land in ./runs/"
+	@echo "Local builds skip encrypt + upload. Results in ./runs/"
 
 .DEFAULT_GOAL := help
 
@@ -215,7 +190,7 @@ define dev_run
 	@echo ""
 	@echo "=== Dev run: $(1) ==="
 	$(MAKE) build-$(1)
-	$(BUILDDIR)/omi-$(1) all \
+	$(BUILDDIR)/omi-$(1) run \
 		$(if $(NO_FLASH),--no-flash,) \
 		$(DEV_ARGS)
 endef
@@ -399,8 +374,8 @@ define do_build
 	fi; \
 	GOOS=$(3) GOARCH=$(4) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,$(5)) $$_extra_ldflags" \
 		-o "$$_tmp/$(_dirname)/$(_binname)" $(1) && \
-	printf 'Omi CV1 — %s\nProgram: v%s  Station: v%s  Firmware: v%s\n\nSetup (macOS only — run once after download):\n  xattr -cr %s\n  chmod +x %s\n\nQuick start:\n  ./%s doctor\n  ./%s all\n' \
-		"$(2)" "$(_pver)" "$(STATION_VER)" "$(FW_VERSION)" "$(_binname)" "$(_binname)" "$(_binname)" "$(_binname)" \
+	printf 'Omi CV1 — %s\nVersion: v%s\n\nSetup (macOS only — run once after download):\n  xattr -cr %s\n  chmod +x %s\n\nQuick start:\n  ./%s doctor\n  ./%s run\n' \
+		"$(2)" "$(_pver)" "$(_binname)" "$(_binname)" "$(_binname)" "$(_binname)" \
 		> "$$_tmp/$(_dirname)/README.txt" && \
 	if [ -n "$(OUTPUT_PATH)" ]; then \
 		(cd "$$_tmp" && zip -rq "$(_dirname).zip" "$(_dirname)") && \
@@ -621,7 +596,7 @@ af-run:
 	echo "  Source: $$ZIP"; \
 	echo ""; \
 	BINDIR=$$(dirname "$$BIN"); \
-	cd "$$BINDIR" && "./omi-$(PHASE)" doctor && echo "" && "./omi-$(PHASE)" all
+	cd "$$BINDIR" && "./omi-$(PHASE)" doctor && echo "" && "./omi-$(PHASE)" run
 
 AF_VPS_REPO   := claude@100.125.36.102:$(AF_VPS_BARE)
 
@@ -646,7 +621,7 @@ af-update-programs:
 		$(AF_CLI) programs update "$$pid" \
 			"repo_url=$(AF_VPS_REPO)" \
 			repo_ref="main" \
-			"build_cmd=make package-mfg OUTPUT_PATH={{.OutputPath}}" \
+			"build_cmd=make package-omi-1 OUTPUT_PATH={{.OutputPath}}" \
 			2>&1 | sed 's/^/    /'; \
 	fi
 	@echo ""
