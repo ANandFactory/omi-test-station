@@ -76,8 +76,9 @@ MOCK_VERSION   ?= 3.0.999
         build-omi-1 build-all \
         run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden run-all \
         embed-system-firmware update-golden-fw \
-        package-provision package-fct package-rf package-acoustic package-slt package-system package-flash-golden \
-        package-omi-1 \
+        platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
+        platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
+        platform-anf-package-flash-golden platform-anf-package-omi-1 \
         fw-build-fct fw-build-rf fw-build-acoustic fw-build-slt fw-build-all \
         fw-build fw-verify qualify \
         platform-anf-status platform-anf-releases platform-anf-release platform-anf-release-all \
@@ -395,8 +396,8 @@ update-golden-fw:
 #  Platform Packaging (used by AF build server + local distribution)
 # ============================================================================
 #
-#   Local:  make package-fct STATION_ID=HAL-MAC-01
-#   Server: make package-fct OUTPUT_PATH=/tmp/out GOOS=darwin GOARCH=arm64
+#   Local:  make platform-anf-package-fct STATION_ID=HAL-MAC-01
+#   Server: make platform-anf-package-fct OUTPUT_PATH=/tmp/out GOOS=darwin GOARCH=arm64
 
 DISPLAY_NAMES := darwin-arm64=macOS-Apple-Silicon darwin-amd64=macOS-Intel \
                  linux-amd64=Linux-x64 linux-arm64=Linux-ARM64 \
@@ -459,28 +460,28 @@ define package_phase
 		$(call do_build,$(1),$(2),windows,amd64,$(3)))
 endef
 
-package-provision:
+platform-anf-package-provision:
 	$(call package_phase,./cmd/omi-provision,omi-provision,provision)
 
-package-fct:
+platform-anf-package-fct:
 	$(call package_phase,./cmd/omi-fct,omi-fct,fct)
 
-package-rf:
+platform-anf-package-rf:
 	$(call package_phase,./cmd/omi-rf,omi-rf,rf)
 
-package-acoustic:
+platform-anf-package-acoustic:
 	$(call package_phase,./cmd/omi-acoustic,omi-acoustic,acoustic)
 
-package-slt:
+platform-anf-package-slt:
 	$(call package_phase,./cmd/omi-slt,omi-slt,slt)
 
-package-system:
+platform-anf-package-system:
 	$(call package_phase,./cmd/omi-system,omi-system,system)
 
-package-flash-golden:
+platform-anf-package-flash-golden:
 	$(call package_phase,./cmd/omi-flash-golden,omi-flash-golden,flash-golden)
 
-package-omi-1:
+platform-anf-package-omi-1:
 	$(call package_phase,./cmd/omi-1,omi-1,mfg)
 
 # ============================================================================
@@ -545,8 +546,8 @@ ANF_PHASES    := provision fct rf acoustic slt system flash-golden
 
 # Build command — builder injects all ANF_* env vars.
 # Only BUILD_MODE is explicit (our decision); everything else from env.
-ANF_BUILD_CMD     = make package-$(1) BUILD_MODE=platform
-ANF_BUILD_CMD_MFG = make package-omi-1 BUILD_MODE=platform
+ANF_BUILD_CMD     = make platform-anf-package-$(1) BUILD_MODE=platform
+ANF_BUILD_CMD_MFG = make platform-anf-package-omi-1 BUILD_MODE=platform
 
 platform-anf-status:
 	@echo "=== Omi CV1 — AnandFactory Programs ==="
