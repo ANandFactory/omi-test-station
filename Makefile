@@ -18,13 +18,14 @@ GOARCH       ?=
 # Read per-phase version: $(call phase_ver,<phase>)
 phase_ver = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['phases'].get('$(1)','dev'))" 2>/dev/null || echo "dev")
 
-# Read per-phase program ID from versions.json (platform mode)
-program_id = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['programs'].get('$(1)',''))" 2>/dev/null)
+# Read per-phase program ID: $(call program_id,<phase>)
+program_id = $(shell python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['programs'].get('$(1)',''))" 2>/dev/null)
 
-# Read mfg_bundle config: $(call mfg_field,<sub-phase>,<field>)
-# e.g. $(call mfg_field,fct,program_id) → 8b2b4615-...
-#      $(call mfg_field,fct,version) → v2.9.0
-mfg_field = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['mfg_bundle']['$(1)']['$(2)'])" 2>/dev/null)
+# Read platform config: $(call platform,<field>)
+platform = $(shell python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['platform']['$(1)'])" 2>/dev/null)
+
+# Read station ID: $(call station_id,<name>)
+station_id = $(shell python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['platform']['stations']['$(1)'])" 2>/dev/null)
 
 # Station identity — injected at build time via -ldflags
 # Defaults enable zero-friction local dev: `make run-fct` just works.
@@ -53,7 +54,7 @@ BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.ANFRevisionID=$(ANF_REVISION_ID)'
 
 ldflags_for = $(BASE_LDFLAGS) \
-  -X '$(GOMOD)/station.ANFProgramID=$(if $(ANF_PROGRAM_ID),$(ANF_PROGRAM_ID),$(1)-dev)' \
+  -X '$(GOMOD)/station.ANFProgramID=$(if $(ANF_PROGRAM_ID),$(ANF_PROGRAM_ID),$(call program_id,$(1)))' \
   -X '$(GOMOD)/station.Version=$(call phase_ver,$(1))'
 
 FWKIT_DIR      := $(shell cd .. && pwd)/omi-fwkit
@@ -69,8 +70,8 @@ MOCK_VERSION   ?= 3.0.999
         package-omi-1 \
         fw-build-fct fw-build-rf fw-build-acoustic fw-build-slt fw-build-all \
         fw-build fw-verify qualify \
-        af-status af-releases af-download af-run af-release af-release-all \
-        af-build af-sync af-update-programs af-pipeline af-upload af-render
+        af-status af-releases af-release af-release-all af-push af-build \
+        af-download af-run af-sync af-pipeline af-render af-upload
 
 # ============================================================================
 #  Help
@@ -461,43 +462,46 @@ qualify:
 	OMI_FW_DIR=$(FW_DIR) python3 -u $(QUALIFY_SCRIPT) --base $(FW_VERSION) --ota-targets $(MOCK_VERSION)
 
 # ============================================================================
-#  AnandFactory Platform Operations
+#  AnandFactory Platform
 # ============================================================================
 #
-#   make af-pipeline PHASE=fct VERSION=v3.0.0 One command: sync → release → build → download → run
-#   make af-status                           Show programs + latest releases
-#   make af-releases PHASE=fct               List releases for a phase
-#   make af-release PHASE=fct VERSION=v3.0.0 Create + publish one release
-#   make af-release-all VERSION=v3.0.0       Release all phases at once
-#   make af-sync                             Push code to VPS
-#   make af-build PHASE=fct                  Trigger platform build for one phase
-#   make af-download PHASE=fct               Download built binary via VPS → SCP
-#   make af-run PHASE=fct                    Extract + run from package
-#   make af-upload RUN_DIR=runs/...          Upload test results to platform
-#   make af-render RUN_DIR=runs/...          Render WATS report locally (HTML)
-#   make af-update-programs                  Update build configs on platform
+# All platform config lives in versions.json → platform section.
+# Builder template vars: {{.OutputPath}} {{.GOOS}} {{.GOARCH}}
+#   {{.StationID}} {{.AuthToken}} {{.AgePublic}} {{.ProgramVersion}}
 #
-# CLI runs locally (darwin-arm64 binary at ~/bin/anandfactory).
-# Builder on triassic-4 fetches from VPS bare repo at build time.
+# Workflow:
+#   make af-push                            Push to VPS bare repo
+#   make af-release-all VERSION=v3.0.0      Release all phases
+#   make af-build PHASE=fct                 Build on platform
+#   make af-pipeline PHASE=fct VERSION=v3.0.0  Push → release → build → run
+#   make af-sync                            Sync build configs to platform
 
 AF_CLI        := $(HOME)/bin/anandfactory
-AF_LOOKUP     := scripts/af-lookup-pid.sh
-AF_REVISION   := ab97a79f-52ad-43d6-a115-ba89e9a53835
-AF_STATION    := 12321560-c45f-4da0-a9b2-ae534753b50b
-AF_STATION_SHORT := $(firstword $(subst -, ,$(AF_STATION)))
-AF_REPO_PATH  := /var/lib/anandfactory/repos/omi-test-station.git
+AF_REVISION   := $(call platform,revision_id)
+AF_REPO       := $(call platform,repo_url)
+AF_REF        := $(call platform,repo_ref)
 AF_VPS_BARE   := /home/claude/git/omi-test-station.git
 AF_DL_DIR     := $(BUILDDIR)/downloads
 PHASE         ?= fct
 TARGET_OS     ?= darwin-arm64
+STATION       ?= gettop
+AF_STATION    := $(call station_id,$(STATION))
+
+# Standard phases (excludes mfg — separate binary)
+AF_PHASES     := provision fct rf acoustic slt system flash-golden
+
+# Build command template — the builder expands these Go template vars.
+# StationID/Location/Operator come from builder env vars (auto-injected).
+AF_BUILD_CMD   = make package-$(1) OUTPUT_PATH={{.OutputPath}} GOOS={{.GOOS}} GOARCH={{.GOARCH}} BUILD_MODE=platform ANF_TOKEN={{.AuthToken}} ANF_PUBLIC_KEY={{.AgePublic}}
+AF_BUILD_CMD_MFG = make package-omi-1 OUTPUT_PATH={{.OutputPath}} GOOS={{.GOOS}} GOARCH={{.GOARCH}} BUILD_MODE=platform ANF_TOKEN={{.AuthToken}} ANF_PUBLIC_KEY={{.AgePublic}}
 
 af-status:
-	@echo "=== AnandFactory — Omi CV1 Programs ==="
+	@echo "=== Omi CV1 — AnandFactory Programs ==="
 	@echo ""
-	@printf "  %-12s %-38s %-10s %s\n" "PHASE" "PROGRAM_ID" "LATEST" "STATUS"
-	@printf "  %-12s %-38s %-10s %s\n" "-----" "----------" "------" "------"
-	@for phase in provision fct rf acoustic slt system flash-golden; do \
-		pid=$$($(AF_LOOKUP) $$phase); \
+	@printf "  %-14s %-38s %-10s %s\n" "PHASE" "PROGRAM_ID" "LATEST" "STATUS"
+	@printf "  %-14s %-38s %-10s %s\n" "-----" "----------" "------" "------"
+	@for phase in $(AF_PHASES) mfg; do \
+		pid=$$(python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['programs'].get('$$phase',''))" 2>/dev/null); \
 		if [ -z "$$pid" ]; then \
 			printf "  %-14s %-38s %-10s %s\n" "$$phase" "(not registered)" "—" "—"; \
 			continue; \
@@ -510,38 +514,37 @@ af-status:
 		printf "  %-14s %-38s %-10s %s\n" "$$phase" "$$pid" "$$ver" "$$st"; \
 	done
 	@echo ""
+	@echo "  Station ($(STATION)): $(AF_STATION)"
 	@echo "  Platform: https://platform.anandfactory.com/#revisions/$(AF_REVISION)"
 
 af-releases:
-	@pid=$$($(AF_LOOKUP) $(PHASE)); \
-	test -n "$$pid" || { echo "Usage: make af-releases PHASE=fct|rf|acoustic|slt|system|provision"; exit 1; }; \
+	@pid=$(call program_id,$(PHASE)); \
+	test -n "$$pid" || { echo "Usage: make af-releases PHASE=fct"; exit 1; }; \
 	echo "=== Releases for $(PHASE) ($$pid) ==="; \
 	$(AF_CLI) releases list "$$pid"
 
 af-release:
-	@test -n "$(VERSION)" || { echo "Usage: make af-release PHASE=fct VERSION=v3.0.0 [NOTES='...']"; exit 1; }
-	@pid=$$($(AF_LOOKUP) $(PHASE)); \
-	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE). Valid: provision fct rf acoustic slt system flash-golden mfg"; exit 1; }; \
-	echo "=== Creating release $(PHASE) $(VERSION) ==="; \
+	@test -n "$(VERSION)" || { echo "Usage: make af-release PHASE=fct VERSION=v3.0.0"; exit 1; }
+	@pid=$(call program_id,$(PHASE)); \
+	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
+	echo "=== Releasing $(PHASE) $(VERSION) ==="; \
 	REF=$$(ssh vps "cd $(AF_VPS_BARE) && git rev-parse refs/heads/main" 2>/dev/null); \
 	test -n "$$REF" || { echo "  ERROR: cannot resolve HEAD on VPS — push first"; exit 1; }; \
 	echo "  Commit: $$REF"; \
 	RID=$$($(AF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" $(if $(NOTES),notes="$(NOTES)",) 2>&1 \
 		| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
-	test -n "$$RID" || { echo "  ERROR: Create failed (version already exists?)"; exit 1; }; \
-	echo "  Release ID: $$RID"; \
-	echo "  Publishing..."; \
-	$(AF_CLI) releases update "$$RID" status=published \
-		&& echo "  Published." || echo "  WARNING: Publish failed."
+	test -n "$$RID" || { echo "  ERROR: Create failed (exists?)"; exit 1; }; \
+	echo "  Release: $$RID"; \
+	$(AF_CLI) releases update "$$RID" status=published && echo "  Published."
 
 af-release-all:
 	@test -n "$(VERSION)" || { echo "Usage: make af-release-all VERSION=v3.0.0"; exit 1; }
 	@REF=$$(ssh vps "cd $(AF_VPS_BARE) && git rev-parse refs/heads/main" 2>/dev/null); \
 	test -n "$$REF" || { echo "ERROR: cannot resolve HEAD on VPS — push first"; exit 1; }; \
 	echo "Commit: $$REF"; \
-	for phase in provision fct rf acoustic slt system flash-golden; do \
-		echo ""; echo "========== Releasing $$phase $(VERSION) =========="; \
-		pid=$$($(AF_LOOKUP) $$phase); \
+	for phase in $(AF_PHASES); do \
+		echo ""; echo "=== Releasing $$phase $(VERSION) ==="; \
+		pid=$$(python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['programs']['$$phase'])" 2>/dev/null); \
 		RID=$$($(AF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" 2>&1 \
 			| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
 		test -n "$$RID" || { echo "  Skipped (exists?)"; continue; }; \
@@ -554,121 +557,77 @@ af-push:
 	@git push origin main --tags 2>&1 | sed 's/^/  /'
 
 af-build:
-	@pid=$$($(AF_LOOKUP) $(PHASE)); \
-	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE). Valid: fct rf acoustic slt system"; exit 1; }; \
-	echo "=== Building $(PHASE) on station ($(TARGET_OS)) ==="; \
+	@pid=$(call program_id,$(PHASE)); \
+	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
+	echo "=== Building $(PHASE) on $(STATION) ($(TARGET_OS)) ==="; \
 	$(AF_CLI) --org gettop stations build "$(AF_STATION)" "$(TARGET_OS)" --program "$$pid" \
-		&& echo "  Build complete." \
-		|| { echo "  ERROR: Build failed."; exit 1; }
+		&& echo "  Done." || { echo "  FAILED"; exit 1; }
 
 af-download:
 	@mkdir -p $(AF_DL_DIR)
-	@pid=$$($(AF_LOOKUP) $(PHASE)); \
-	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE). Valid: fct rf acoustic slt system mfg"; exit 1; }; \
-	echo "=== Downloading $(PHASE) build ($(TARGET_OS)) ==="; \
+	@pid=$(call program_id,$(PHASE)); \
+	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
+	echo "=== Downloading $(PHASE) ($(TARGET_OS)) ==="; \
 	$(AF_CLI) --org gettop stations download "$(AF_STATION)" "$(TARGET_OS)" --program "$$pid" 2>&1 | tail -1; \
-	DL=$$(ls -t omi-*-$(PHASE)-*.zip station-$(AF_STATION_SHORT)-$(TARGET_OS).zip 2>/dev/null | head -1); \
-	test -n "$$DL" || { echo "  ERROR: Download failed — trigger a build first: make af-build"; exit 1; }; \
-	mv -f "$$DL" $(AF_DL_DIR)/station-$(PHASE)-$(TARGET_OS).zip \
-		&& echo "  Saved to $(AF_DL_DIR)/station-$(PHASE)-$(TARGET_OS).zip"
+	DL=$$(ls -t omi-*.zip station-*.zip 2>/dev/null | head -1); \
+	test -n "$$DL" || { echo "  ERROR: no download — run af-build first"; exit 1; }; \
+	mv -f "$$DL" $(AF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip \
+		&& echo "  Saved: $(AF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"
 
 af-run:
-	@test -n "$(PHASE)" || { echo "Usage: make af-run PHASE=fct|rf|acoustic|slt|system"; exit 1; }; \
-	ZIP="$$(pwd)/$(AF_DL_DIR)/station-$(PHASE)-$(TARGET_OS).zip"; \
-	if [ ! -f "$$ZIP" ]; then \
-		echo "No $(PHASE) build found at $$ZIP"; \
-		echo "Run first: make af-download PHASE=$(PHASE)"; \
-		exit 1; \
-	fi; \
-	EXTRACT_DIR="$$(pwd)/$(AF_DL_DIR)/station-run"; \
-	rm -rf "$$EXTRACT_DIR"; \
-	unzip -qo "$$ZIP" -d "$$EXTRACT_DIR"; \
-	BIN=$$(find "$$EXTRACT_DIR" -name "omi-$(PHASE)" -o -name "omi-$(PHASE).exe" | head -1); \
-	if [ -z "$$BIN" ]; then \
-		echo "ERROR: omi-$(PHASE) not found in $$ZIP"; \
-		echo "Available binaries:"; \
-		find "$$EXTRACT_DIR" -type f -perm +111 | sed 's/^/  /'; \
-		exit 1; \
-	fi; \
+	@ZIP="$$(pwd)/$(AF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"; \
+	test -f "$$ZIP" || { echo "No build. Run: make af-download PHASE=$(PHASE)"; exit 1; }; \
+	DIR="$$(pwd)/$(AF_DL_DIR)/run-$(PHASE)"; rm -rf "$$DIR"; \
+	unzip -qo "$$ZIP" -d "$$DIR"; \
+	BIN=$$(find "$$DIR" -name "omi-$(PHASE)" -o -name "omi-1" | head -1); \
+	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; exit 1; }; \
 	chmod +x "$$BIN"; \
-	echo "=== Running omi-$(PHASE) (from platform package) ==="; \
-	echo "  Binary: $$BIN"; \
-	echo "  Source: $$ZIP"; \
-	echo ""; \
-	BINDIR=$$(dirname "$$BIN"); \
-	cd "$$BINDIR" && "./omi-$(PHASE)" doctor && echo "" && "./omi-$(PHASE)" run
+	echo "=== Running $$(basename $$BIN) ==="; \
+	cd "$$(dirname $$BIN)" && "./$$(basename $$BIN)" run
 
-AF_VPS_REPO   := claude@100.125.36.102:$(AF_VPS_BARE)
-
-af-update-programs:
-	@echo "=== Updating program build configs on platform ==="
-	@for phase in provision fct rf acoustic slt system flash-golden; do \
-		pid=$$($(AF_LOOKUP) $$phase); \
-		if [ -z "$$pid" ]; then \
-			echo "  $$phase: (not registered — skipping)"; \
-			continue; \
-		fi; \
+af-sync:
+	@echo "=== Syncing build configs to platform ==="
+	@for phase in $(AF_PHASES); do \
+		pid=$$(python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['programs']['$$phase'])" 2>/dev/null); \
 		echo "  $$phase ($$pid):"; \
 		$(AF_CLI) programs update "$$pid" \
-			"repo_url=$(AF_VPS_REPO)" \
-			repo_ref="main" \
-			"build_cmd=make package-$$phase OUTPUT_PATH={{.OutputPath}}" \
+			"repo_url=$(AF_REPO)" "repo_ref=$(AF_REF)" \
+			"build_cmd=$(call AF_BUILD_CMD,$$phase)" \
 			2>&1 | sed 's/^/    /'; \
 	done
-	@pid=$$($(AF_LOOKUP) mfg); \
+	@pid=$(call program_id,mfg); \
 	if [ -n "$$pid" ]; then \
 		echo "  mfg ($$pid):"; \
 		$(AF_CLI) programs update "$$pid" \
-			"repo_url=$(AF_VPS_REPO)" \
-			repo_ref="main" \
-			"build_cmd=make package-omi-1 OUTPUT_PATH={{.OutputPath}}" \
+			"repo_url=$(AF_REPO)" "repo_ref=$(AF_REF)" \
+			"build_cmd=$(AF_BUILD_CMD_MFG)" \
 			2>&1 | sed 's/^/    /'; \
 	fi
-	@echo ""
-	@echo "  Done. Builder fetches from VPS at build time."
+	@echo "  Done."
 
 af-pipeline:
 	@test -n "$(VERSION)" || { echo "Usage: make af-pipeline PHASE=fct VERSION=v3.0.0"; exit 1; }
-	@test -n "$(PHASE)" || { echo "Usage: make af-pipeline PHASE=fct VERSION=v3.0.0"; exit 1; }
-	@echo "============================================================"
-	@echo "  af-pipeline: $(PHASE) $(VERSION) → $(TARGET_OS)"
-	@echo "============================================================"
-	@echo ""
+	@echo "=== Pipeline: $(PHASE) $(VERSION) → $(STATION) ($(TARGET_OS)) ==="
 	$(MAKE) af-push
-	@echo ""
-	$(MAKE) af-release PHASE=$(PHASE) VERSION=$(VERSION) $(if $(NOTES),NOTES="$(NOTES)",)
-	@echo ""
+	$(MAKE) af-release PHASE=$(PHASE) VERSION=$(VERSION)
 	$(MAKE) af-build PHASE=$(PHASE)
-	@echo ""
 	$(MAKE) af-download PHASE=$(PHASE)
-	@echo ""
 	$(MAKE) af-run PHASE=$(PHASE)
 
 RUN_DIR ?=
 
 af-render:
-	@if [ -z "$(RUN_DIR)" ]; then \
-		RD=$$(ls -dt runs/*/ 2>/dev/null | head -1); \
-		if [ -z "$$RD" ]; then echo "No runs found. Usage: make af-render RUN_DIR=runs/..."; exit 1; fi; \
-		echo "=== Rendering latest run: $$RD ==="; \
-		$(AF_CLI) reports render "$$RD"; \
-	else \
-		echo "=== Rendering WATS report: $(RUN_DIR) ==="; \
-		$(AF_CLI) reports render "$(RUN_DIR)"; \
-	fi
+	@RD="$(or $(RUN_DIR),$(shell ls -dt runs/*/ 2>/dev/null | head -1))"; \
+	test -n "$$RD" || { echo "No runs. Usage: make af-render RUN_DIR=runs/..."; exit 1; }; \
+	echo "=== Rendering: $$RD ==="; \
+	$(AF_CLI) reports render "$$RD"
 
 af-upload:
-	@if [ -z "$(RUN_DIR)" ]; then \
-		RD=$$(ls -dt runs/*/ 2>/dev/null | head -1); \
-		if [ -z "$$RD" ]; then echo "No runs found. Usage: make af-upload RUN_DIR=runs/..."; exit 1; fi; \
-	else \
-		RD="$(RUN_DIR)"; \
-	fi; \
+	@RD="$(or $(RUN_DIR),$(shell ls -dt runs/*/ 2>/dev/null | head -1))"; \
+	test -n "$$RD" || { echo "No runs. Usage: make af-upload RUN_DIR=runs/..."; exit 1; }; \
 	MANIFEST="$$RD/manifest.json"; \
 	RESULTS=$$(ls "$$RD"/*_results.json 2>/dev/null | head -1); \
-	test -f "$$MANIFEST" || { echo "  ERROR: $$MANIFEST not found"; exit 1; }; \
-	test -n "$$RESULTS" || { echo "  ERROR: no *_results.json in $$RD"; exit 1; }; \
+	test -f "$$MANIFEST" || { echo "ERROR: $$MANIFEST not found"; exit 1; }; \
+	test -n "$$RESULTS" || { echo "ERROR: no *_results.json in $$RD"; exit 1; }; \
 	echo "=== Uploading: $$RD ==="; \
-	echo "  Manifest: $$MANIFEST"; \
-	echo "  Results:  $$RESULTS"; \
 	$(AF_CLI) --org gettop stations upload-run "$(AF_STATION)" "$$MANIFEST" "$$RESULTS"
