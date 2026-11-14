@@ -580,16 +580,11 @@ platform-anf-push:
 	@echo "=== Pushing to VPS ==="
 	@git push origin main --tags 2>&1 | sed 's/^/  /'
 
-ANF_API_TOKEN = $(shell python3 -Ic "import json; print(json.load(open('$(HOME)/.config/anandfactory/config.json'))['orgs']['gettop']['token'])" 2>/dev/null)
-ANF_BASE_URL  = $(call platform,base_url)
-
 platform-anf-build:
 	@pid=$(call program_id,$(PHASE)); \
 	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
 	echo "=== Building $(PHASE) on $(STATION) ($(TARGET_OS)) ==="; \
-	curl -sf -X POST "$(ANF_BASE_URL)/api/v1/stations/$(ANF_STATION)/build/$(TARGET_OS)?program_id=$$pid" \
-		-H "Authorization: Bearer $(ANF_API_TOKEN)" \
-		| python3 -Ic "import json,sys; d=json.load(sys.stdin); print(f'  {d[\"program_name\"]}: {d[\"status\"]} — {d[\"version\"]} ({d[\"size\"]/1024/1024:.1f}MB)')" \
+	$(ANF_CLI) --org gettop stations build "$(ANF_STATION)" "$(TARGET_OS)" --program "$$pid" \
 		&& echo "  Done." || { echo "  FAILED"; exit 1; }
 
 platform-anf-download:
@@ -597,11 +592,11 @@ platform-anf-download:
 	@pid=$(call program_id,$(PHASE)); \
 	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
 	echo "=== Downloading $(PHASE) ($(TARGET_OS)) ==="; \
-	curl -sf -o "$(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip" \
-		"$(ANF_BASE_URL)/api/v1/stations/$(ANF_STATION)/download/$(TARGET_OS)?program_id=$$pid" \
-		-H "Authorization: Bearer $(ANF_API_TOKEN)" \
-		&& echo "  Saved: $(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip" \
-		|| { echo "  ERROR: download failed — run platform-anf-build first"; exit 1; }
+	$(ANF_CLI) --org gettop stations download "$(ANF_STATION)" "$(TARGET_OS)" --program "$$pid" 2>&1 | tail -1; \
+	DL=$$(ls -t omi-*.zip station-*.zip 2>/dev/null | head -1); \
+	test -n "$$DL" || { echo "  ERROR: no download — run platform-anf-build first"; exit 1; }; \
+	mv -f "$$DL" $(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip \
+		&& echo "  Saved: $(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"
 
 platform-anf-run:
 	@ZIP="$$(pwd)/$(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"; \
