@@ -97,23 +97,3 @@ func (p *sltPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 func (p *sltPhase) Doctor() {
 }
 
-// Phase returns the legacy PhaseDefinition for backward compatibility.
-func Phase() station.PhaseDefinition {
-	return station.PhaseDefinition{
-		Config: station.PhaseConfig{
-			ID:         "slt",
-			Name:       "SLT",
-			FullName:   "System Level Test",
-			Stage:      "slt",
-			Commands:   []string{"slt mic_to_sd 5", "slt mic_to_ble 5", "slt sd_to_ble"},
-			Purpose:    "SLT — Audio Path End-to-End (mic→SD, mic→BLE, SD→BLE)",
-			BinaryName: "omi-slt",
-			AudioMap: map[string]station.AudioPlayback{
-				"slt mic_to_sd":  {WAV: speechWAV, Name: "conv_speech_5s.wav"},
-				"slt mic_to_ble": {WAV: speechWAV, Name: "conv_speech_5s.wav"},
-			},
-		},
-		AppHex: appHex,
-		NetHex: netHex,
-	}
-}

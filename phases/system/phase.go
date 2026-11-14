@@ -58,31 +58,6 @@ func (p *systemPhase) Doctor() {
 	checkDeps()
 }
 
-// Phase returns the legacy PhaseDefinition for backward compatibility.
-func Phase() station.PhaseDefinition {
-	return station.PhaseDefinition{
-		Config: station.PhaseConfig{
-			ID:         "system",
-			Name:       "System",
-			FullName:   "Production System Test",
-			Stage:      "system",
-			Purpose:    "System — BLE Feature Tests + OTA Validation",
-			BinaryName: "omi-system",
-			Hooks: station.PhaseHooks{
-				CustomTest:    systemTest,
-				SkipUART:      true,
-				SkipFlash:     true,
-				SkipPreflight: true,
-				Doctor:        checkDeps,
-			},
-		},
-	}
-}
-
-func systemTest(ctx *station.RunContext) ([]station.TestResult, map[string]string, error) {
-	return station.RunSystemTest(ctx, scriptsFS, "embed/scripts", firmwareFS, "embed/firmware")
-}
-
 func checkDeps() {
 	fmt.Println()
 	fmt.Println("Python environment:")

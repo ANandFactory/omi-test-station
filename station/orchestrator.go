@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -800,4 +801,22 @@ Examples:
   %s fct run                       # FCT flash + test + upload
   %s doctor                        # Check everything is ready
 `, binaryName, binaryName, binaryName, binaryName)
+}
+
+func cleanupJLinkProcesses() {
+	exec.Command("pkill", "-9", "-f", "nrfjprog").Run()
+	exec.Command("pkill", "-9", "-f", "jlinkarm").Run()
+	exec.Command("pkill", "-9", "-f", "JLinkGUIServer").Run()
+	time.Sleep(2 * time.Second)
+	exec.Command("nrfjprog", "--memrd", "0x00FF8200", "--n", "4").Run()
+	time.Sleep(1 * time.Second)
+}
+
+func formatPipelineDuration(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%.1fs", d.Seconds())
+	}
+	m := int(d.Minutes())
+	s := d.Seconds() - float64(m*60)
+	return fmt.Sprintf("%dm%.0fs", m, s)
 }

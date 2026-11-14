@@ -96,22 +96,3 @@ func (p *acousticPhase) Run(ctx *station.RunContext) (*station.PhaseResult, erro
 func (p *acousticPhase) Doctor() {
 }
 
-// Phase returns the legacy PhaseDefinition for backward compatibility.
-func Phase() station.PhaseDefinition {
-	return station.PhaseDefinition{
-		Config: station.PhaseConfig{
-			ID:         "acoustic",
-			Name:       "Acoustic",
-			FullName:   "Acoustic Quality Validation",
-			Stage:      "acoustic",
-			Commands:   []string{"acoustic noisefloor", "acoustic rms", "acoustic tone 1000"},
-			Purpose:    "Acoustic — Microphone Quality Validation",
-			BinaryName: "omi-acoustic",
-			AudioMap: map[string]station.AudioPlayback{
-				"acoustic tone": {WAV: toneWAV, Name: "tone_1khz_5s.wav"},
-			},
-		},
-		AppHex: appHex,
-		NetHex: netHex,
-	}
-}

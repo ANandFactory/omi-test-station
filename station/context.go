@@ -31,15 +31,6 @@ type RunContext struct {
 	RunDir string
 	RunID  string
 	Meta   map[string]string
-
-	// Legacy fields — used by CmdRun and old phase hooks during transition.
-	Phase        PhaseConfig
-	SetupResults []TestResult
-	UARTResults  []TestResult
-	HWIDs        HardwareIDs
-	DeviceID     string
-	SerialNumber string
-	ScriptsDir   string
 }
 
 func (ctx *RunContext) DetectJLinkIfNeeded() {
