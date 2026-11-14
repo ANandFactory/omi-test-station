@@ -189,7 +189,7 @@ APPROTECT-safe nRF5340 flash:
 
 | File | Contents | Who edits |
 |------|----------|-----------|
-| `versions.json` | Station version, firmware version, per-phase versions | Dev (bump on release) |
+| `versions.json` | Per-phase program versions | Dev (bump on release) |
 | `platform.json` | Program IDs, station IDs, product/revision IDs, repo URL, AI providers | Platform ops (rarely) |
 
 ## Formatting

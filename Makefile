@@ -9,8 +9,6 @@
 
 VERSIONS_FILE := versions.json
 PLATFORM_FILE := platform.json
-STATION_VER  ?= $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['station'])" 2>/dev/null || echo "dev")
-FW_VERSION   ?= $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['firmware'])" 2>/dev/null || echo "dev")
 GOMOD        := omi-test-station
 BUILDDIR     := build
 OUTPUT_PATH  ?= $(ANF_OUTPUT_PATH)
@@ -68,10 +66,6 @@ ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.ANFProgramID=$(if $(ANF_PROGRAM_ID),$(ANF_PROGRAM_ID),$(call program_id,$(1)))' \
   -X '$(GOMOD)/station.Version=$(call phase_ver,$(1))'
 
-FWKIT_DIR      := $(shell cd .. && pwd)/omi-fwkit
-FW_DIR         := $(CURDIR)/firmware
-QUALIFY_SCRIPT := scripts/system/golden_base_qualify.py
-MOCK_VERSION   ?= 3.0.999
 
 .PHONY: help clean setup doctor mode \
         local-build local-run local-build-all local-run-all local-doctor \
@@ -83,7 +77,6 @@ MOCK_VERSION   ?= 3.0.999
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
         platform-anf-package-flash-golden platform-anf-package-omi-1 \
         fw-build-fct fw-build-rf fw-build-acoustic fw-build-slt fw-build-all \
-        fw-build fw-verify qualify \
         platform-anf-status platform-anf-releases platform-anf-release platform-anf-release-all \
         platform-anf-push platform-anf-build platform-anf-download platform-anf-run \
         platform-anf-programs-sync platform-anf-pipeline platform-anf-render platform-anf-upload
@@ -451,7 +444,7 @@ endef
 
 # $(call package_phase,cmd_path,binary_name,phase_id)
 define package_phase
-	@echo "=== Packaging $(2) v$(call phase_ver,$(3)) (station v$(STATION_VER)) ==="
+	@echo "=== Packaging $(2) v$(call phase_ver,$(3)) ==="
 	@echo "  Station: $(STATION_ID)"
 	@echo "  Mode: $(or $(BUILD_MODE),local)"
 	@echo ""
@@ -486,39 +479,6 @@ platform-anf-package-flash-golden:
 
 platform-anf-package-omi-1:
 	$(call package_phase,./cmd/omi-1,omi-1,mfg)
-
-# ============================================================================
-#  Firmware Build + Golden Base Qualification
-# ============================================================================
-#
-#   make fw-build FW_VERSION=3.0.24    Build with fwkit (custom MCUboot)
-#   make fw-verify FW_VERSION=3.0.24   Verify firmware signature
-#   make qualify FW_VERSION=3.0.24     Run golden base qualification on HW
-
-IMGTOOL    := $(shell cd ../../omi/firmware/v2.9.0/bootloader/mcuboot/scripts 2>/dev/null && pwd)/imgtool.py
-SIGN_KEY   := $(shell cd ../../omi/firmware/bootloader/mcuboot 2>/dev/null && pwd)/root-rsa-2048.pem
-FW_ARTIFACTS = $(FWKIT_DIR)/artifacts/builds/v$(FW_VERSION)
-
-fw-build:
-	@test -n "$(FW_VERSION)" || { echo "Usage: make fw-build FW_VERSION=3.0.24"; exit 1; }
-	@echo "=== Building v$(FW_VERSION) with fwkit (custom MCUboot) ==="
-	cd $(FWKIT_DIR) && firmware/build.sh --env release --version $(FW_VERSION) --copy-artifacts
-	@echo ""
-	@echo "Artifacts: $(FW_ARTIFACTS)/"
-	@ls -lh $(FW_ARTIFACTS)/
-
-fw-verify:
-	@test -n "$(FW_VERSION)" || { echo "Usage: make fw-verify FW_VERSION=3.0.24"; exit 1; }
-	@echo "=== Verifying v$(FW_VERSION) signature ==="
-	@_tmp=$$(mktemp -d) && \
-	unzip -q $(FW_ARTIFACTS)/dfu_application.zip -d $$_tmp && \
-	python3 $(IMGTOOL) verify -k $(SIGN_KEY) $$_tmp/omi.signed.bin && \
-	rm -rf $$_tmp
-
-qualify:
-	@test -n "$(FW_VERSION)" || { echo "Usage: make qualify FW_VERSION=3.0.24"; exit 1; }
-	@echo "=== Golden Base Qualification: v$(FW_VERSION) ==="
-	OMI_FW_DIR=$(FW_DIR) python3 -u $(QUALIFY_SCRIPT) --base $(FW_VERSION) --ota-targets $(MOCK_VERSION)
 
 # ============================================================================
 #  ANF Platform (AnandFactory)
