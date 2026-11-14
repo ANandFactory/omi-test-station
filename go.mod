@@ -14,4 +14,4 @@ require (
 	golang.org/x/sys v0.47.0 // indirect
 )
 
-replace anandfactory/sdk => ../anandfactory-platform/sdk/go
+replace anandfactory/sdk => ./sdk/anandfactory
