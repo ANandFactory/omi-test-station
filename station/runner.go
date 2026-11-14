@@ -15,6 +15,7 @@ import (
 )
 
 var LastRunDir string
+var InPipeline bool
 
 type TestResult struct {
 	TestID     string `json:"test_id"`
@@ -516,32 +517,36 @@ func CmdRun(args []string) error {
 		}
 	}
 
-	uploadPath := runDir
-	if *noEncrypt {
+	if InPipeline {
 		fmt.Printf("\nRun dir: %s\n", runDir)
-	} else if ANFPublicKey != "" {
-		fmt.Println()
-		agePath, err := EncryptRunDir(runDir)
-		if err != nil {
-			return fmt.Errorf("encrypt results: %w", err)
-		}
-		fmt.Printf("Encrypted: %s\n", agePath)
-		os.RemoveAll(runDir)
-		uploadPath = agePath
 	} else {
-		fmt.Printf("\nRun dir: %s\n", runDir)
-		fmt.Println("WARNING: no age key — results saved in plaintext (dev mode)")
-	}
-
-	if !*noUpload && !*noEncrypt && IsPlatformMode() {
-		fmt.Println("\nUploading to server...")
-		uploadArgs := []string{"--file", uploadPath}
-		if *serverURL != "" {
-			uploadArgs = append(uploadArgs, "--server", *serverURL)
+		uploadPath := runDir
+		if *noEncrypt {
+			fmt.Printf("\nRun dir: %s\n", runDir)
+		} else if ANFPublicKey != "" {
+			fmt.Println()
+			agePath, err := EncryptRunDir(runDir)
+			if err != nil {
+				return fmt.Errorf("encrypt results: %w", err)
+			}
+			fmt.Printf("Encrypted: %s\n", agePath)
+			os.RemoveAll(runDir)
+			uploadPath = agePath
+		} else {
+			fmt.Printf("\nRun dir: %s\n", runDir)
+			fmt.Println("WARNING: no age key — results saved in plaintext (dev mode)")
 		}
-		if err := CmdUpload(uploadArgs); err != nil {
-			fmt.Fprintf(os.Stderr, "  upload failed: %v\n", err)
-			fmt.Println("  (encrypted file preserved for manual upload)")
+
+		if !*noUpload && !*noEncrypt && IsPlatformMode() {
+			fmt.Println("\nUploading to server...")
+			uploadArgs := []string{"--file", uploadPath}
+			if *serverURL != "" {
+				uploadArgs = append(uploadArgs, "--server", *serverURL)
+			}
+			if err := CmdUpload(uploadArgs); err != nil {
+				fmt.Fprintf(os.Stderr, "  upload failed: %v\n", err)
+				fmt.Println("  (encrypted file preserved for manual upload)")
+			}
 		}
 	}
 

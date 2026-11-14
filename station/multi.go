@@ -162,6 +162,9 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 	fmt.Println(strings.Repeat("=", 60))
 	fmt.Println()
 
+	InPipeline = true
+	defer func() { InPipeline = false }()
+
 	var results []pipelineResult
 	allPass := true
 	failedAt := -1
