@@ -25,6 +25,14 @@ var fctAppHex []byte
 //go:embed embed/fct/merged_CPUNET.hex
 var fctNetHex []byte
 
+// System phase — embedded scripts + firmware
+//
+//go:embed embed/system/scripts
+var systemScriptsFS embed.FS
+
+//go:embed embed/system/firmware
+var systemFirmwareFS embed.FS
+
 // Flash Golden phase — embedded firmware + manifest
 //
 //go:embed embed/flash-golden/merged.hex
@@ -72,6 +80,23 @@ func main() {
 			},
 			AppHex: fctAppHex,
 			NetHex: fctNetHex,
+		},
+		{
+			Config: station.PhaseConfig{
+				ID:         "system",
+				Name:       "System",
+				FullName:   "Production System Test",
+				Stage:      "system",
+				Purpose:    "System — BLE Feature Tests + OTA Validation",
+				BinaryName: "omi-1",
+				Hooks: station.PhaseHooks{
+					CustomTest:    systemTest,
+					SkipUART:      true,
+					SkipFlash:     true,
+					SkipPreflight: true,
+					Doctor:        station.CheckSystemDeps,
+				},
+			},
 		},
 		{
 			Config: station.PhaseConfig{
@@ -159,6 +184,12 @@ func checkProvisionDeps() {
 	} else {
 		fmt.Println("  [OK] nrfjprog")
 	}
+}
+
+// --- System ---
+
+func systemTest(ctx *station.RunContext) ([]station.TestResult, map[string]string, error) {
+	return station.RunSystemTest(ctx, systemScriptsFS, "embed/system/scripts", systemFirmwareFS, "embed/system/firmware")
 }
 
 // --- Flash Golden ---

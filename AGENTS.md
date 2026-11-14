@@ -13,7 +13,7 @@ Omi CV1 manufacturing test station. One repo, 8 binaries — each is a standalon
 | `omi-slt` | SLT | UART SLT (mic→SD, mic→BLE, SD→BLE) |
 | `omi-system` | System | BLE host tests (GATT, audio, DIS, OTA) on production FW |
 | `omi-flash-golden` | Flash Golden | J-Link flash APP+NET, verify UICR preserved |
-| `omi-1` | Manufacturing | Single binary: Provision → FCT → Flash Golden |
+| `omi-1` | Manufacturing | Single binary: Provision → FCT → System → Flash Golden |
 
 ## CLI
 

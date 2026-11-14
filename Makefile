@@ -72,7 +72,7 @@ ldflags_for = $(BASE_LDFLAGS) \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-omi-1 build-all \
         run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden run-all \
-        embed-system-firmware update-golden-fw \
+        embed-system-firmware sync-system-embed update-golden-fw \
         platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
         platform-anf-package-flash-golden platform-anf-package-omi-1 \
@@ -126,6 +126,7 @@ help:
 	@echo "  make firmware-build-fct              Build FCT test firmware + embed hex"
 	@echo "  make firmware-build-all             Build all 4 test firmwares"
 	@echo "  make update-golden-fw VERSION=3.0.18"
+	@echo "  make sync-system-embed              Sync system assets: omi-system → omi-1"
 	@echo ""
 	@echo "  make mode                           Show current build mode + vars"
 	@echo "  make setup / make clean"
@@ -353,6 +354,14 @@ embed-system-firmware:
 	cp scripts/system/*.py cmd/omi-system/embed/scripts/
 	cp scripts/shared/*.py cmd/omi-system/embed/scripts/
 	cp scripts/slt/slt_ble_central.py cmd/omi-system/embed/scripts/
+	@echo "Done."
+
+sync-system-embed:
+	@echo "Syncing system assets: omi-system → omi-1..."
+	@rsync -a --delete --exclude='__pycache__' cmd/omi-system/embed/scripts/ cmd/omi-1/embed/system/scripts/
+	@rsync -a --delete --exclude='__pycache__' cmd/omi-system/embed/firmware/ cmd/omi-1/embed/system/firmware/
+	@echo "  Scripts: $$(find cmd/omi-1/embed/system/scripts -type f | wc -l | tr -d ' ') files"
+	@echo "  Firmware: $$(find cmd/omi-1/embed/system/firmware -type f | wc -l | tr -d ' ') files"
 	@echo "Done."
 
 # ============================================================================
