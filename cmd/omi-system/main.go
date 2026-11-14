@@ -25,89 +25,24 @@ var scriptsFS embed.FS
 //go:embed embed/firmware
 var firmwareFS embed.FS
 
-var phase = station.PhaseConfig{
-	ID:         "system",
-	Name:       "System",
-	FullName:   "Production System Test",
-	Stage:      "system",
-	Commands:   nil,
-	StartMark:  "",
-	EndPrefix:  "",
-	MetaPrefix: "",
-	Purpose:    "System — BLE Feature Tests + OTA Validation",
-	BinaryName: "omi-system",
-}
-
 func main() {
-	station.Init(phase, nil, nil)
-
-	if len(os.Args) < 2 {
-		printUsage()
-		os.Exit(2)
-	}
-
-	cmd := os.Args[1]
-	args := os.Args[2:]
-
-	switch cmd {
-	case "flash":
-		if err := station.CmdFlash(args); err != nil {
-			fmt.Fprintf(os.Stderr, "flash: %v\n", err)
-			os.Exit(1)
-		}
-	case "run":
-		if err := cmdRun(args); err != nil {
-			fmt.Fprintf(os.Stderr, "run: %v\n", err)
-			os.Exit(1)
-		}
-	case "all":
-		if err := cmdAll(args); err != nil {
-			fmt.Fprintf(os.Stderr, "all: %v\n", err)
-			os.Exit(1)
-		}
-	case "upload":
-		if err := station.CmdUpload(args); err != nil {
-			fmt.Fprintf(os.Stderr, "upload: %v\n", err)
-			os.Exit(1)
-		}
-	case "dump":
-		if err := station.CmdDump(args); err != nil {
-			fmt.Fprintf(os.Stderr, "dump: %v\n", err)
-			os.Exit(1)
-		}
-	case "patch":
-		if err := station.CmdPatch(args); err != nil {
-			fmt.Fprintf(os.Stderr, "patch: %v\n", err)
-			os.Exit(1)
-		}
-	case "releases":
-		if err := station.CmdReleases(args); err != nil {
-			fmt.Fprintf(os.Stderr, "releases: %v\n", err)
-			os.Exit(1)
-		}
-	case "ports":
-		if err := station.CmdPorts(); err != nil {
-			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
-			os.Exit(1)
-		}
-	case "describe":
-		station.CmdDescribe()
-	case "doctor":
-		station.CmdDoctor()
-		checkPython()
-	case "info":
-		station.PrintInfo()
-	case "version":
-		fmt.Printf("Program:  %s\n", station.ProgramVersionString())
-		fmt.Printf("Station:  %s\n", station.StationVersionString())
-		fmt.Printf("Firmware: %s\n", station.FwVersionString())
-	case "help", "-h", "--help":
-		printUsage()
-	default:
-		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
-		printUsage()
-		os.Exit(2)
-	}
+	station.Run(station.PhaseConfig{
+		ID:         "system",
+		Name:       "System",
+		FullName:   "Production System Test",
+		Stage:      "system",
+		Commands:   nil,
+		Purpose:    "System — BLE Feature Tests + OTA Validation",
+		BinaryName: "omi-system",
+		Hooks: station.PhaseHooks{
+			CustomAll:     systemAll,
+			CustomTest:    systemTest,
+			SkipUART:      true,
+			SkipFlash:     true,
+			SkipPreflight: true,
+			Doctor:        checkPython,
+		},
+	}, nil, nil)
 }
 
 func extractWorkspace() (string, error) {
@@ -228,57 +163,25 @@ func runPythonScript(workspace, script string, scriptArgs []string, runsDir stri
 	return cmd.Run()
 }
 
-func cmdRun(args []string) error {
-	fs := flag.NewFlagSet("run", flag.ExitOnError)
-	dutID := fs.String("dut-id", "DUT001", "Device under test ID")
-	outputDir := fs.String("output", "runs", "Output directory")
-	fwVersion := fs.String("fw-version", "", "Firmware version (default: from build)")
-	runID := fs.String("run-id", "", "Custom run ID")
-	noEncrypt := fs.Bool("no-encrypt", false, "Skip encryption")
-	fs.Parse(args)
-
-	if err := station.ValidateStation(); err != nil {
-		return err
-	}
-
-	absOutput, err := filepath.Abs(*outputDir)
-	if err != nil {
-		return fmt.Errorf("resolve output dir: %w", err)
-	}
-	if err := os.MkdirAll(absOutput, 0755); err != nil {
-		return fmt.Errorf("create output dir: %w", err)
-	}
-
-	ver := *fwVersion
+func systemTest(ctx *station.RunContext) ([]station.TestResult, map[string]string, error) {
+	ver := ctx.FWVersion
 	if ver == "" {
 		ver = station.FwVersionString()
 	}
 
-	tsStr := time.Now().UTC().Format("20060102-150405")
-	rid := *runID
-	if rid == "" {
-		rid = fmt.Sprintf("SYSTEM-%s_%s",
-			strings.ToUpper(strings.ReplaceAll(*dutID, " ", "-")),
-			tsStr)
-	}
-
-	fmt.Println("=== System Test Run ===")
-	fmt.Printf("  Station:  %s (%s)\n", station.StationID, station.StationLocation)
-	fmt.Printf("  DUT ID:   %s\n", *dutID)
 	fmt.Printf("  Firmware: %s\n", ver)
-	fmt.Printf("  Run:      %s\n", rid)
 	fmt.Println()
 
 	fmt.Println("Extracting embedded workspace...")
 	t0ws := time.Now()
 	workspace, err := extractWorkspace()
 	if err != nil {
-		return fmt.Errorf("extract workspace: %w", err)
+		return nil, nil, fmt.Errorf("extract workspace: %w", err)
 	}
 	defer os.RemoveAll(workspace)
 	fmt.Printf("  Workspace: %s\n\n", workspace)
 
-	runDir := filepath.Join(absOutput, rid)
+	runDir := ctx.RunDir
 	os.MkdirAll(runDir, 0755)
 
 	wsFiles := countFiles(workspace)
@@ -305,6 +208,8 @@ func cmdRun(args []string) error {
 		int(time.Since(t0hash).Milliseconds()))
 	fmt.Println()
 
+	absOutput, _ := filepath.Abs(ctx.OutputDir)
+
 	fmt.Println("--- [1/3] Flash Golden-Base ---")
 	goldenFlashErr := flashGoldenBase(workspace, runDir)
 	if goldenFlashErr != nil {
@@ -314,7 +219,7 @@ func cmdRun(args []string) error {
 
 	fmt.Println("--- [2/3] Production Feature Tests (on golden-base) ---")
 	bleArgs := []string{
-		"--run-id", rid,
+		"--run-id", ctx.RunID,
 		"--fw-version", ver,
 	}
 	if err := runPythonScript(workspace, "system_test_run.py", bleArgs, absOutput); err != nil {
@@ -335,7 +240,7 @@ func cmdRun(args []string) error {
 		"--from", "golden-base",
 		"--to", "mock",
 		"--skip-flash",
-		"--run-id", rid,
+		"--run-id", ctx.RunID,
 	}
 	if err := runPythonScript(workspace, "ota_test_run.py", otaArgs, absOutput); err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: OTA test failed: %v\n", err)
@@ -351,7 +256,7 @@ func cmdRun(args []string) error {
 	}
 
 	fmt.Println("--- Merging Results ---")
-	if err := mergeRunResults(runDir, rid, ver, fwHashes); err != nil {
+	if err := mergeRunResults(runDir, ctx.RunID, ver, fwHashes); err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: merge failed: %v\n", err)
 	}
 
@@ -369,21 +274,96 @@ func cmdRun(args []string) error {
 	}
 	fmt.Println()
 
-	if !*noEncrypt && station.AgePublicKey != "" {
-		fmt.Println("Encrypting results...")
-		if _, err := os.Stat(runDir); err == nil {
-			agePath, encErr := station.EncryptRunDir(runDir)
+	fmt.Println("=== System Test Complete ===")
+	return nil, nil, nil
+}
+
+func systemAll(ctx *station.RunContext) error {
+	args := os.Args[2:]
+
+	allFS := flag.NewFlagSet("all", flag.ExitOnError)
+	_ = allFS.String("jlink", "", "J-Link serial number (unused — system phase flashes via Python)")
+	dutID := allFS.String("dut-id", "DUT001", "Device under test ID")
+	outputDir := allFS.String("output", "runs", "Output directory")
+	fwVersion := allFS.String("fw-version", "", "Firmware version")
+	_ = allFS.Bool("no-flash", false, "Ignored — system phase manages its own flashing")
+	noUpload := allFS.Bool("no-upload", false, "Skip upload step")
+	serverURL := allFS.String("server", "", "Override upload server URL")
+	allFS.Parse(args)
+
+	if err := station.ValidateStation(); err != nil {
+		return err
+	}
+
+	steps := 3
+	if *noUpload {
+		steps--
+	}
+
+	start := time.Now()
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Printf("  omi-system — Full Pipeline  [Station: %s]\n", station.StationID)
+	fmt.Printf("  DUT: %s  Location: %s\n", *dutID, station.StationLocation)
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Println()
+
+	step := 1
+
+	fmt.Printf("[%d/%d] Run System tests\n", step, steps)
+	runArgs := []string{
+		"run",
+		"--dut-id", *dutID,
+		"--output", *outputDir,
+		"--no-encrypt",
+	}
+	if *fwVersion != "" {
+		runArgs = append(runArgs, "--fw-version", *fwVersion)
+	}
+	// Use CmdRun which will call our CustomTest hook
+	if err := station.CmdRun(runArgs[1:]); err != nil {
+		return fmt.Errorf("run step: %w", err)
+	}
+	fmt.Println()
+	step++
+
+	absOutput, _ := filepath.Abs(*outputDir)
+	fmt.Printf("[%d/%d] Encrypt results\n", step, steps)
+	var lastAge string
+	entries, _ := os.ReadDir(absOutput)
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), "SYSTEM-") {
+			runPath := filepath.Join(absOutput, e.Name())
+			agePath, encErr := station.EncryptRunDir(runPath)
 			if encErr != nil {
-				fmt.Fprintf(os.Stderr, "  encrypt %s: %v\n", rid, encErr)
+				fmt.Fprintf(os.Stderr, "  encrypt %s: %v\n", e.Name(), encErr)
 			} else {
 				fmt.Printf("  Encrypted: %s\n", agePath)
-				os.RemoveAll(runDir)
+				lastAge = agePath
+				os.RemoveAll(runPath)
 			}
 		}
 	}
-
 	fmt.Println()
-	fmt.Println("=== System Test Complete ===")
+	step++
+
+	if !*noUpload && lastAge != "" {
+		fmt.Printf("[%d/%d] Upload to server\n", step, steps)
+		uploadArgs := []string{"--file", lastAge}
+		if *serverURL != "" {
+			uploadArgs = append(uploadArgs, "--server", *serverURL)
+		}
+		if err := station.CmdUpload(uploadArgs); err != nil {
+			fmt.Fprintf(os.Stderr, "  upload failed: %v\n", err)
+			fmt.Println("  (encrypted files preserved for manual upload)")
+		}
+	}
+
+	elapsed := time.Since(start)
+	fmt.Println()
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Printf("  System pipeline complete in %.1fs\n", elapsed.Seconds())
+	fmt.Println(strings.Repeat("=", 60))
+
 	return nil
 }
 
@@ -486,35 +466,35 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 	hwIDs := base["hardware_ids"]
 
 	manifest := map[string]interface{}{
-		"run_id":           runID,
-		"timestamp":        time.Now().UTC().Format("2006-01-02T15:04:05Z"),
-		"program_id":       station.ProgramID,
-		"stage":            "system",
-		"purpose":          "Production firmware system tests — feature validation + OTA",
-		"firmware":         fw,
-		"device_id":        base["device_id"],
-		"serial_number":    serialNumber,
-		"hardware_ids":     hwIDs,
-		"board":            base["board"],
-		"host":             base["host"],
-		"location":         base["location"],
-		"station_id":       base["station_id"],
-		"operator":         base["operator"],
-		"part_number":      "OMI-CV1-NRF5340",
-		"product_name":     "Omi CV1 Wearable",
+		"run_id":             runID,
+		"timestamp":          time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		"program_id":         station.ProgramID,
+		"stage":              "system",
+		"purpose":            "Production firmware system tests — feature validation + OTA",
+		"firmware":           fw,
+		"device_id":          base["device_id"],
+		"serial_number":      serialNumber,
+		"hardware_ids":       hwIDs,
+		"board":              base["board"],
+		"host":               base["host"],
+		"location":           base["location"],
+		"station_id":         base["station_id"],
+		"operator":           base["operator"],
+		"part_number":        "OMI-CV1-NRF5340",
+		"product_name":       "Omi CV1 Wearable",
 		"release_version":    station.ReleaseVersionString(),
 		"release_id":         station.ReleaseIDString(),
 		"program_release_id": station.ReleaseIDString(),
-		"program_version":  station.ProgramVersionString(),
-		"station_version":  station.StationVersionString(),
-		"overall":         overall,
-		"verdict":         overall,
-		"passed":          passed,
-		"failed":          failed,
-		"skipped":         skipped,
-		"total":           len(allResults),
-		"elapsed_s":       elapsed,
-		"firmware_hashes": fwHashes,
+		"program_version":    station.ProgramVersionString(),
+		"station_version":    station.StationVersionString(),
+		"overall":            overall,
+		"verdict":            overall,
+		"passed":             passed,
+		"failed":             failed,
+		"skipped":            skipped,
+		"total":              len(allResults),
+		"elapsed_s":          elapsed,
+		"firmware_hashes":    fwHashes,
 		"files": []map[string]string{
 			{"name": "system_results.json"},
 		},
@@ -577,7 +557,7 @@ func flashGoldenBase(workspace, runDir string) error {
 	fmt.Printf("Flashing golden-base %s via J-Link...\n", ver)
 
 	t0 := time.Now()
-	if err := station.FlashDevice(jlink, appHex, netHex, true); err != nil {
+	if err := station.FlashDevice(jlink, appHex, netHex, true, false); err != nil {
 		dur := int(time.Since(t0).Milliseconds())
 		writeFlashResult(runDir, "golden_base", ver, "FAIL", err.Error(), dur)
 		return err
@@ -718,19 +698,9 @@ func archiveRun(runDir string, fwHashes map[string]string) error {
 	return os.WriteFile(filepath.Join(runDir, "checksums.sha256"), []byte(b.String()), 0644)
 }
 
-func writeSetupResult(runDir, testID, verdict, detail string, durationMs int) {
-	r := station.SetupResult(testID, verdict, detail, durationMs)
-	writePhaseResult(runDir, "_setup_"+testID+"_results.json", r)
-}
-
 func writeSetupMeasured(runDir, testID, verdict string, measured any, lower, upper any, units, detail string, durationMs int) {
 	r := station.SetupMeasured(testID, verdict, measured, lower, upper, units, detail, durationMs)
 	writePhaseResult(runDir, "_setup_"+testID+"_results.json", r)
-}
-
-func writeTeardownResult(runDir, testID, verdict, detail string, durationMs int) {
-	r := station.TeardownResult(testID, verdict, detail, durationMs)
-	writePhaseResult(runDir, "_teardown_"+testID+"_results.json", r)
 }
 
 func writeTeardownMeasured(runDir, testID, verdict string, measured any, lower, upper any, units, detail string, durationMs int) {
@@ -765,92 +735,6 @@ func writePhaseResult(runDir, filename string, r station.TestResult) {
 	os.WriteFile(filepath.Join(runDir, filename), data, 0644)
 }
 
-func cmdAll(args []string) error {
-	allFS := flag.NewFlagSet("all", flag.ExitOnError)
-	_ = allFS.String("jlink", "", "J-Link serial number (unused — system phase flashes via Python)")
-	dutID := allFS.String("dut-id", "DUT001", "Device under test ID")
-	outputDir := allFS.String("output", "runs", "Output directory")
-	fwVersion := allFS.String("fw-version", "", "Firmware version")
-	_ = allFS.Bool("no-flash", false, "Ignored — system phase manages its own flashing")
-	noUpload := allFS.Bool("no-upload", false, "Skip upload step")
-	serverURL := allFS.String("server", "", "Override upload server URL")
-	allFS.Parse(args)
-
-	if err := station.ValidateStation(); err != nil {
-		return err
-	}
-
-	// System phase: flash golden → BLE → OTA → merge
-	steps := 3
-	if *noUpload {
-		steps--
-	}
-
-	start := time.Now()
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Printf("  omi-system — Full Pipeline  [Station: %s]\n", station.StationID)
-	fmt.Printf("  DUT: %s  Location: %s\n", *dutID, station.StationLocation)
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Println()
-
-	step := 1
-
-	fmt.Printf("[%d/%d] Run System tests\n", step, steps)
-	runArgs := []string{
-		"--dut-id", *dutID,
-		"--output", *outputDir,
-		"--no-encrypt",
-	}
-	if *fwVersion != "" {
-		runArgs = append(runArgs, "--fw-version", *fwVersion)
-	}
-	if err := cmdRun(runArgs); err != nil {
-		return fmt.Errorf("run step: %w", err)
-	}
-	fmt.Println()
-	step++
-
-	absOutput, _ := filepath.Abs(*outputDir)
-	fmt.Printf("[%d/%d] Encrypt results\n", step, steps)
-	var lastAge string
-	entries, _ := os.ReadDir(absOutput)
-	for _, e := range entries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), "SYSTEM-") {
-			runPath := filepath.Join(absOutput, e.Name())
-			agePath, encErr := station.EncryptRunDir(runPath)
-			if encErr != nil {
-				fmt.Fprintf(os.Stderr, "  encrypt %s: %v\n", e.Name(), encErr)
-			} else {
-				fmt.Printf("  Encrypted: %s\n", agePath)
-				lastAge = agePath
-				os.RemoveAll(runPath)
-			}
-		}
-	}
-	fmt.Println()
-	step++
-
-	if !*noUpload && lastAge != "" {
-		fmt.Printf("[%d/%d] Upload to server\n", step, steps)
-		uploadArgs := []string{"--file", lastAge}
-		if *serverURL != "" {
-			uploadArgs = append(uploadArgs, "--server", *serverURL)
-		}
-		if err := station.CmdUpload(uploadArgs); err != nil {
-			fmt.Fprintf(os.Stderr, "  upload failed: %v\n", err)
-			fmt.Println("  (encrypted files preserved for manual upload)")
-		}
-	}
-
-	elapsed := time.Since(start)
-	fmt.Println()
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Printf("  System pipeline complete in %.1fs\n", elapsed.Seconds())
-	fmt.Println(strings.Repeat("=", 60))
-
-	return nil
-}
-
 func checkPython() {
 	fmt.Println()
 	fmt.Println("Python environment:")
@@ -870,49 +754,4 @@ func checkPython() {
 			fmt.Printf("  %s: %s\n", pkg, strings.TrimSpace(string(out)))
 		}
 	}
-}
-
-func printUsage() {
-	sid := station.StationID
-	if sid == "" {
-		sid = "(NOT SET)"
-	}
-	fmt.Printf(`omi-system %s — Omi CV1 %s
-Station: %s | Firmware: %s
-
-Usage:
-  omi-system <command> [options]
-
-Commands:
-  flash       Flash production firmware to device via nrfjprog + J-Link
-  run         Run System tests: flash golden → feature tests → OTA (golden → mock)
-  all         Full pipeline: run → encrypt → upload
-  upload      Upload encrypted .age run to server
-  dump        Download firmware or source from AnandFactory platform
-  patch       Submit code changes to platform (git format-patch + upload)
-  releases    List available releases on platform
-  doctor      Check prerequisites (nrfjprog, J-Link, python3, BLE libs)
-  ports       List available serial ports
-  info        Show station identity, firmware hashes, security config
-  version     Print version
-  help        Print this help
-
-Options (run):
-  --dut-id <id>       Device under test identifier (default: DUT001)
-  --output <dir>      Output directory for runs (default: ./runs)
-  --fw-version <ver>  Firmware version (default: from build)
-  --run-id <id>       Custom run ID
-  --no-encrypt        Skip encryption
-
-Options (all):
-  --jlink <serial>    J-Link serial number
-  --dut-id <id>       Device under test identifier
-  --output <dir>      Output directory for runs
-  --no-flash          Skip flash step
-  --no-upload         Skip upload step
-
-Station identity and embedded scripts are burned at build time.
-Python scripts (BLE host tests, OTA chain) are extracted at runtime.
-All test results are encrypted with age — only the server can decrypt.
-`, station.FwVersionString(), phase.FullName, sid, station.FwVersionString())
 }

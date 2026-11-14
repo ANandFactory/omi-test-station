@@ -29,10 +29,11 @@ func CmdAll(args []string) error {
 		return err
 	}
 
+	skipFlash := *noFlash || phase.Hooks.SkipFlash
 	hasEncrypt := AgePublicKey != ""
 	hasUpload := AuthToken != "" && UploadURL != "" && !*noUpload
 	steps := 1
-	if !*noFlash {
+	if !skipFlash {
 		steps++
 	}
 	if hasEncrypt {
@@ -63,7 +64,7 @@ func CmdAll(args []string) error {
 	step := 1
 
 	var flashSetup []TestResult
-	if !*noFlash {
+	if !skipFlash {
 		fmt.Printf("[%d/%d] Flash %s firmware\n", step, steps, phase.Name)
 		t0flash := time.Now()
 		var flashArgs []string

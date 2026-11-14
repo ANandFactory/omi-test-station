@@ -105,11 +105,26 @@ func CmdRun(args []string) error {
 	noEncrypt := fs.Bool("no-encrypt", false, "Skip encryption (pipeline handles it)")
 	skipPreflight := fs.Bool("skip-preflight", false, "Skip preflight (already done by pipeline)")
 	verbose := fs.Bool("verbose", true, "Show measured values and limits for each test")
+
+	ctx := &RunContext{Phase: phase, Baud: 230400, Timeout: 120}
+	if phase.Hooks.RegisterRunFlags != nil {
+		phase.Hooks.RegisterRunFlags(ctx)
+	}
 	fs.Parse(args)
+
+	ctx.DutID = *dutID
+	ctx.Board = *board
+	ctx.OutputDir = *outputDir
+	ctx.Baud = *baud
+	ctx.Timeout = *timeout
+	ctx.NoEncrypt = *noEncrypt
+	ctx.JLink = *jlink
+	ctx.UARTPort = *uart
+	ctx.Meta = map[string]string{}
 
 	var setupResults []TestResult
 
-	if HashAppHex != "" {
+	if HashAppHex != "" && !phase.Hooks.SkipUART {
 		fwSizeKB := len(AppHex()) / 1024
 		setupResults = append(setupResults, VerifyMeasured("firmware_integrity", "PASS",
 			fwSizeKB, 1, 1024, "KB",
@@ -131,8 +146,9 @@ func CmdRun(args []string) error {
 			jlinkSerial = detected
 		}
 	}
+	ctx.JLink = jlinkSerial
 
-	if !*skipPreflight {
+	if !*skipPreflight && !phase.Hooks.SkipPreflight {
 		t0 := time.Now()
 		if err := PreflightProvisioning(jlinkSerial); err != nil {
 			setupResults = append(setupResults, SetupResult("preflight", "FAIL",
@@ -147,35 +163,15 @@ func CmdRun(args []string) error {
 			preflightMs))
 	}
 
-	t0 := time.Now()
-	port := *uart
-	if port == "" {
-		if jlinkSerial != "" {
-			resolved, err := ResolveJLinkUART(jlinkSerial)
-			if err != nil {
-				e := fmt.Errorf("J-Link %s UART resolution failed: %w", jlinkSerial, err)
-				errReport(e.Error())
-				return e
-			}
-			port = resolved
-			fmt.Printf("J-Link %s → UART: %s\n", jlinkSerial, port)
-		}
-	}
-	if port == "" {
-		detected, err := AutoDetectUART()
+	// Extract scripts if the phase has an embedded scripts FS
+	if phase.Hooks.ScriptsFS != nil {
+		scriptsDir, err := ExtractScriptsFS(phase)
 		if err != nil {
-			e := fmt.Errorf("no UART specified and auto-detect failed: %w", err)
-			errReport(e.Error())
-			return e
+			return fmt.Errorf("extract scripts: %w", err)
 		}
-		port = detected
-		fmt.Printf("Auto-detected UART: %s\n", port)
+		ctx.ScriptsDir = scriptsDir
+		defer os.RemoveAll(scriptsDir)
 	}
-	uartDetectMs := int(time.Since(t0).Milliseconds())
-	setupResults = append(setupResults, SetupMeasured("uart", "PASS",
-		uartDetectMs, 0, 5000, "ms",
-		fmt.Sprintf("%s @ %d baud (detected in %dms)", port, *baud, uartDetectMs),
-		uartDetectMs))
 
 	now := time.Now().UTC()
 	tsStr := now.Format("20060102-150405")
@@ -185,43 +181,121 @@ func CmdRun(args []string) error {
 	}
 	runName := fmt.Sprintf("%s%s_%s", prefix, strings.ToUpper(strings.ReplaceAll(*dutID, " ", "-")), tsStr)
 
-	fmt.Printf("=== %s Test Run ===\n", phase.Name)
-	fmt.Printf("  Station: %s (%s)\n", StationID, StationLocation)
-	fmt.Printf("  UART:    %s @ %d\n", port, *baud)
-	fmt.Printf("  DUT ID:  %s\n", *dutID)
-	fmt.Printf("  Board:   %s\n", *board)
-	fmt.Printf("  Phase:   %s\n", phase.FullName)
-	fmt.Printf("  Run:     %s\n", runName)
-	fmt.Println()
-
-	if len(phase.Commands) == 0 {
-		e := fmt.Errorf("phase %q has no UART commands — system phase requires BLE host tests", phase.ID)
-		errReport(e.Error())
-		return e
-	}
-
-	rawLines, results, meta, err := runPhaseTest(port, *baud, *timeout, phase)
-	if err != nil {
-		e := fmt.Errorf("%s execution: %w", phase.Name, err)
-		errReport(e.Error())
-		return e
-	}
-
-	if len(results) == 0 {
-		e := fmt.Errorf("no test results received — check UART connection and firmware")
-		errReport(e.Error())
-		return e
-	}
-
 	runDir := filepath.Join(*outputDir, runName)
 	if err := os.MkdirAll(runDir, 0755); err != nil {
 		return fmt.Errorf("create run dir: %w", err)
 	}
+	ctx.RunDir = runDir
+	ctx.RunID = runName
 
-	rawFileName := fmt.Sprintf("%s_raw.txt", phase.ID)
-	if err := os.WriteFile(filepath.Join(runDir, rawFileName), []byte(strings.Join(rawLines, "\n")), 0644); err != nil {
-		return fmt.Errorf("write raw output: %w", err)
+	var results []TestResult
+	var rawLines []string
+	meta := map[string]string{}
+
+	if phase.Hooks.CustomTest != nil {
+		// Phase provides its own test execution (e.g. System, Flash Golden, Provision)
+		fmt.Printf("=== %s Test Run ===\n", phase.Name)
+		fmt.Printf("  Station: %s (%s)\n", StationID, StationLocation)
+		fmt.Printf("  DUT ID:  %s\n", *dutID)
+		fmt.Printf("  Board:   %s\n", *board)
+		fmt.Printf("  Phase:   %s\n", phase.FullName)
+		fmt.Printf("  Run:     %s\n", runName)
+		fmt.Println()
+
+		ctx.SetupResults = setupResults
+		customResults, customMeta, err := phase.Hooks.CustomTest(ctx)
+		if err != nil {
+			errReport(err.Error())
+			return err
+		}
+		results = customResults
+		if customMeta != nil {
+			meta = customMeta
+		}
+	} else {
+		// Standard UART-based test flow
+		port := *uart
+		if port == "" {
+			t0 := time.Now()
+			if jlinkSerial != "" {
+				resolved, err := ResolveJLinkUART(jlinkSerial)
+				if err != nil {
+					e := fmt.Errorf("J-Link %s UART resolution failed: %w", jlinkSerial, err)
+					errReport(e.Error())
+					return e
+				}
+				port = resolved
+				fmt.Printf("J-Link %s → UART: %s\n", jlinkSerial, port)
+			}
+			if port == "" {
+				detected, err := AutoDetectUART()
+				if err != nil {
+					e := fmt.Errorf("no UART specified and auto-detect failed: %w", err)
+					errReport(e.Error())
+					return e
+				}
+				port = detected
+				fmt.Printf("Auto-detected UART: %s\n", port)
+			}
+			uartDetectMs := int(time.Since(t0).Milliseconds())
+			setupResults = append(setupResults, SetupMeasured("uart", "PASS",
+				uartDetectMs, 0, 5000, "ms",
+				fmt.Sprintf("%s @ %d baud (detected in %dms)", port, *baud, uartDetectMs),
+				uartDetectMs))
+		}
+		ctx.UARTPort = port
+
+		fmt.Printf("=== %s Test Run ===\n", phase.Name)
+		fmt.Printf("  Station: %s (%s)\n", StationID, StationLocation)
+		fmt.Printf("  UART:    %s @ %d\n", port, *baud)
+		fmt.Printf("  DUT ID:  %s\n", *dutID)
+		fmt.Printf("  Board:   %s\n", *board)
+		fmt.Printf("  Phase:   %s\n", phase.FullName)
+		fmt.Printf("  Run:     %s\n", runName)
+		fmt.Println()
+
+		if len(phase.Commands) == 0 {
+			e := fmt.Errorf("phase %q has no UART commands and no CustomTest hook", phase.ID)
+			errReport(e.Error())
+			return e
+		}
+
+		var err error
+		rawLines, results, meta, err = runPhaseTest(port, *baud, *timeout, phase)
+		if err != nil {
+			e := fmt.Errorf("%s execution: %w", phase.Name, err)
+			errReport(e.Error())
+			return e
+		}
+
+		if len(results) == 0 {
+			e := fmt.Errorf("no test results received — check UART connection and firmware")
+			errReport(e.Error())
+			return e
+		}
+
+		// Write raw UART output
+		rawFileName := fmt.Sprintf("%s_raw.txt", phase.ID)
+		if err := os.WriteFile(filepath.Join(runDir, rawFileName), []byte(strings.Join(rawLines, "\n")), 0644); err != nil {
+			return fmt.Errorf("write raw output: %w", err)
+		}
+
+		// PostTest hook: phase adds extra results after UART tests (e.g. RF BLE suite)
+		if phase.Hooks.PostTest != nil {
+			ctx.UARTResults = results
+			ctx.SetupResults = setupResults
+			ctx.Meta = meta
+			postResults, err := phase.Hooks.PostTest(ctx)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "  WARNING: PostTest hook error: %v\n", err)
+			}
+			if len(postResults) > 0 {
+				results = append(results, postResults...)
+			}
+		}
 	}
+
+	ctx.Meta = meta
 
 	summary := FCTSummary{Total: len(results)}
 	for _, r := range results {
@@ -238,23 +312,6 @@ func CmdRun(args []string) error {
 		summary.Verdict = "FAIL"
 	} else {
 		summary.Verdict = "PASS"
-	}
-
-	fctData := FCTResults{
-		Timestamp:  now.Format(time.RFC3339),
-		Results:    results,
-		Summary:    summary,
-		GroupOrder: phaseGroupOrder(phase.ID),
-	}
-	fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
-	resultsFileName := fmt.Sprintf("%s_results.json", phase.ID)
-	if err := os.WriteFile(filepath.Join(runDir, resultsFileName), fctJSON, 0644); err != nil {
-		return fmt.Errorf("write results: %w", err)
-	}
-
-	var elapsed float64
-	for _, r := range results {
-		elapsed += float64(r.DurationMs) / 1000.0
 	}
 
 	deviceID := *dutID
@@ -301,6 +358,41 @@ func CmdRun(args []string) error {
 	allResults = append(allResults, results...)
 	allResults = append(allResults, teardownResults...)
 	results = allResults
+
+	// Recompute summary with all results
+	summary = FCTSummary{Total: len(results)}
+	for _, r := range results {
+		switch r.Verdict {
+		case "PASS":
+			summary.Pass++
+		case "FAIL":
+			summary.Fail++
+		case "SKIP":
+			summary.Skip++
+		}
+	}
+	if summary.Fail > 0 {
+		summary.Verdict = "FAIL"
+	} else {
+		summary.Verdict = "PASS"
+	}
+
+	fctData := FCTResults{
+		Timestamp:  now.Format(time.RFC3339),
+		Results:    results,
+		Summary:    summary,
+		GroupOrder: phaseGroupOrder(phase.ID),
+	}
+	fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
+	resultsFileName := fmt.Sprintf("%s_results.json", phase.ID)
+	if err := os.WriteFile(filepath.Join(runDir, resultsFileName), fctJSON, 0644); err != nil {
+		return fmt.Errorf("write results: %w", err)
+	}
+
+	var elapsed float64
+	for _, r := range results {
+		elapsed += float64(r.DurationMs) / 1000.0
+	}
 
 	manifest := RunManifest{
 		RunID:        runName,

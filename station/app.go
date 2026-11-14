@@ -15,6 +15,13 @@ func Run(phase PhaseConfig, app, net []byte) {
 	}
 	Init(phase, app, net)
 
+	if len(phase.Hooks.GoldenJSON) > 0 {
+		if err := VerifyGoldenManifest(phase.Hooks.GoldenJSON, app, net); err != nil {
+			fmt.Fprintf(os.Stderr, "GOLDEN INTEGRITY ERROR: %v\n", err)
+			os.Exit(99)
+		}
+	}
+
 	if err := VerifyEmbeddedAssets(); err != nil {
 		fmt.Fprintf(os.Stderr, "INTEGRITY ERROR: %v\n", err)
 		os.Exit(99)
@@ -40,9 +47,17 @@ func Run(phase PhaseConfig, app, net []byte) {
 			os.Exit(1)
 		}
 	case "all":
-		if err := CmdAll(args); err != nil {
-			fmt.Fprintf(os.Stderr, "all: %v\n", err)
-			os.Exit(1)
+		if phase.Hooks.CustomAll != nil {
+			ctx := &RunContext{Phase: phase}
+			if err := phase.Hooks.CustomAll(ctx); err != nil {
+				fmt.Fprintf(os.Stderr, "all: %v\n", err)
+				os.Exit(1)
+			}
+		} else {
+			if err := CmdAll(args); err != nil {
+				fmt.Fprintf(os.Stderr, "all: %v\n", err)
+				os.Exit(1)
+			}
 		}
 	case "upload":
 		if err := CmdUpload(args); err != nil {
@@ -88,6 +103,9 @@ func Run(phase PhaseConfig, app, net []byte) {
 		CmdDescribe()
 	case "doctor":
 		CmdDoctor()
+		if phase.Hooks.Doctor != nil {
+			phase.Hooks.Doctor()
+		}
 	case "info":
 		PrintInfo()
 	case "version":
