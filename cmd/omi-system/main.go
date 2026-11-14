@@ -429,6 +429,10 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 			"failed":  failed,
 			"skipped": skipped,
 		},
+		"group_order": []string{
+			"Setup", "Firmware Flash", "BLE Radio", "Audio Pipeline",
+			"Time Sync", "Battery", "OTA Firmware Update", "Teardown",
+		},
 	}
 
 	data, err := json.MarshalIndent(merged, "", "  ")

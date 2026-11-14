@@ -28,9 +28,10 @@ type TestResult struct {
 }
 
 type FCTResults struct {
-	Timestamp string       `json:"timestamp"`
-	Results   []TestResult `json:"results"`
-	Summary   FCTSummary   `json:"summary"`
+	Timestamp  string       `json:"timestamp"`
+	Results    []TestResult `json:"results"`
+	Summary    FCTSummary   `json:"summary"`
+	GroupOrder []string     `json:"group_order,omitempty"`
 }
 
 type FCTSummary struct {
@@ -82,6 +83,7 @@ type RunManifest struct {
 	Total          int               `json:"total"`
 	ElapsedS       float64           `json:"elapsed_s"`
 	Gates          map[string]Gate   `json:"gates"`
+	FirmwareHashes map[string]string `json:"firmware_hashes,omitempty"`
 	Meta           map[string]string `json:"meta,omitempty"`
 }
 
@@ -239,9 +241,10 @@ func CmdRun(args []string) error {
 	}
 
 	fctData := FCTResults{
-		Timestamp: now.Format(time.RFC3339),
-		Results:   results,
-		Summary:   summary,
+		Timestamp:  now.Format(time.RFC3339),
+		Results:    results,
+		Summary:    summary,
+		GroupOrder: phaseGroupOrder(phase.ID),
 	}
 	fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
 	resultsFileName := fmt.Sprintf("%s_results.json", phase.ID)
@@ -328,6 +331,7 @@ func CmdRun(args []string) error {
 		Total:        summary.Total,
 		ElapsedS:     elapsed,
 		Gates:        map[string]Gate{phase.Stage: {Verdict: summary.Verdict}},
+		FirmwareHashes: buildFirmwareHashes(),
 		Meta:         meta,
 	}
 
@@ -643,6 +647,40 @@ func FirstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func phaseGroupOrder(phaseID string) []string {
+	switch phaseID {
+	case "fct":
+		return []string{
+			"Setup", "Verify",
+			"SPI NOR Flash", "SD Card", "IMU Sensor", "Microphone",
+			"Battery", "BLE Radio", "WiFi Radio", "Peripherals", "BOM",
+			"Teardown",
+		}
+	case "rf":
+		return []string{"Setup", "Verify", "BLE Radio", "Teardown"}
+	case "acoustic":
+		return []string{"Setup", "Verify", "Microphone", "Audio Pipeline", "Teardown"}
+	case "slt":
+		return []string{"Setup", "Verify", "Audio Path", "Teardown"}
+	default:
+		return []string{"Setup", "Verify", "Teardown"}
+	}
+}
+
+func buildFirmwareHashes() map[string]string {
+	hashes := map[string]string{}
+	if HashAppHex != "" {
+		hashes["APP (merged.hex)"] = HashAppHex
+	}
+	if HashNetHex != "" {
+		hashes["NET (merged_CPUNET.hex)"] = HashNetHex
+	}
+	if len(hashes) == 0 {
+		return nil
+	}
+	return hashes
 }
 
 func FwVersionString() string {

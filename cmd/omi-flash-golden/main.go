@@ -309,9 +309,10 @@ func cmdAll(args []string) error {
 	}
 
 	fctData := station.FCTResults{
-		Timestamp: now.Format(time.RFC3339),
-		Results:   results,
-		Summary:   summary,
+		Timestamp:  now.Format(time.RFC3339),
+		Results:    results,
+		Summary:    summary,
+		GroupOrder: []string{"Verify", "Setup", "Firmware Flash"},
 	}
 	fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
 	if err := os.WriteFile(filepath.Join(runDir, "flash-golden_results.json"), fctJSON, 0644); err != nil {
@@ -369,6 +370,10 @@ func cmdAll(args []string) error {
 		Total:          summary.Total,
 		ElapsedS:       elapsed,
 		Gates:          map[string]station.Gate{"flash-golden": {Verdict: summary.Verdict}},
+		FirmwareHashes: map[string]string{
+			"APP (merged.hex)":        station.HashAppHex,
+			"NET (merged_CPUNET.hex)": station.HashNetHex,
+		},
 	}
 
 	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
