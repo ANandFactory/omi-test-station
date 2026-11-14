@@ -7,22 +7,15 @@ import (
 	"path/filepath"
 )
 
-func boolVal(verdict string) int {
-	if verdict == "PASS" {
-		return 1
-	}
-	return 0
-}
-
 func SetupResult(testID, verdict, detail string, durationMs int) TestResult {
 	return TestResult{
 		TestID:     "setup_" + testID,
 		Verdict:    verdict,
-		Measured:   boolVal(verdict),
-		LowerLimit: 1,
-		UpperLimit: 1,
-		Comparator: "EQ",
-		Units:      "bool",
+		Measured:   durationMs,
+		LowerLimit: 0,
+		UpperLimit: 300000,
+		Comparator: "GELE",
+		Units:      "ms",
 		DurationMs: durationMs,
 		Detail:     detail,
 		Group:      "Setup",
@@ -48,11 +41,11 @@ func VerifyResult(testID, verdict, detail string, durationMs int) TestResult {
 	return TestResult{
 		TestID:     "verify_" + testID,
 		Verdict:    verdict,
-		Measured:   boolVal(verdict),
-		LowerLimit: 1,
-		UpperLimit: 1,
-		Comparator: "EQ",
-		Units:      "bool",
+		Measured:   durationMs,
+		LowerLimit: 0,
+		UpperLimit: 300000,
+		Comparator: "GELE",
+		Units:      "ms",
 		DurationMs: durationMs,
 		Detail:     detail,
 		Group:      "Verify",
@@ -78,11 +71,11 @@ func TeardownResult(testID, verdict, detail string, durationMs int) TestResult {
 	return TestResult{
 		TestID:     "teardown_" + testID,
 		Verdict:    verdict,
-		Measured:   boolVal(verdict),
-		LowerLimit: 1,
-		UpperLimit: 1,
-		Comparator: "EQ",
-		Units:      "bool",
+		Measured:   durationMs,
+		LowerLimit: 0,
+		UpperLimit: 300000,
+		Comparator: "GELE",
+		Units:      "ms",
 		DurationMs: durationMs,
 		Detail:     detail,
 		Group:      "Teardown",

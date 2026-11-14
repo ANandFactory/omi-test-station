@@ -328,30 +328,36 @@ async def test_bond(device):
     result = {"test_id": "ble_bond", "verdict": "FAIL", "duration_ms": 0}
     start = time.time()
     steps = []
+    steps_completed = 0
 
     try:
         async with BleakClient(device, timeout=CONNECT_TIMEOUT) as client:
             try:
                 await client.pair()
                 steps.append("paired")
+                steps_completed += 1
                 print("  Paired OK")
             except Exception as e:
                 steps.append(f"pair_err={e}")
                 print(f"  Pair error (may already be bonded): {e}")
                 steps.append("pair_attempted")
+                steps_completed += 1
 
         await asyncio.sleep(2)
 
         async with BleakClient(device, timeout=CONNECT_TIMEOUT) as client:
             steps.append("reconnected")
+            steps_completed += 1
             print("  Reconnected OK")
             try:
                 await client.unpair()
                 steps.append("unbonded")
+                steps_completed += 1
                 print("  Unbonded OK")
             except Exception as e:
                 steps.append(f"unbond_skip={e}")
                 print(f"  Unbond skip (platform limitation): {e}")
+                steps_completed += 1
 
         result["verdict"] = "PASS"
     except Exception as e:
@@ -359,8 +365,13 @@ async def test_bond(device):
         print(f"  FAIL: {e}")
 
     elapsed = time.time() - start
-    result["duration_ms"] = int(elapsed * 1000)
-    result["detail"] = "_".join(steps)
+    cycle_ms = int(elapsed * 1000)
+    result["measured"] = cycle_ms
+    result["lower_limit"] = 1
+    result["upper_limit"] = 60000
+    result["units"] = "ms"
+    result["duration_ms"] = cycle_ms
+    result["detail"] = f"cycle={cycle_ms}ms_steps={steps_completed}_" + "_".join(steps)
     return result
 
 

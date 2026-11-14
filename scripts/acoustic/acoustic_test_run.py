@@ -426,13 +426,17 @@ async def run_acoustic_tests(args):
     # ---- Step 2: BLE connect + audio capture ----
     print("\n--- BLE audio capture ---")
     ble = BLEAudioCapture()
+    t_ble_connect = time.time()
     ble_connected = await ble.connect(timeout=15)
+    connect_ms = int((time.time() - t_ble_connect) * 1000)
 
     codec_result = {
         "name": "ble_codec_id",
         "verdict": "PASS" if ble.codec_id == 21 else "FAIL",
         "measured": ble.codec_id,
-        "units": "id",
+        "lower_limit": 21,
+        "upper_limit": 21,
+        "units": "codec",
         "detail": "Opus=21",
         "group": "BLE",
     }
@@ -442,7 +446,12 @@ async def run_acoustic_tests(args):
         results.append({
             "name": "ble_connect",
             "verdict": "FAIL",
-            "detail": f"Could not find or connect to '{DEVICE_NAME}'",
+            "measured": connect_ms,
+            "lower_limit": 1,
+            "upper_limit": 15000,
+            "units": "ms",
+            "duration_ms": connect_ms,
+            "detail": f"Could not find or connect to '{DEVICE_NAME}' in {connect_ms}ms",
             "group": "BLE",
         })
         # Still run remaining UART tests without BLE
@@ -451,9 +460,12 @@ async def run_acoustic_tests(args):
         results.append({
             "name": "ble_connect",
             "verdict": "PASS",
-            "measured": 1,
-            "units": "bool",
-            "detail": f"Connected to {ble.device.address}",
+            "measured": connect_ms,
+            "lower_limit": 1,
+            "upper_limit": 15000,
+            "units": "ms",
+            "duration_ms": connect_ms,
+            "detail": f"Connected to {ble.device.address} in {connect_ms}ms",
             "group": "BLE",
         })
 

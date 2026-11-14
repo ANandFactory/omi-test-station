@@ -263,14 +263,15 @@ def main():
 
     def step(name, passed, detail=""):
         verdict = "PASS" if passed else "FAIL"
+        elapsed_ms = int((time.time() - ts_start) * 1000)
         results["results"].append({
             "test_id": name,
             "verdict": verdict,
-            "measured": 1 if passed else 0,
-            "lower_limit": 1,
-            "upper_limit": 1,
-            "units": "bool",
-            "duration_ms": 0,
+            "measured": elapsed_ms,
+            "lower_limit": 0,
+            "upper_limit": 300000,
+            "units": "ms",
+            "duration_ms": elapsed_ms,
             "detail": detail,
         })
         results["summary"]["total"] += 1

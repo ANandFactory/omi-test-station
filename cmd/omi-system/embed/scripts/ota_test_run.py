@@ -463,10 +463,11 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
 
     dfu_path = target_fw["dfu_path"]
     if not dfu_path or not os.path.isfile(dfu_path):
-        r.add_step("dfu_available", verdict="SKIP", is_boolean=True,
-                    measured=0, units="bool", lower_limit=1, upper_limit=1,
+        dur_ms = int((time.time() - t0) * 1000)
+        r.add_step("dfu_available", verdict="SKIP",
+                    measured=dur_ms, units="ms", lower_limit=0, upper_limit=5000,
                     detail=f"No DFU package for v{target_ver_display} (role={target_fw.get('role','?')})",
-                    duration_ms=int((time.time() - t0) * 1000))
+                    duration_ms=dur_ms)
         return r
 
     # Step 1: Flash base firmware
@@ -475,17 +476,17 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
         print(f"\n  [FLASH] v{base_ver_display} via J-Link ({base_fw.get('role','legacy')})")
         ok, msg = flash_version(base_version)
         dur = int((time.time() - t_step) * 1000)
+        flash_sec = round(dur / 1000.0, 1)
         r.add_step("flash_base", verdict="PASS" if ok else "FAIL",
-                    is_boolean=True, measured=1 if ok else 0,
-                    units="bool", lower_limit=1, upper_limit=1,
+                    measured=flash_sec, units="s", lower_limit=0.1, upper_limit=120,
                     duration_ms=dur, detail=f"J-Link flash v{base_ver_display} ({base_fw.get('role','legacy')}): {msg}")
         if not ok:
             return r
         print(f"  Waiting {POST_FLASH_SETTLE}s for device to boot...")
         await asyncio.sleep(POST_FLASH_SETTLE)
     else:
-        r.add_step("flash_base", verdict="PASS", is_boolean=True,
-                    measured=1, units="bool", lower_limit=1, upper_limit=1,
+        r.add_step("flash_base", verdict="PASS",
+                    measured=0, units="s", lower_limit=0, upper_limit=120,
                     duration_ms=0, detail=f"Skipped — device assumed at v{base_ver_display}")
         print(f"\n  [SKIP FLASH] Device assumed to have v{base_ver_display}")
 
@@ -501,9 +502,8 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
 
     dur = int((time.time() - t_step) * 1000)
     r.add_step("ble_scan", verdict="PASS",
-                is_boolean=True, measured=1,
-                units="bool", lower_limit=1, upper_limit=1,
-                duration_ms=dur, detail=f"BLE peer: {peer_name} (BT toggled)")
+                measured=dur, units="ms", lower_limit=1, upper_limit=30000,
+                duration_ms=dur, detail=f"BLE peer: {peer_name} (BT toggled, {dur}ms)")
 
     # Step 3: Read pre-OTA image hash (with retry — BLE connection can be flaky after flash)
     t_step = time.time()
@@ -527,13 +527,12 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
     dur = int((time.time() - t_step) * 1000)
     if r.pre_hash:
         r.add_step("pre_hash_read", verdict="PASS",
-                    is_boolean=True, measured=1,
-                    units="bool", lower_limit=1, upper_limit=1,
-                    duration_ms=dur, detail=f"Slot 0 hash: {r.pre_hash}")
+                    measured=dur, units="ms", lower_limit=1, upper_limit=90000,
+                    duration_ms=dur, detail=f"Slot 0 hash: {r.pre_hash} ({dur}ms)")
         print(f"  Slot 0 hash: {r.pre_hash}")
     else:
-        r.add_step("pre_hash_read", verdict="FAIL", is_boolean=True,
-                    measured=0, units="bool", lower_limit=1, upper_limit=1,
+        r.add_step("pre_hash_read", verdict="FAIL",
+                    measured=dur, units="ms", lower_limit=1, upper_limit=90000,
                     duration_ms=dur, detail=f"SMP image list failed after 3 attempts: {last_err}")
         return r
 
@@ -595,10 +594,9 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
 
     dur = int((time.time() - t_step) * 1000)
     r.add_step("pending_mark", verdict="PASS" if pending_ok else "FAIL",
-                is_boolean=True, measured=1 if pending_ok else 0,
-                units="bool", lower_limit=1, upper_limit=1,
+                measured=dur, units="ms", lower_limit=1, upper_limit=60000,
                 duration_ms=dur,
-                detail="Slot 1 marked as pending test" if pending_ok else "Failed to mark pending")
+                detail=f"Slot 1 marked as pending test ({dur}ms)" if pending_ok else f"Failed to mark pending ({dur}ms)")
 
     # Step 6: BLE toggle + reset + wait for MCUboot
     subprocess.run(["blueutil", "--power", "0"], capture_output=True)
@@ -638,24 +636,25 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
                 peer_name = _ble_peer_name()
     if r.post_hash is None and last_err:
         dur = int((time.time() - t_step) * 1000)
-        r.add_step("hash_verify", verdict="FAIL", is_boolean=True,
-                    measured=0, units="bool", lower_limit=1, upper_limit=1,
+        reboot_sec = round(dur / 1000.0, 1)
+        r.add_step("hash_verify", verdict="FAIL",
+                    measured=reboot_sec, units="s", lower_limit=0.1, upper_limit=120,
                     duration_ms=dur, detail=f"Post-OTA image list failed after 3 attempts: {last_err}")
         return r
 
     # Step 8: Verdict — hash must have changed
     hash_changed = r.pre_hash and r.post_hash and r.pre_hash != r.post_hash
     dur = int((time.time() - t_step) * 1000)
+    reboot_sec = round(dur / 1000.0, 1)
     if hash_changed:
-        detail = f"Hash changed: {r.pre_hash} → {r.post_hash}"
+        detail = f"Hash changed: {r.pre_hash} → {r.post_hash} (reboot+verify {reboot_sec}s)"
     elif r.pre_hash == r.post_hash:
-        detail = f"Hash unchanged: {r.pre_hash} — MCUboot did not apply OTA"
+        detail = f"Hash unchanged: {r.pre_hash} — MCUboot did not apply OTA ({reboot_sec}s)"
     else:
         detail = f"Could not read hashes: pre={r.pre_hash} post={r.post_hash}"
 
     r.add_step("hash_verify", verdict="PASS" if hash_changed else "FAIL",
-                is_boolean=True, measured=1 if hash_changed else 0,
-                units="bool", lower_limit=1, upper_limit=1,
+                measured=reboot_sec, units="s", lower_limit=0.1, upper_limit=120,
                 duration_ms=dur, detail=detail)
 
     # Step 9: DIS version check (acceptance — verify the right app is running)
@@ -821,7 +820,7 @@ def generate_wats_manifest(run_id, paths, elapsed_s, timestamp, manifest):
     }
 
     # Build hierarchical steps: root → path groups → individual test steps
-    BOOLEAN_TESTS = {"flash_base", "ble_scan", "pre_hash_read", "pending_mark", "hash_verify"}
+    BOOLEAN_TESTS = set()
     current_time = base_time
     path_groups = []
 
@@ -1093,10 +1092,10 @@ def _write_flash_result(role, version, verdict, detail, duration_ms, run_id):
             "duration_ms": duration_ms,
             "detail": detail,
             "group": "Firmware Flash",
-            "measured": 1 if verdict == "PASS" else 0,
-            "units": "bool",
-            "lower_limit": 1,
-            "upper_limit": 1,
+            "measured": round(duration_ms / 1000.0, 1),
+            "units": "s",
+            "lower_limit": 0.1,
+            "upper_limit": 120,
         }],
         "summary": {
             "total": 1,
