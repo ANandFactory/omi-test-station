@@ -644,6 +644,13 @@ report-preview:
 	@RD="$(or $(RUN_DIR),$(shell ls -dt runs/*/ 2>/dev/null | head -1))"; \
 	test -n "$$RD" || { echo "No runs. Usage: make report-preview RUN_DIR=runs/..."; exit 1; }; \
 	echo "=== Preview ANF report: $$RD ==="; \
+	if [ ! -f "$$RD/system_results.json" ]; then \
+		RF=$$(ls "$$RD"/*_results.json 2>/dev/null | head -1); \
+		if [ -n "$$RF" ]; then \
+			ln -sf "$$(basename $$RF)" "$$RD/system_results.json"; \
+			echo "  (linked $$(basename $$RF) → system_results.json)"; \
+		fi; \
+	fi; \
 	$(ANF_CLI) reports render "$$RD"
 
 platform-anf-upload:
