@@ -121,7 +121,7 @@ make platform-anf-build PHASE=fct                     # trigger build
 make platform-anf-download PHASE=fct                  # download binary
 make platform-anf-upload RUN_DIR=runs/...             # upload results
 make platform-anf-render RUN_DIR=runs/...             # render WATS report locally
-make platform-anf-sync                                # sync build configs to platform
+make platform-anf-programs-sync                        # sync build configs to platform
 ```
 
 Builder runs on triassic-4, fetches from VPS bare repo (`ssh://vps/home/claude/git/omi-test-station.git`). Push to VPS is sufficient.

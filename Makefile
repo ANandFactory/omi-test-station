@@ -83,7 +83,7 @@ MOCK_VERSION   ?= 3.0.999
         fw-build fw-verify qualify \
         platform-anf-status platform-anf-releases platform-anf-release platform-anf-release-all \
         platform-anf-push platform-anf-build platform-anf-download platform-anf-run \
-        platform-anf-sync platform-anf-pipeline platform-anf-render platform-anf-upload
+        platform-anf-programs-sync platform-anf-pipeline platform-anf-render platform-anf-upload
 
 # ============================================================================
 #  Help
@@ -114,7 +114,7 @@ help:
 	@echo "  make platform-anf-run PHASE=fct     Run downloaded binary"
 	@echo "  make platform-anf-pipeline PHASE=fct VERSION=v3.1.0"
 	@echo "                                      push → release → build → download → run"
-	@echo "  make platform-anf-sync              Sync build configs to platform"
+	@echo "  make platform-anf-programs-sync              Sync build configs to platform"
 	@echo "  make platform-anf-upload RUN_DIR=runs/..."
 	@echo "                                      Upload test results"
 	@echo ""
@@ -529,7 +529,7 @@ qualify:
 #   make platform-anf-release-all VERSION=v3.0.0      Release all phases
 #   make platform-anf-build PHASE=fct                 Build on platform
 #   make platform-anf-pipeline PHASE=fct VERSION=v3.0.0  Push → release → build → run
-#   make platform-anf-sync                            Sync build configs to platform
+#   make platform-anf-programs-sync                            Sync build configs to platform
 
 ANF_CLI       := $(HOME)/bin/anandfactory
 ANF_REVISION  := $(call platform,revision_id)
@@ -639,7 +639,7 @@ platform-anf-run:
 	echo "=== Running $$(basename $$BIN) ==="; \
 	cd "$$(dirname $$BIN)" && "./$$(basename $$BIN)" run
 
-platform-anf-sync:
+platform-anf-programs-sync:
 	@echo "=== Syncing build configs to platform ==="
 	@for phase in $(ANF_PHASES); do \
 		pid=$$(python3 -Ic "import json; print(json.load(open('$(VERSIONS_FILE)'))['programs']['$$phase'])" 2>/dev/null); \
