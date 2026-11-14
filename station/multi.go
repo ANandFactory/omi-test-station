@@ -143,11 +143,6 @@ type pipelineResult struct {
 }
 
 func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
-	if err := ValidateStation(); err != nil {
-		fmt.Fprintf(os.Stderr, "pipeline: %v\n", err)
-		os.Exit(1)
-	}
-
 	start := time.Now()
 	fmt.Println(strings.Repeat("=", 60))
 	fmt.Printf("  %s — Manufacturing Pipeline  [Station: %s]\n", binaryName, StationID)
@@ -161,6 +156,54 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 	fmt.Println()
 	fmt.Println(strings.Repeat("=", 60))
 	fmt.Println()
+
+	// --- Setup ---
+	var setupTests []TestResult
+	t0 := time.Now()
+	if err := ValidateStation(); err != nil {
+		setupTests = append(setupTests, SetupResult("station_validate", "FAIL",
+			err.Error(), int(time.Since(t0).Milliseconds())))
+		fmt.Fprintf(os.Stderr, "pipeline: %v\n", err)
+		os.Exit(1)
+	}
+	setupTests = append(setupTests, SetupMeasured("station_validate", "PASS",
+		int(time.Since(t0).Milliseconds()), 0, 5000, "ms",
+		fmt.Sprintf("Station %s (%s) — %s", StationID, StationLocation, StationOperator),
+		int(time.Since(t0).Milliseconds())))
+
+	jlinkSerial, _ := DetectJLink()
+	if jlinkSerial != "" {
+		setupTests = append(setupTests, SetupResult("jlink_detect", "PASS",
+			fmt.Sprintf("J-Link S/N: %s", jlinkSerial), 0))
+	} else {
+		setupTests = append(setupTests, SetupResult("jlink_detect", "FAIL",
+			"No J-Link probe detected", 0))
+	}
+
+	hwIDs := HardwareIDs{}
+	deviceID := "UNKNOWN"
+	serialNumber := ""
+	if jlinkSerial != "" {
+		hwIDs.ChipUID = ReadChipUID(jlinkSerial)
+		hwIDs.Serial = ReadUICRSerial(jlinkSerial)
+		ficr := ReadFICRInfo(jlinkSerial)
+		hwIDs.FICRPart = ficr.FICRPart
+		hwIDs.FICRVariant = ficr.FICRVariant
+		hwIDs.FICRPackage = ficr.FICRPackage
+		hwIDs.FlashKB = ficr.FlashKB
+		hwIDs.RAMKB = ficr.RAMKB
+		hwIDs.BTAddr = ficr.BTAddr
+		if hwIDs.Serial != "" {
+			deviceID = hwIDs.Serial
+			serialNumber = hwIDs.Serial
+		} else if hwIDs.ChipUID != "" {
+			deviceID = hwIDs.ChipUID
+		}
+		idDetail := fmt.Sprintf("chip_uid=%s serial=%s bt=%s part=%s",
+			hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart)
+		setupTests = append(setupTests, SetupResult("device_identity", "PASS",
+			idDetail, 0))
+	}
 
 	InPipeline = true
 	defer func() { InPipeline = false }()
@@ -227,6 +270,21 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 		}
 	}
 
+	// Re-read device identity after pipeline (provision may have changed it)
+	if jlinkSerial != "" {
+		cleanupJLinkProcesses()
+		newSerial := ReadUICRSerial(jlinkSerial)
+		if newSerial != "" {
+			serialNumber = newSerial
+			deviceID = newSerial
+			hwIDs.Serial = newSerial
+		}
+		newUID := ReadChipUID(jlinkSerial)
+		if newUID != "" {
+			hwIDs.ChipUID = newUID
+		}
+	}
+
 	elapsed := time.Since(start)
 
 	fmt.Println(strings.Repeat("=", 60))
@@ -258,27 +316,16 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 	fmt.Printf("  Overall: %s  (%s)\n", verdict, formatPipelineDuration(elapsed))
 	fmt.Println(strings.Repeat("=", 60))
 
-	savePipelineReport(results, verdict, elapsed)
+	savePipelineReport(phases, results, setupTests, hwIDs, deviceID, serialNumber, verdict, elapsed)
 
 	if !allPass {
 		os.Exit(1)
 	}
 }
 
-func savePipelineReport(phasesResult []pipelineResult, verdict string, elapsed time.Duration) {
+func savePipelineReport(phases []PhaseDefinition, phasesResult []pipelineResult, setupTests []TestResult, hwIDs HardwareIDs, deviceID, serialNumber, verdict string, elapsed time.Duration) {
 	now := time.Now().UTC()
 	tsStr := now.Format("20060102-150405")
-
-	jlinkSerial, _ := DetectJLink()
-	deviceID := "UNKNOWN"
-	if jlinkSerial != "" {
-		if uid := ReadChipUID(jlinkSerial); uid != "" {
-			deviceID = uid
-		}
-		if serial := ReadUICRSerial(jlinkSerial); serial != "" {
-			deviceID = serial
-		}
-	}
 
 	runName := fmt.Sprintf("MFG-%s_%s", strings.ToUpper(strings.ReplaceAll(deviceID, " ", "-")), tsStr)
 	runDir := fmt.Sprintf("runs/%s", runName)
@@ -291,6 +338,23 @@ func savePipelineReport(phasesResult []pipelineResult, verdict string, elapsed t
 	phaseRuns := map[string]string{}
 	totalP, totalF, totalS := 0, 0, 0
 
+	// --- Setup group ---
+	groupOrder = append(groupOrder, "Pipeline > Setup")
+	for i := range setupTests {
+		setupTests[i].Group = "Pipeline > Setup"
+		switch setupTests[i].Verdict {
+		case "PASS":
+			totalP++
+		case "FAIL":
+			totalF++
+		case "SKIP":
+			totalS++
+		}
+	}
+	allTests = append(allTests, setupTests...)
+
+	// --- Phase groups ---
+	allFWHashes := map[string]string{}
 	for _, pr := range phasesResult {
 		gates[pr.Phase] = Gate{Verdict: pr.Verdict}
 
@@ -327,11 +391,21 @@ func savePipelineReport(phasesResult []pipelineResult, verdict string, elapsed t
 			allTests = append(allTests, t)
 		}
 
+		collectFWHashes(pr.RunDir, pr.Name, allFWHashes)
+
 		dest := filepath.Join(phasesDir, filepath.Base(pr.RunDir))
 		if err := os.Rename(pr.RunDir, dest); err == nil {
 			phaseRuns[pr.Phase] = filepath.Base(pr.RunDir)
 		}
 	}
+
+	// --- Teardown group ---
+	groupOrder = append(groupOrder, "Pipeline > Teardown")
+	mergeTest := TeardownResult("results_merge", "PASS",
+		fmt.Sprintf("%d tests from %d phases merged", totalP+totalF+totalS, len(phasesResult)), 0)
+	mergeTest.Group = "Pipeline > Teardown"
+	allTests = append(allTests, mergeTest)
+	totalP++
 
 	mergedResults := FCTResults{
 		Timestamp: now.Format(time.RFC3339),
@@ -348,15 +422,25 @@ func savePipelineReport(phasesResult []pipelineResult, verdict string, elapsed t
 	mergedJSON, _ := json.MarshalIndent(mergedResults, "", "  ")
 	os.WriteFile(filepath.Join(runDir, "manufacturing_results.json"), mergedJSON, 0644)
 
+	// Firmware version: use golden FW version (the version on the device after pipeline)
+	fwVersion := GoldenFirmwareVersion()
+	if fwVersion != "" {
+		fwVersion = "v" + fwVersion
+	} else {
+		fwVersion = "MFG " + ReleaseVersionString()
+	}
+
 	manifest := RunManifest{
 		RunID:          runName,
 		Timestamp:      now.Format(time.RFC3339),
 		ProgramID:      ANFProgramID,
 		Stage:          "manufacturing",
-		Purpose:        "Manufacturing pipeline — all phases merged",
+		Purpose:        "Manufacturing Pipeline — Provision + FCT + System + Flash Golden",
 		DeviceID:       deviceID,
-		Board:          "Omi CV1",
-		Firmware:       ProgramVersionString(),
+		SerialNumber:   serialNumber,
+		HWIDs:          hwIDs,
+		Board:          "Omi CV1 nRF5340",
+		Firmware:       fwVersion,
 		Host:           StationID,
 		Operator:       StationOperator,
 		Location:       StationLocation,
@@ -373,7 +457,7 @@ func savePipelineReport(phasesResult []pipelineResult, verdict string, elapsed t
 		ElapsedS:       elapsed.Seconds(),
 		ResultsFile:    "manufacturing_results.json",
 		Gates:          gates,
-		FirmwareHashes: buildFirmwareHashes(),
+		FirmwareHashes: allFWHashes,
 		Meta:           phaseRuns,
 	}
 	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
@@ -392,6 +476,21 @@ func savePipelineReport(phasesResult []pipelineResult, verdict string, elapsed t
 		if err := UploadFile(agePath, ANFBaseURL+"/api/v1/upload", ANFToken); err != nil {
 			fmt.Fprintf(os.Stderr, "  WARNING: upload failed: %v\n", err)
 		}
+	}
+}
+
+func collectFWHashes(runDir, phaseName string, dst map[string]string) {
+	manifestPath := filepath.Join(runDir, "manifest.json")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return
+	}
+	var m RunManifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return
+	}
+	for k, v := range m.FirmwareHashes {
+		dst[phaseName+" "+k] = v
 	}
 }
 
