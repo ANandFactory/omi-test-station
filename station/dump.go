@@ -2,6 +2,7 @@ package station
 
 import (
 	"archive/zip"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -22,22 +23,6 @@ func CmdDump(args []string) error {
 	version := fs.String("version", "", "Release version (default: latest)")
 	fs.Parse(args)
 
-	url := *server
-	if url == "" {
-		url = BaseURL()
-	}
-	if url == "" {
-		return fmt.Errorf("no server URL — use --server or build with UPLOAD_URL=...")
-	}
-
-	tok := *token
-	if tok == "" {
-		tok = AuthToken
-	}
-
-	phase := ActivePhase()
-	tpID := resolveProgramID(phase)
-
 	if !*source {
 		fmt.Println("Usage: dump --source    Download source code for this firmware")
 		fmt.Println("       dump --source --version v1.0.4")
@@ -46,11 +31,39 @@ func CmdDump(args []string) error {
 		fmt.Println("to get the source code for inspection or patching.")
 		return nil
 	}
-	return dumpSource(url, tok, tpID, *version, *output)
-}
 
-func resolveProgramID(phase PhaseConfig) string {
-	return ProgramID
+	// Use SDK if available
+	if c := Platform(); c != nil && ANFProgramID != "" && *server == "" {
+		fmt.Printf("Downloading source via SDK...\n")
+		destPath := filepath.Join(*output, ANFProgramID+"-source.zip")
+		if err := c.DownloadReleaseSource(context.Background(), ANFProgramID, destPath); err != nil {
+			return fmt.Errorf("SDK download failed: %w", err)
+		}
+		sourceDir := filepath.Join(*output, "source")
+		fmt.Printf("Extracting to %s/\n", sourceDir)
+		if err := extractZip(destPath, sourceDir); err != nil {
+			return fmt.Errorf("extract source: %w", err)
+		}
+		os.Remove(destPath)
+		fmt.Println("Source ready. Edit in source/, then run: ../omi-fct patch")
+		return nil
+	}
+
+	url := *server
+	if url == "" {
+		url = ANFBaseURL
+	}
+	if url == "" {
+		return fmt.Errorf("no server URL — use --server or build with ANF_BASE_URL=...")
+	}
+
+	tok := *token
+	if tok == "" {
+		tok = ANFToken
+	}
+
+	tpID := ANFProgramID
+	return dumpSource(url, tok, tpID, *version, *output)
 }
 
 func dumpSource(baseURL, token, phaseID, version, outputDir string) error {
@@ -84,7 +97,6 @@ func extractZip(zipPath, destDir string) error {
 
 	for _, f := range r.File {
 		name := f.Name
-		// Strip the top-level directory (e.g. "omi-fct-firmware-source/")
 		if i := strings.IndexByte(name, '/'); i >= 0 {
 			name = name[i+1:]
 		}
@@ -133,7 +145,6 @@ func dumpBinary(baseURL, token, phaseID, version, outputDir string) error {
 	return err
 }
 
-// downloadArtifact downloads a file and returns the saved path.
 func downloadArtifact(url, token, outputDir, filename string) (string, error) {
 	headers := map[string]string{}
 	if token != "" {
@@ -223,13 +234,12 @@ func trim(s string) string {
 	return s[i:j]
 }
 
-// ReleaseInfo returned by the platform API
 type ReleaseInfo struct {
-	ID              string `json:"id"`
-	Version         string `json:"version"`
+	ID          string `json:"id"`
+	Version     string `json:"version"`
 	ProgramName string `json:"program_name"`
-	HasSrc          bool   `json:"has_source"`
-	HasBin          bool   `json:"has_binary"`
+	HasSrc      bool   `json:"has_source"`
+	HasBin      bool   `json:"has_binary"`
 }
 
 func CmdReleases(args []string) error {
@@ -238,9 +248,30 @@ func CmdReleases(args []string) error {
 	token := fs.String("token", "", "Override auth token")
 	fs.Parse(args)
 
+	// Use SDK if available
+	if c := Platform(); c != nil && ANFProgramID != "" && *server == "" {
+		releases, err := c.ListReleases(context.Background(), ANFProgramID)
+		if err != nil {
+			return fmt.Errorf("SDK list releases: %w", err)
+		}
+		phase := ActivePhase()
+		fmt.Printf("%s releases:\n", phase.Name)
+		for _, r := range releases {
+			flags := ""
+			if r.BinaryPath != "" {
+				flags += " [bin]"
+			}
+			if r.SourcePath != "" {
+				flags += " [src]"
+			}
+			fmt.Printf("  %s%s\n", r.Version, flags)
+		}
+		return nil
+	}
+
 	url := *server
 	if url == "" {
-		url = BaseURL()
+		url = ANFBaseURL
 	}
 	if url == "" {
 		return fmt.Errorf("no server URL")
@@ -248,11 +279,10 @@ func CmdReleases(args []string) error {
 
 	tok := *token
 	if tok == "" {
-		tok = AuthToken
+		tok = ANFToken
 	}
 
-	phase := ActivePhase()
-	tpID := resolveProgramID(phase)
+	tpID := ANFProgramID
 	endpoint := fmt.Sprintf("%s/api/v1/programs/%s/releases", url, tpID)
 
 	headers := map[string]string{}
@@ -276,6 +306,7 @@ func CmdReleases(args []string) error {
 		return fmt.Errorf("parse response: %w", err)
 	}
 
+	phase := ActivePhase()
 	fmt.Printf("%s releases:\n", phase.Name)
 	for _, r := range releases {
 		flags := ""

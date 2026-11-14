@@ -23,34 +23,26 @@ func CmdDescribe() {
 			}
 		}
 	}
-	if BuildTime != "" {
-		fmt.Printf("  Built:    %s\n", BuildTime)
-	}
 	if GitSHA != "" {
 		fmt.Printf("  Git SHA:  %s\n", GitSHA)
 	}
 
 	fmt.Println("\nEmbedded Firmware:")
-	fmt.Printf("  Version:  %s\n", FwVersionString())
-	if NcsVersion != "" {
-		fmt.Printf("  NCS SDK:  %s\n", NcsVersion)
-	}
-
 	app := AppHex()
 	net := NetHex()
 	if len(app) > 0 {
 		appHash := fmt.Sprintf("%x", sha256.Sum256(app))
 		fmt.Printf("  APP hex:  merged.hex (%d bytes, sha256:%s)\n", len(app), appHash)
-	} else if HashAppHex != "" {
-		fmt.Printf("  APP hex:  sha256:%s (firmware in embed.FS)\n", HashAppHex)
+	} else if AppHash != "" {
+		fmt.Printf("  APP hex:  sha256:%s (firmware in embed.FS)\n", AppHash)
 	} else {
 		fmt.Println("  APP hex:  (not embedded)")
 	}
 	if len(net) > 0 {
 		netHash := fmt.Sprintf("%x", sha256.Sum256(net))
 		fmt.Printf("  NET hex:  merged_CPUNET.hex (%d bytes, sha256:%s)\n", len(net), netHash)
-	} else if HashNetHex != "" {
-		fmt.Printf("  NET hex:  sha256:%s (firmware in embed.FS)\n", HashNetHex)
+	} else if NetHash != "" {
+		fmt.Printf("  NET hex:  sha256:%s (firmware in embed.FS)\n", NetHash)
 	} else {
 		fmt.Println("  NET hex:  (not embedded)")
 	}
@@ -64,22 +56,20 @@ func CmdDescribe() {
 	}
 
 	fmt.Println("\nPlatform Identity:")
-	if ProgramID != "" {
-		fmt.Printf("  Program ID:  %s\n", ProgramID)
+	if ANFProgramID != "" {
+		fmt.Printf("  Program ID:  %s\n", ANFProgramID)
 	} else {
 		fmt.Println("  Program ID:  (not set)")
-	}
-	if ReleaseID != "" {
-		fmt.Printf("  Release ID:  %s\n", ReleaseID)
 	}
 	if StationID != "" {
 		fmt.Printf("  Station ID:  %s (%s)\n", StationID, StationLocation)
 	} else {
 		fmt.Println("  Station ID:  (not set)")
 	}
+	fmt.Printf("  Build mode:  %s\n", FirstNonEmpty(BuildMode, "local"))
 
 	fmt.Println("\nIntegrity:")
-	if HashAppHex == "" {
+	if AppHash == "" {
 		fmt.Println("  No hashes embedded (dev build — cannot verify)")
 	} else if err := VerifyEmbeddedAssets(); err != nil {
 		fmt.Printf("  FAILED — %v\n", err)

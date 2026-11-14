@@ -110,13 +110,13 @@ func generateConfig(path string) error {
 	fmt.Fprintf(&b, "operator = %q\n", station.StationOperator)
 	b.WriteString("company_logo = \"omi-logo.jpg\"\n")
 
-	if station.UploadURL != "" {
+	if station.ANFBaseURL != "" {
 		b.WriteString("\n[upload]\n")
-		fmt.Fprintf(&b, "url = %q\n", station.UploadURL)
+		fmt.Fprintf(&b, "url = %q\n", station.ANFBaseURL+"/api/v1/upload")
 	}
-	if station.AgePublicKey != "" {
+	if station.ANFPublicKey != "" {
 		b.WriteString("\n[encryption]\n")
-		fmt.Fprintf(&b, "age_public = %q\n", station.AgePublicKey)
+		fmt.Fprintf(&b, "age_public = %q\n", station.ANFPublicKey)
 	}
 
 	return os.WriteFile(path, []byte(b.String()), 0644)
@@ -132,7 +132,6 @@ func stationEnv(runsDir, fwDir string) []string {
 		"OMI_HOST="+station.StationID,
 		"OMI_PROGRAM_VERSION="+station.ProgramVersionString(),
 		"OMI_RELEASE_VERSION="+station.ReleaseVersionString(),
-		"OMI_RELEASE_ID="+station.ReleaseIDString(),
 		"OMI_STATION_VERSION="+station.StationVersionString(),
 		"OMI_DEVICE_JLINK="+jlink,
 	)
@@ -164,7 +163,7 @@ func runPythonScript(workspace, script string, scriptArgs []string, runsDir stri
 func systemTest(ctx *station.RunContext) ([]station.TestResult, map[string]string, error) {
 	ver := ctx.FWVersion
 	if ver == "" {
-		ver = station.FwVersionString()
+		ver = station.VersionString()
 	}
 
 	fmt.Printf("  Firmware: %s\n", ver)
@@ -377,7 +376,7 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 	manifest := map[string]interface{}{
 		"run_id":             runID,
 		"timestamp":          time.Now().UTC().Format("2006-01-02T15:04:05Z"),
-		"program_id":         station.ProgramID,
+		"program_id":         station.ANFProgramID,
 		"stage":              "system",
 		"purpose":            "Production firmware system tests — feature validation + OTA",
 		"firmware":           fw,
@@ -392,8 +391,6 @@ func mergeRunResults(runDir, runID, fwVersion string, fwHashes map[string]string
 		"part_number":        "OMI-CV1-NRF5340",
 		"product_name":       "Omi CV1 Wearable",
 		"release_version":    station.ReleaseVersionString(),
-		"release_id":         station.ReleaseIDString(),
-		"program_release_id": station.ReleaseIDString(),
 		"program_version":    station.ProgramVersionString(),
 		"station_version":    station.StationVersionString(),
 		"overall":            overall,

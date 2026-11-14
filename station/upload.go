@@ -39,15 +39,17 @@ func CmdUpload(args []string) error {
 
 	url := *server
 	if url == "" {
-		url = UploadURL
+		if ANFBaseURL != "" {
+			url = ANFBaseURL + "/api/v1/upload"
+		}
 	}
 	if url == "" {
-		return fmt.Errorf("no upload server URL — build with UPLOAD_URL=... or use --server")
+		return fmt.Errorf("no upload server URL — build with ANF_BASE_URL=... or use --server")
 	}
 
 	tok := *token
 	if tok == "" {
-		tok = AuthToken
+		tok = ANFToken
 	}
 
 	return UploadFile(file, url, tok)
@@ -76,21 +78,16 @@ func UploadFile(agePath, serverURL, token string) error {
 
 	writer.WriteField("station_id", StationID)
 	writer.WriteField("station_location", StationLocation)
-	writer.WriteField("program_id", ProgramID)
+	writer.WriteField("program_id", ANFProgramID)
 	writer.WriteField("release_version", ReleaseVersionString())
-	rid := ReleaseIDString()
-	if rid != "" {
-		writer.WriteField("program_release_id", rid)
-	}
 
 	if err := writer.Close(); err != nil {
 		return fmt.Errorf("close multipart: %w", err)
 	}
 
 	headers := map[string]string{
-		"Content-Type":  writer.FormDataContentType(),
-		"X-Station-ID":  StationID,
-		"X-FCT-Version": ReleaseVersionString(),
+		"Content-Type": writer.FormDataContentType(),
+		"X-Station-ID": StationID,
 	}
 	if token != "" {
 		headers["Authorization"] = "Bearer " + token

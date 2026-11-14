@@ -70,9 +70,7 @@ type RunManifest struct {
 	Location       string            `json:"location"`
 	PartNumber     string            `json:"part_number"`
 	ProductName    string            `json:"product_name"`
-	ReleaseVersion   string            `json:"release_version,omitempty"`
-	ReleaseID        string            `json:"release_id,omitempty"`
-	ProgramReleaseID string            `json:"program_release_id,omitempty"`
+	ReleaseVersion string            `json:"release_version,omitempty"`
 	ProgramVer     string            `json:"program_version"`
 	StationVer     string            `json:"station_version"`
 	Overall        string            `json:"overall"`
@@ -136,11 +134,11 @@ func CmdRun(args []string) error {
 
 	var setupResults []TestResult
 
-	if HashAppHex != "" && !phase.Hooks.SkipUART {
+	if AppHash != "" && !phase.Hooks.SkipUART {
 		fwSizeKB := len(AppHex()) / 1024
 		setupResults = append(setupResults, VerifyMeasured("firmware_integrity", "PASS",
 			fwSizeKB, 1, 1024, "KB",
-			fmt.Sprintf("APP=%dKB NET=%dKB sha256=%s", fwSizeKB, len(NetHex())/1024, HashAppHex),
+			fmt.Sprintf("APP=%dKB NET=%dKB sha256=%s", fwSizeKB, len(NetHex())/1024, AppHash),
 			0))
 	}
 
@@ -196,8 +194,8 @@ func CmdRun(args []string) error {
 		flashMs := int(time.Since(t0flash).Milliseconds())
 		flashSec := float64(flashMs) / 1000.0
 		fwSizeKB := len(AppHex())/1024 + len(NetHex())/1024
-		detail := fmt.Sprintf("%.1fs, APP+NET %dKB (sha256=%s)", flashSec, fwSizeKB, HashAppHex)
-		if HashAppHex == "" {
+		detail := fmt.Sprintf("%.1fs, APP+NET %dKB (sha256=%s)", flashSec, fwSizeKB, AppHash)
+		if AppHash == "" {
 			detail = fmt.Sprintf("%.1fs, APP+NET cores flashed and verified", flashSec)
 		}
 		setupResults = append(setupResults, SetupMeasured("flash", "PASS",
@@ -207,7 +205,6 @@ func CmdRun(args []string) error {
 		time.Sleep(1 * time.Second)
 	}
 
-	// Extract scripts if the phase has an embedded scripts FS
 	if phase.Hooks.ScriptsFS != nil {
 		scriptsDir, err := ExtractScriptsFS(phase)
 		if err != nil {
@@ -237,7 +234,6 @@ func CmdRun(args []string) error {
 	meta := map[string]string{}
 
 	if phase.Hooks.CustomTest != nil {
-		// Phase provides its own test execution (e.g. System, Flash Golden, Provision)
 		fmt.Printf("=== %s Test Run ===\n", phase.Name)
 		fmt.Printf("  Station: %s (%s)\n", StationID, StationLocation)
 		fmt.Printf("  DUT ID:  %s\n", *dutID)
@@ -257,7 +253,6 @@ func CmdRun(args []string) error {
 			meta = customMeta
 		}
 	} else {
-		// Standard UART-based test flow
 		port := *uart
 		if port == "" {
 			t0 := time.Now()
@@ -318,13 +313,11 @@ func CmdRun(args []string) error {
 			return e
 		}
 
-		// Write raw UART output
 		rawFileName := fmt.Sprintf("%s_raw.txt", phase.ID)
 		if err := os.WriteFile(filepath.Join(runDir, rawFileName), []byte(strings.Join(rawLines, "\n")), 0644); err != nil {
 			return fmt.Errorf("write raw output: %w", err)
 		}
 
-		// PostTest hook: phase adds extra results after UART tests (e.g. RF BLE suite)
 		if phase.Hooks.PostTest != nil {
 			ctx.UARTResults = results
 			ctx.SetupResults = setupResults
@@ -341,9 +334,6 @@ func CmdRun(args []string) error {
 
 	ctx.Meta = meta
 
-	// When CustomTest returns nil results, the phase manages its own output
-	// (e.g. system test writes its own results + manifest). Skip result writing
-	// but still handle encrypt + upload.
 	selfManaged := phase.Hooks.CustomTest != nil && results == nil
 
 	if !selfManaged {
@@ -444,36 +434,34 @@ func CmdRun(args []string) error {
 		}
 
 		manifest := RunManifest{
-			RunID:        runName,
-			Timestamp:    now.Format(time.RFC3339),
-			ProgramID:    ProgramID,
-			Stage:        phase.Stage,
-			Purpose:      phase.Purpose,
-			DeviceID:     deviceID,
-			SerialNumber: serialNumber,
-			HWIDs:        hwIDs,
-			Board:        *board,
-			Firmware:     FirstNonEmpty(meta["fw"], FwVersionString()),
-			FWHash:       HashAppHex,
-			Host:         StationID,
-			Operator:     StationOperator,
-			Location:     StationLocation,
-			PartNumber:   "OMI-CV1-NRF5340",
-			ProductName:  FirstNonEmpty(ProductName, "Omi CV1 Wearable"),
-			ReleaseVersion:   ReleaseVersionString(),
-			ReleaseID:        ReleaseIDString(),
-			ProgramReleaseID: ReleaseIDString(),
-			ProgramVer:       ProgramVersionString(),
-			StationVer:       StationVersionString(),
-			Overall:          summary.Verdict,
-			Passed:           summary.Pass,
-			Failed:       summary.Fail,
-			Skipped:      summary.Skip,
-			Total:        summary.Total,
-			ElapsedS:     elapsed,
-			Gates:        map[string]Gate{phase.Stage: {Verdict: summary.Verdict}},
+			RunID:          runName,
+			Timestamp:      now.Format(time.RFC3339),
+			ProgramID:      ANFProgramID,
+			Stage:          phase.Stage,
+			Purpose:        phase.Purpose,
+			DeviceID:       deviceID,
+			SerialNumber:   serialNumber,
+			HWIDs:          hwIDs,
+			Board:          *board,
+			Firmware:       FirstNonEmpty(meta["fw"], ProgramVersionString()),
+			FWHash:         AppHash,
+			Host:           StationID,
+			Operator:       StationOperator,
+			Location:       StationLocation,
+			PartNumber:     "OMI-CV1-NRF5340",
+			ProductName:    "Omi CV1 Wearable",
+			ReleaseVersion: ReleaseVersionString(),
+			ProgramVer:     ProgramVersionString(),
+			StationVer:     StationVersionString(),
+			Overall:        summary.Verdict,
+			Passed:         summary.Pass,
+			Failed:         summary.Fail,
+			Skipped:        summary.Skip,
+			Total:          summary.Total,
+			ElapsedS:       elapsed,
+			Gates:          map[string]Gate{phase.Stage: {Verdict: summary.Verdict}},
 			FirmwareHashes: buildFirmwareHashes(),
-			Meta:         meta,
+			Meta:           meta,
 		}
 
 		manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
@@ -528,7 +516,7 @@ func CmdRun(args []string) error {
 	uploadPath := runDir
 	if *noEncrypt {
 		fmt.Printf("\nRun dir: %s\n", runDir)
-	} else if AgePublicKey != "" {
+	} else if ANFPublicKey != "" {
 		fmt.Println()
 		agePath, err := EncryptRunDir(runDir)
 		if err != nil {
@@ -542,7 +530,7 @@ func CmdRun(args []string) error {
 		fmt.Println("WARNING: no age key — results saved in plaintext (dev mode)")
 	}
 
-	if !*noUpload && !*noEncrypt && AuthToken != "" && UploadURL != "" {
+	if !*noUpload && !*noEncrypt && IsPlatformMode() {
 		fmt.Println("\nUploading to server...")
 		uploadArgs := []string{"--file", uploadPath}
 		if *serverURL != "" {
@@ -831,11 +819,11 @@ func phaseGroupOrder(phaseID string) []string {
 
 func buildFirmwareHashes() map[string]string {
 	hashes := map[string]string{}
-	if HashAppHex != "" {
-		hashes["APP (merged.hex)"] = HashAppHex
+	if AppHash != "" {
+		hashes["APP (merged.hex)"] = AppHash
 	}
-	if HashNetHex != "" {
-		hashes["NET (merged_CPUNET.hex)"] = HashNetHex
+	if NetHash != "" {
+		hashes["NET (merged_CPUNET.hex)"] = NetHash
 	}
 	if len(hashes) == 0 {
 		return nil
@@ -843,54 +831,34 @@ func buildFirmwareHashes() map[string]string {
 	return hashes
 }
 
-func FwVersionString() string {
-	phase := ActivePhase()
-	base := fmt.Sprintf("MFG-%s", strings.ToUpper(phase.ID))
-	if FwVersion != "" {
-		v := strings.TrimPrefix(FwVersion, "v")
-		base += " v" + v
-	}
-	if GitSHA != "" {
-		base += " (" + GitSHA + ")"
-	}
-	return base
-}
-
 func ProgramVersionString() string {
 	phase := ActivePhase()
 	name := fmt.Sprintf("omi-%s", phase.ID)
-	if ProgramVersion != "" {
-		return name + " v" + strings.TrimPrefix(ProgramVersion, "v")
+	if Version != "" {
+		return name + " v" + strings.TrimPrefix(Version, "v")
 	}
 	return name + " dev"
 }
 
 func ReleaseVersionString() string {
-	if ProgramVersion != "" {
-		if ProgramVersion[0] != 'v' {
-			return "v" + ProgramVersion
+	if Version != "" {
+		if Version[0] != 'v' {
+			return "v" + Version
 		}
-		return ProgramVersion
+		return Version
 	}
 	return "dev"
 }
 
-func ReleaseIDString() string {
-	if ReleaseID != "" {
-		return ReleaseID
-	}
-	return os.Getenv("OMI_RELEASE_ID")
-}
-
 func StationVersionString() string {
-	if StationVersion != "" {
-		return "omi-test-station v" + strings.TrimPrefix(StationVersion, "v")
+	if Version != "" {
+		return "omi-test-station v" + strings.TrimPrefix(Version, "v")
 	}
 	return "omi-test-station dev"
 }
 
 func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
-	if UploadURL == "" || AgePublicKey == "" {
+	if !IsPlatformMode() {
 		return
 	}
 
@@ -905,27 +873,25 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
 	}
 
 	manifest := RunManifest{
-		RunID:       runName,
-		Timestamp:   now.Format(time.RFC3339),
-		ProgramID:   ProgramID,
-		Stage:       phase.Stage,
-		Purpose:     phase.Purpose,
-		DeviceID:    dutID,
-		Board:       board,
-		Firmware:    FwVersionString(),
-		FWHash:      HashAppHex,
-		Host:        StationID,
-		Operator:    StationOperator,
-		Location:    StationLocation,
-		PartNumber:  "OMI-CV1-NRF5340",
-		ProductName: FirstNonEmpty(ProductName, "Omi CV1 Wearable"),
-		ReleaseVersion:   ReleaseVersionString(),
-		ReleaseID:        ReleaseIDString(),
-		ProgramReleaseID: ReleaseIDString(),
-		ProgramVer:       ProgramVersionString(),
-		StationVer:       StationVersionString(),
-		Overall:          "ERROR",
-		ErrorDetail: errMsg,
+		RunID:          runName,
+		Timestamp:      now.Format(time.RFC3339),
+		ProgramID:      ANFProgramID,
+		Stage:          phase.Stage,
+		Purpose:        phase.Purpose,
+		DeviceID:       dutID,
+		Board:          board,
+		Firmware:       ProgramVersionString(),
+		FWHash:         AppHash,
+		Host:           StationID,
+		Operator:       StationOperator,
+		Location:       StationLocation,
+		PartNumber:     "OMI-CV1-NRF5340",
+		ProductName:    "Omi CV1 Wearable",
+		ReleaseVersion: ReleaseVersionString(),
+		ProgramVer:     ProgramVersionString(),
+		StationVer:     StationVersionString(),
+		Overall:        "ERROR",
+		ErrorDetail:    errMsg,
 	}
 
 	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
@@ -942,7 +908,7 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
 	}
 	os.RemoveAll(runDir)
 
-	if err := UploadFile(agePath, UploadURL, AuthToken); err != nil {
+	if err := UploadFile(agePath, ANFBaseURL+"/api/v1/upload", ANFToken); err != nil {
 		fmt.Fprintf(os.Stderr, "error-report: upload: %v\n", err)
 		return
 	}
