@@ -565,20 +565,28 @@ func CmdRun(args []string) error {
 	return nil
 }
 
+// Bridge: converts PhaseConfig to UARTConfig for backward compatibility with CmdRun.
 func runPhaseTest(port string, baud, timeoutSecs int, phase PhaseConfig) ([]string, []TestResult, map[string]string, error) {
-	if runtime.GOOS == "darwin" {
-		return runPhaseTestPyUART(port, baud, timeoutSecs, phase)
+	cfg := UARTConfig{
+		Commands:   phase.Commands,
+		StartMark:  phase.StartMark,
+		EndPrefix:  phase.EndPrefix,
+		MetaPrefix: phase.MetaPrefix,
+		AudioMap:   phase.AudioMap,
 	}
-	return runPhaseTestDirect(port, baud, timeoutSecs, phase)
+	if runtime.GOOS == "darwin" {
+		return runPhaseTestPyUART(port, baud, timeoutSecs, cfg)
+	}
+	return runPhaseTestDirect(port, baud, timeoutSecs, cfg)
 }
 
 // runPhaseTestPyUART uses a Python subprocess for UART I/O on macOS.
 // go.bug.st/serial reads break after nrfjprog touches the J-Link USB device.
-func runPhaseTestPyUART(port string, baud, timeoutSecs int, phase PhaseConfig) ([]string, []TestResult, map[string]string, error) {
-	if len(phase.Commands) == 0 {
-		return nil, nil, nil, fmt.Errorf("phase %q has no UART commands", phase.ID)
+func runPhaseTestPyUART(port string, baud, timeoutSecs int, cfg UARTConfig) ([]string, []TestResult, map[string]string, error) {
+	if len(cfg.Commands) == 0 {
+		return nil, nil, nil, fmt.Errorf("no UART commands configured")
 	}
-	cmd := phase.Commands[0]
+	cmd := cfg.Commands[0]
 	fmt.Printf("Sending: %s\n", cmd)
 
 	pyScript := fmt.Sprintf(`
@@ -601,7 +609,7 @@ while time.time() < deadline:
     else:
         time.sleep(0.1)
 s.close()
-`, port, baud, cmd, timeoutSecs, phase.EndPrefix)
+`, port, baud, cmd, timeoutSecs, cfg.EndPrefix)
 
 	pyCmd := exec.Command("python3", "-I", "-c", pyScript)
 	stdout, err := pyCmd.StdoutPipe()
@@ -630,21 +638,21 @@ s.close()
 		}
 		rawLines = append(rawLines, line)
 
-		if phase.StartMark != "" && line == phase.StartMark {
+		if cfg.StartMark != "" && line == cfg.StartMark {
 			started = true
 			continue
 		}
-		if phase.EndPrefix != "" && strings.HasPrefix(line, phase.EndPrefix) {
+		if cfg.EndPrefix != "" && strings.HasPrefix(line, cfg.EndPrefix) {
 			break
 		}
-		if !started && phase.StartMark != "" {
+		if !started && cfg.StartMark != "" {
 			continue
 		}
 		if strings.HasPrefix(line, "RESULT|") {
 			if r, ok := parseResultLine(line); ok {
 				results = append(results, r)
 			}
-		} else if phase.MetaPrefix != "" && strings.HasPrefix(line, phase.MetaPrefix) {
+		} else if cfg.MetaPrefix != "" && strings.HasPrefix(line, cfg.MetaPrefix) {
 			meta = parseMetaLine(line)
 		}
 	}
@@ -653,7 +661,7 @@ s.close()
 	return rawLines, results, meta, nil
 }
 
-func runPhaseTestDirect(port string, baud, timeoutSecs int, phase PhaseConfig) ([]string, []TestResult, map[string]string, error) {
+func runPhaseTestDirect(port string, baud, timeoutSecs int, cfg UARTConfig) ([]string, []TestResult, map[string]string, error) {
 	mode := &serial.Mode{BaudRate: baud}
 	ser, err := serial.Open(port, mode)
 	if err != nil {
@@ -676,17 +684,17 @@ func runPhaseTestDirect(port string, baud, timeoutSecs int, phase PhaseConfig) (
 	var results []TestResult
 	meta := map[string]string{}
 
-	if phase.StartMark != "" {
-		rawLines, results, meta, err = runMarkedPhase(ser, phase, timeoutSecs)
+	if cfg.StartMark != "" {
+		rawLines, results, meta, err = runMarkedTest(ser, cfg, timeoutSecs)
 	} else {
-		rawLines, results, meta, err = runSequentialPhase(ser, phase, timeoutSecs)
+		rawLines, results, meta, err = runSequentialTest(ser, cfg, timeoutSecs)
 	}
 
 	return rawLines, results, meta, err
 }
 
-func runMarkedPhase(ser serial.Port, phase PhaseConfig, timeoutSecs int) ([]string, []TestResult, map[string]string, error) {
-	cmd := phase.Commands[0]
+func runMarkedTest(ser serial.Port, cfg UARTConfig, timeoutSecs int) ([]string, []TestResult, map[string]string, error) {
+	cmd := cfg.Commands[0]
 	fmt.Printf("Sending: %s\n", cmd)
 	ser.Write([]byte(cmd + "\r\n"))
 
@@ -713,12 +721,12 @@ func runMarkedPhase(ser serial.Port, phase PhaseConfig, timeoutSecs int) ([]stri
 
 		rawLines = append(rawLines, line)
 
-		if line == phase.StartMark {
+		if line == cfg.StartMark {
 			started = true
 			continue
 		}
 
-		if phase.MetaPrefix != "" && strings.HasPrefix(line, phase.MetaPrefix) {
+		if cfg.MetaPrefix != "" && strings.HasPrefix(line, cfg.MetaPrefix) {
 			meta = parseMetaLine(line)
 			continue
 		}
@@ -734,7 +742,7 @@ func runMarkedPhase(ser serial.Port, phase PhaseConfig, timeoutSecs int) ([]stri
 			}
 		}
 
-		if phase.EndPrefix != "" && strings.HasPrefix(line, phase.EndPrefix) {
+		if cfg.EndPrefix != "" && strings.HasPrefix(line, cfg.EndPrefix) {
 			break
 		}
 	}
@@ -742,20 +750,20 @@ func runMarkedPhase(ser serial.Port, phase PhaseConfig, timeoutSecs int) ([]stri
 	return rawLines, results, meta, nil
 }
 
-func runSequentialPhase(ser serial.Port, phase PhaseConfig, timeoutSecs int) ([]string, []TestResult, map[string]string, error) {
+func runSequentialTest(ser serial.Port, cfg UARTConfig, timeoutSecs int) ([]string, []TestResult, map[string]string, error) {
 	var rawLines []string
 	var results []TestResult
 	meta := map[string]string{}
 
 	reader := bufio.NewReader(ser)
-	perCmdTimeout := timeoutSecs / len(phase.Commands)
+	perCmdTimeout := timeoutSecs / len(cfg.Commands)
 	if perCmdTimeout < 30 {
 		perCmdTimeout = 30
 	}
-	for _, cmd := range phase.Commands {
+	for _, cmd := range cfg.Commands {
 		var player *AudioPlayer
-		if phase.AudioMap != nil {
-			for prefix, ap := range phase.AudioMap {
+		if cfg.AudioMap != nil {
+			for prefix, ap := range cfg.AudioMap {
 				if strings.HasPrefix(cmd, prefix) {
 					fmt.Printf("  Playing %s...\n", ap.Name)
 					p, err := StartAudio(ap)

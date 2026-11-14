@@ -6,6 +6,5 @@ import (
 )
 
 func main() {
-	p := flashgolden.Phase()
-	station.Run(p.Config, p.AppHex, p.NetHex)
+	station.RunSingle(flashgolden.New())
 }

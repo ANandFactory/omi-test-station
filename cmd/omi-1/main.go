@@ -9,10 +9,10 @@ import (
 )
 
 func main() {
-	station.RunMulti("omi-1", []station.PhaseDefinition{
-		provision.Phase(),
-		fct.Phase(),
-		system.Phase(),
-		flashgolden.Phase(),
+	station.RunMultiV2("omi-1", []station.Phase{
+		provision.New(),
+		fct.New(),
+		system.New(),
+		flashgolden.New(),
 	})
 }

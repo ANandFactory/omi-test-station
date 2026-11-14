@@ -15,6 +15,137 @@ import (
 //go:embed embed/scripts
 var scriptsFS embed.FS
 
+type provisionPhase struct{}
+
+func New() station.Phase { return &provisionPhase{} }
+
+func (p *provisionPhase) Info() station.PhaseInfo {
+	return station.PhaseInfo{
+		ID:         "provision",
+		Name:       "Provision",
+		FullName:   "Device Provisioning",
+		Stage:      "provision",
+		Purpose:    "Provision — Device Identity + Serial Number Assignment",
+		BinaryName: "omi-provision",
+	}
+}
+
+func (p *provisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
+	info := p.Info()
+	result := &station.PhaseResult{
+		Meta:       map[string]string{},
+		GroupOrder: []string{"Setup", "Verify", "Teardown"},
+	}
+
+	ctx.DetectJLinkIfNeeded()
+
+	if err := ctx.CreateRunDir(info.ID); err != nil {
+		return result, fmt.Errorf("create run dir: %w", err)
+	}
+	ctx.PrintHeader(info.Name, info.FullName)
+
+	scriptsDir, cleanup, err := ctx.ExtractScripts(scriptsFS, "embed/scripts")
+	if err != nil {
+		return result, fmt.Errorf("extract scripts: %w", err)
+	}
+	defer cleanup()
+
+	testResults, meta, err := runProvision(ctx, scriptsDir)
+	result.Meta = meta
+	result.Results = append(result.Results, testResults...)
+	if err != nil {
+		return result, err
+	}
+
+	return result, nil
+}
+
+func (p *provisionPhase) Doctor() {
+	checkDeps()
+}
+
+func runProvision(ctx *station.RunContext, scriptsDir string) ([]station.TestResult, map[string]string, error) {
+	fmt.Printf("=== Device Provisioning ===\n")
+	fmt.Printf("  Program: %s\n", station.ProgramVersionString())
+	fmt.Printf("  Station: %s\n", station.StationVersionString())
+	fmt.Println()
+
+	jlink := ctx.JLink
+	if jlink == "" {
+		jlink, _ = station.DetectJLink()
+	}
+	if jlink == "" {
+		return nil, nil, fmt.Errorf("no J-Link probe detected")
+	}
+
+	chipUID := station.ReadChipUID(jlink)
+	serial := station.ReadUICRSerial(jlink)
+
+	if serial != "" {
+		fmt.Printf("  Chip UID:  %s\n", chipUID)
+		fmt.Printf("  Serial:    %s\n", serial)
+		fmt.Printf("  Status:    re-provisioning via platform API (recover → mint → write)\n\n")
+	} else {
+		fmt.Printf("  Chip UID:  %s\n", chipUID)
+		fmt.Printf("  Serial:    (not provisioned)\n")
+		fmt.Printf("  Status:    new device — provisioning via platform API\n\n")
+	}
+
+	pyRunsDir := filepath.Dir(ctx.RunDir)
+	scriptPath := filepath.Join(scriptsDir, "provision.py")
+	pyArgs := []string{"-I", scriptPath}
+
+	env := os.Environ()
+	envVars := map[string]string{
+		"OMI_STATION_ID":       station.StationID,
+		"OMI_STATION_LOCATION": station.StationLocation,
+		"OMI_OPERATOR":         station.StationOperator,
+		"OMI_PROGRAM_ID":       station.ANFProgramID,
+		"OMI_PRODUCT_ID":       station.ANFProductID,
+		"OMI_REVISION_ID":      station.ANFRevisionID,
+		"OMI_BASE_URL":         station.ANFBaseURL,
+		"OMI_AGE_PUBLIC_KEY":   station.ANFPublicKey,
+		"OMI_AUTH_TOKEN":       station.ANFToken,
+		"OMI_PROGRAM_VERSION":  station.ProgramVersionString(),
+		"OMI_RELEASE_VERSION":  station.ReleaseVersionString(),
+		"OMI_STATION_VERSION":  station.StationVersionString(),
+		"OMI_RUNS_DIR":         pyRunsDir,
+	}
+	for k, v := range envVars {
+		if v != "" {
+			env = append(env, k+"="+v)
+		}
+	}
+
+	cmd := exec.Command("python3", pyArgs...)
+	cmd.Env = env
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.Dir = scriptsDir
+
+	pyErr := cmd.Run()
+
+	results, meta := readProvisionResults(pyRunsDir, ctx.RunDir)
+
+	if pyErr != nil {
+		if len(results) == 0 {
+			results = append(results, station.TestResult{
+				TestID: "provision", Verdict: "FAIL", Detail: pyErr.Error(),
+			})
+		}
+		return results, meta, pyErr
+	}
+
+	if len(results) == 0 {
+		results = append(results, station.TestResult{
+			TestID: "provision", Verdict: "PASS", Detail: "Device provisioned successfully",
+		})
+	}
+
+	return results, meta, nil
+}
+
+// Phase returns the legacy PhaseDefinition for backward compatibility.
 func Phase() station.PhaseDefinition {
 	return station.PhaseDefinition{
 		Config: station.PhaseConfig{

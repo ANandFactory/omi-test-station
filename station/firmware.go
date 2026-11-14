@@ -18,6 +18,11 @@ func Init(phase PhaseConfig, app, net []byte) {
 	netHex = net
 }
 
+func SetFirmware(app, net []byte) {
+	appHex = app
+	netHex = net
+}
+
 func ActivePhase() PhaseConfig {
 	return currentPhase
 }

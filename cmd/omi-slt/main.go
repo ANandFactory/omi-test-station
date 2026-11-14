@@ -6,6 +6,5 @@ import (
 )
 
 func main() {
-	p := slt.Phase()
-	station.Run(p.Config, p.AppHex, p.NetHex)
+	station.RunSingle(slt.New())
 }

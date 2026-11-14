@@ -1,0 +1,803 @@
+package station
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+func RunSingle(phase Phase) {
+	info := phase.Info()
+	ValidatePlatformVars()
+
+	if len(info.AppHex) > 0 {
+		Init(PhaseConfig{
+			ID: info.ID, Name: info.Name, FullName: info.FullName,
+			Stage: info.Stage, Purpose: info.Purpose, BinaryName: info.BinaryName,
+		}, info.AppHex, info.NetHex)
+	}
+
+	if len(info.GoldenJSON) > 0 {
+		if err := VerifyGoldenManifest(info.GoldenJSON, info.AppHex, info.NetHex); err != nil {
+			fmt.Fprintf(os.Stderr, "GOLDEN INTEGRITY ERROR: %v\n", err)
+			os.Exit(99)
+		}
+	}
+
+	if err := VerifyEmbeddedAssets(); err != nil {
+		fmt.Fprintf(os.Stderr, "INTEGRITY ERROR: %v\n", err)
+		os.Exit(99)
+	}
+
+	if len(os.Args) < 2 {
+		printSingleUsage(info)
+		os.Exit(2)
+	}
+
+	cmd := os.Args[1]
+	args := os.Args[2:]
+
+	switch cmd {
+	case "flash":
+		if err := CmdFlash(args); err != nil {
+			fmt.Fprintf(os.Stderr, "flash: %v\n", err)
+			os.Exit(1)
+		}
+	case "run":
+		ctx := parseRunFlags(args)
+		result, err := phase.Run(ctx)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "run: %v\n", err)
+		}
+		if result != nil {
+			writeAndUploadResult(ctx, info, result)
+		}
+		if err != nil {
+			os.Exit(1)
+		}
+	case "upload":
+		if err := CmdUpload(args); err != nil {
+			fmt.Fprintf(os.Stderr, "upload: %v\n", err)
+			os.Exit(1)
+		}
+	case "transcribe":
+		if err := CmdTranscribe(args); err != nil {
+			fmt.Fprintf(os.Stderr, "transcribe: %v\n", err)
+			os.Exit(1)
+		}
+	case "ports":
+		if err := CmdPorts(); err != nil {
+			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
+			os.Exit(1)
+		}
+	case "describe":
+		CmdDescribe()
+	case "doctor":
+		CmdDoctor()
+		phase.Doctor()
+	case "info":
+		PrintInfo()
+	case "version":
+		fmt.Printf("Program:  %s\n", ProgramVersionString())
+		fmt.Printf("Station:  %s\n", StationVersionString())
+	case "help", "-h", "--help":
+		printSingleUsage(info)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
+		printSingleUsage(info)
+		os.Exit(2)
+	}
+}
+
+func RunMultiV2(binaryName string, phases []Phase) {
+	ValidatePlatformVars()
+
+	// Initialize with first phase that has firmware
+	for _, p := range phases {
+		info := p.Info()
+		if len(info.AppHex) > 0 {
+			Init(PhaseConfig{
+				ID: info.ID, Name: info.Name, FullName: info.FullName,
+				Stage: info.Stage, BinaryName: binaryName,
+			}, info.AppHex, info.NetHex)
+			break
+		}
+	}
+
+	if len(os.Args) < 2 {
+		printMultiUsageV2(binaryName, phases)
+		os.Exit(2)
+	}
+
+	phaseMap := make(map[string]Phase)
+	for _, p := range phases {
+		phaseMap[p.Info().ID] = p
+	}
+
+	cmd := os.Args[1]
+	args := os.Args[2:]
+
+	if p, ok := phaseMap[cmd]; ok {
+		if len(args) < 1 {
+			fmt.Fprintf(os.Stderr, "Usage: %s %s <command> [options]\n", binaryName, cmd)
+			fmt.Fprintf(os.Stderr, "Commands: flash, run, upload, describe, doctor, info, version\n")
+			os.Exit(2)
+		}
+		info := p.Info()
+		if len(info.AppHex) > 0 {
+			Init(PhaseConfig{
+				ID: info.ID, Name: info.Name, FullName: info.FullName,
+				Stage: info.Stage, BinaryName: binaryName,
+			}, info.AppHex, info.NetHex)
+		}
+
+		subcmd := args[0]
+		switch subcmd {
+		case "run":
+			ctx := parseRunFlags(args[1:])
+			result, err := p.Run(ctx)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "run: %v\n", err)
+			}
+			if result != nil {
+				writeAndUploadResult(ctx, info, result)
+			}
+			if err != nil {
+				os.Exit(1)
+			}
+		case "flash":
+			if err := CmdFlash(args[1:]); err != nil {
+				fmt.Fprintf(os.Stderr, "flash: %v\n", err)
+				os.Exit(1)
+			}
+		case "upload":
+			if err := CmdUpload(args[1:]); err != nil {
+				fmt.Fprintf(os.Stderr, "upload: %v\n", err)
+				os.Exit(1)
+			}
+		case "describe":
+			CmdDescribe()
+		case "doctor":
+			CmdDoctor()
+			p.Doctor()
+		case "info":
+			PrintInfo()
+		case "version":
+			fmt.Printf("Program:  %s\n", ProgramVersionString())
+			fmt.Printf("Station:  %s\n", StationVersionString())
+		default:
+			fmt.Fprintf(os.Stderr, "unknown phase command: %s\n", subcmd)
+			os.Exit(2)
+		}
+		return
+	}
+
+	switch cmd {
+	case "pipeline":
+		runPipelineV2(binaryName, phases, args)
+	case "doctor":
+		for i, p := range phases {
+			info := p.Info()
+			fmt.Printf("\n[%d/%d] %s (%s)\n", i+1, len(phases), info.Name, info.ID)
+			fmt.Println(strings.Repeat("-", 40))
+			p.Doctor()
+		}
+	case "describe":
+		for i, p := range phases {
+			info := p.Info()
+			fmt.Printf("\n[%d/%d] %s (%s)\n", i+1, len(phases), info.Name, info.ID)
+			if len(info.AppHex) > 0 {
+				Init(PhaseConfig{ID: info.ID, Name: info.Name, BinaryName: binaryName}, info.AppHex, info.NetHex)
+			}
+			CmdDescribe()
+		}
+	case "info":
+		multiInfoV2(binaryName, phases)
+	case "version":
+		fmt.Printf("%s %s\n", binaryName, VersionString())
+		for _, p := range phases {
+			info := p.Info()
+			fmt.Printf("  %-20s %s\n", info.ID, info.FullName)
+		}
+	case "transcribe":
+		if err := CmdTranscribe(args); err != nil {
+			fmt.Fprintf(os.Stderr, "transcribe: %v\n", err)
+			os.Exit(1)
+		}
+	case "ports":
+		if err := CmdPorts(); err != nil {
+			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
+			os.Exit(1)
+		}
+	case "help", "-h", "--help":
+		printMultiUsageV2(binaryName, phases)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
+		printMultiUsageV2(binaryName, phases)
+		os.Exit(2)
+	}
+}
+
+func parseRunFlags(args []string) *RunContext {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	uart := fs.String("uart", "", "UART device path")
+	jlink := fs.String("jlink", "", "J-Link serial number")
+	baud := fs.Int("baud", 230400, "UART baud rate")
+	dutID := fs.String("dut-id", "DUT001", "Device under test ID")
+	board := fs.String("board", "Omi CV1", "Board name")
+	outputDir := fs.String("output", "runs", "Output directory")
+	timeout := fs.Int("timeout", 120, "Test timeout in seconds")
+	noEncrypt := fs.Bool("no-encrypt", false, "Skip encryption")
+	noFlash := fs.Bool("no-flash", false, "Skip flash step")
+	preserveUICR := fs.Bool("preserve-uicr", false, "Preserve UICR during flash")
+	noUpload := fs.Bool("no-upload", false, "Skip upload step")
+	serverURL := fs.String("server", "", "Override upload server URL")
+	fwVersion := fs.String("fw-version", "", "Override firmware version string")
+	verbose := fs.Bool("verbose", true, "Show measured values")
+	fs.Parse(args)
+
+	return &RunContext{
+		JLink:        *jlink,
+		UARTPort:     *uart,
+		Baud:         *baud,
+		Timeout:      *timeout,
+		DutID:        *dutID,
+		Board:        *board,
+		OutputDir:    *outputDir,
+		NoFlash:      *noFlash,
+		NoUpload:     *noUpload,
+		NoEncrypt:    *noEncrypt,
+		PreserveUICR: *preserveUICR,
+		FWVersion:    *fwVersion,
+		ServerURL:    *serverURL,
+		Verbose:      *verbose,
+		Meta:         map[string]string{},
+	}
+}
+
+func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) {
+	summary := result.Summary()
+
+	deviceID := ctx.DutID
+	serialNumber := ""
+	if id, ok := result.Meta["device_id"]; ok && id != "" {
+		deviceID = id
+		serialNumber = id
+	}
+
+	fctData := FCTResults{
+		Timestamp:  time.Now().UTC().Format(time.RFC3339),
+		Results:    result.Results,
+		Summary:    summary,
+		GroupOrder: result.GroupOrder,
+	}
+	fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
+	resultsFile := fmt.Sprintf("%s_results.json", info.ID)
+	os.WriteFile(filepath.Join(ctx.RunDir, resultsFile), fctJSON, 0644)
+
+	var elapsed float64
+	for _, r := range result.Results {
+		elapsed += float64(r.DurationMs) / 1000.0
+	}
+
+	manifest := RunManifest{
+		RunID:          ctx.RunID,
+		Timestamp:      time.Now().UTC().Format(time.RFC3339),
+		ProgramID:      ANFProgramID,
+		Stage:          info.Stage,
+		Purpose:        info.Purpose,
+		DeviceID:       deviceID,
+		SerialNumber:   serialNumber,
+		Board:          ctx.Board,
+		Firmware:       FirstNonEmpty(result.Meta["fw"], ProgramVersionString()),
+		FWHash:         AppHash,
+		Host:           StationID,
+		Operator:       StationOperator,
+		Location:       StationLocation,
+		PartNumber:     "OMI-CV1-NRF5340",
+		ProductName:    "Omi CV1 Wearable",
+		ReleaseVersion: ReleaseVersionString(),
+		ProgramVer:     ProgramVersionString(),
+		StationVer:     StationVersionString(),
+		Overall:        summary.Verdict,
+		Passed:         summary.Pass,
+		Failed:         summary.Fail,
+		Skipped:        summary.Skip,
+		Total:          summary.Total,
+		ElapsedS:       elapsed,
+		ResultsFile:    resultsFile,
+		Gates:          map[string]Gate{info.Stage: {Verdict: summary.Verdict}},
+		FirmwareHashes: buildFirmwareHashes(),
+		Meta:           result.Meta,
+	}
+	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
+	os.WriteFile(filepath.Join(ctx.RunDir, "manifest.json"), manifestJSON, 0644)
+
+	fmt.Printf("\n%s\n", strings.Repeat("=", 50))
+	fmt.Printf("%s: %dP / %dF / %dS  Overall: %s\n", info.Name, summary.Pass, summary.Fail, summary.Skip, summary.Verdict)
+	fmt.Printf("%s\n", strings.Repeat("=", 50))
+
+	for _, r := range result.Results {
+		icon := map[string]string{"PASS": "P", "FAIL": "F", "SKIP": "S"}[r.Verdict]
+		if icon == "" {
+			icon = "?"
+		}
+		if ctx.Verbose {
+			detail := formatResultDetail(r)
+			if detail != "" {
+				fmt.Printf("  [%s] %-25s — %s\n", icon, r.TestID, detail)
+			} else {
+				fmt.Printf("  [%s] %s\n", icon, r.TestID)
+			}
+		} else {
+			fmt.Printf("  [%s] %s\n", icon, r.TestID)
+		}
+	}
+
+	if ctx.Pipeline {
+		fmt.Printf("\nRun dir: %s\n", ctx.RunDir)
+		return
+	}
+
+	uploadPath := ctx.RunDir
+	if ctx.NoEncrypt {
+		fmt.Printf("\nRun dir: %s\n", ctx.RunDir)
+	} else if ANFPublicKey != "" {
+		fmt.Println()
+		agePath, err := EncryptRunDir(ctx.RunDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "encrypt: %v\n", err)
+			return
+		}
+		fmt.Printf("Encrypted: %s\n", agePath)
+		os.RemoveAll(ctx.RunDir)
+		uploadPath = agePath
+	} else {
+		fmt.Printf("\nRun dir: %s\n", ctx.RunDir)
+		fmt.Println("WARNING: no age key — results saved in plaintext (dev mode)")
+	}
+
+	if !ctx.NoUpload && !ctx.NoEncrypt && IsPlatformMode() {
+		fmt.Println("\nUploading to server...")
+		uploadArgs := []string{"--file", uploadPath}
+		if ctx.ServerURL != "" {
+			uploadArgs = append(uploadArgs, "--server", ctx.ServerURL)
+		}
+		if err := CmdUpload(uploadArgs); err != nil {
+			fmt.Fprintf(os.Stderr, "  upload failed: %v\n", err)
+			fmt.Println("  (encrypted file preserved for manual upload)")
+		}
+	}
+}
+
+func formatResultDetail(r TestResult) string {
+	detail := ""
+	if r.Measured != nil && r.Measured != "" {
+		detail = fmt.Sprintf("%v", r.Measured)
+		if r.Units != "" {
+			detail += " " + r.Units
+		}
+		limits := ""
+		if r.LowerLimit != nil && r.LowerLimit != "" {
+			limits += fmt.Sprintf("min:%v", r.LowerLimit)
+		}
+		if r.UpperLimit != nil && r.UpperLimit != "" {
+			if limits != "" {
+				limits += " "
+			}
+			limits += fmt.Sprintf("max:%v", r.UpperLimit)
+		}
+		if limits != "" {
+			detail += " (" + limits + ")"
+		}
+	}
+	if r.Detail != "" && detail == "" {
+		detail = r.Detail
+	}
+	return detail
+}
+
+func runPipelineV2(binaryName string, phases []Phase, args []string) {
+	start := time.Now()
+
+	phaseNames := make([]string, len(phases))
+	for i, p := range phases {
+		phaseNames[i] = p.Info().Name
+	}
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Printf("  %s — Manufacturing Pipeline  [Station: %s]\n", binaryName, StationID)
+	fmt.Printf("  Phases: %s\n", strings.Join(phaseNames, " → "))
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Println()
+
+	if err := ValidateStation(); err != nil {
+		fmt.Fprintf(os.Stderr, "pipeline: %v\n", err)
+		os.Exit(1)
+	}
+
+	ctx := parseRunFlags(args)
+	ctx.Pipeline = true
+
+	var runs []phaseRunResult
+	allPass := true
+	failedAt := -1
+
+	for i, p := range phases {
+		info := p.Info()
+
+		if i > 0 {
+			cleanupJLinkProcesses()
+		}
+
+		if len(info.AppHex) > 0 {
+			Init(PhaseConfig{
+				ID: info.ID, Name: info.Name, FullName: info.FullName,
+				Stage: info.Stage, BinaryName: binaryName,
+			}, info.AppHex, info.NetHex)
+		}
+
+		phaseStart := time.Now()
+		fmt.Printf("[%d/%d] %s\n", i+1, len(phases), info.Name)
+		fmt.Println(strings.Repeat("-", 40))
+
+		// Each phase gets a fresh context copy with shared CLI flags
+		pctx := &RunContext{
+			JLink: ctx.JLink, UARTPort: ctx.UARTPort,
+			Baud: ctx.Baud, Timeout: ctx.Timeout,
+			DutID: ctx.DutID, Board: ctx.Board, OutputDir: ctx.OutputDir,
+			NoFlash: ctx.NoFlash, NoUpload: true, NoEncrypt: true,
+			PreserveUICR: ctx.PreserveUICR,
+			FWVersion: ctx.FWVersion, ServerURL: ctx.ServerURL,
+			Pipeline: true, Verbose: ctx.Verbose,
+			Meta: map[string]string{},
+		}
+
+		result, err := p.Run(pctx)
+		dur := time.Since(phaseStart)
+
+		run := phaseRunResult{Info: info, Result: result, Duration: dur, Error: err}
+		runs = append(runs, run)
+
+		if err != nil || (result != nil && result.Verdict() == "FAIL") {
+			allPass = false
+			failedAt = i
+			fmt.Printf("  %s FAILED — stopping pipeline.\n\n", info.Name)
+			break
+		}
+		fmt.Println()
+	}
+
+	// Add SKIP entries for remaining phases
+	if failedAt >= 0 {
+		failedName := phases[failedAt].Info().Name
+		for j := failedAt + 1; j < len(phases); j++ {
+			runs = append(runs, phaseRunResult{
+				Info: phases[j].Info(),
+				Error: fmt.Errorf("Skipped — %s failed", failedName),
+			})
+		}
+	}
+
+	elapsed := time.Since(start)
+
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Println("  Manufacturing Pipeline Summary")
+	fmt.Println(strings.Repeat("=", 60))
+
+	for _, r := range runs {
+		verdict := "SKIP"
+		if r.Result != nil {
+			verdict = r.Result.Verdict()
+		}
+		icon := map[string]string{"PASS": "P", "FAIL": "F", "SKIP": "S"}[verdict]
+		fmt.Printf("  [%s] %-20s %s  (%.1fs)\n", icon, r.Info.Name, verdict, r.Duration.Seconds())
+	}
+	fmt.Println(strings.Repeat("-", 60))
+	verdict := "PASS"
+	if !allPass {
+		verdict = "FAIL"
+	}
+	fmt.Printf("  Overall: %s  (%s)\n", verdict, formatPipelineDuration(elapsed))
+	fmt.Println(strings.Repeat("=", 60))
+
+	savePipelineReportFromRuns(runs, ctx, verdict, elapsed)
+
+	if !allPass {
+		os.Exit(1)
+	}
+}
+
+type phaseRunResult struct {
+	Info     PhaseInfo
+	Result   *PhaseResult
+	Duration time.Duration
+	Error    error
+}
+
+func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict string, elapsed time.Duration) {
+	now := time.Now().UTC()
+	tsStr := now.Format("20060102-150405")
+
+	deviceID := ctx.DutID
+	serialNumber := ""
+
+	// Check if any phase discovered a device identity
+	for _, r := range runs {
+		if r.Result == nil {
+			continue
+		}
+		if id, ok := r.Result.Meta["device_id"]; ok && id != "" {
+			deviceID = id
+			serialNumber = id
+		}
+	}
+
+	runName := fmt.Sprintf("MFG-%s_%s", strings.ToUpper(strings.ReplaceAll(deviceID, " ", "-")), tsStr)
+	runDir := fmt.Sprintf("runs/%s", runName)
+	phasesDir := filepath.Join(runDir, "phases")
+	os.MkdirAll(phasesDir, 0755)
+
+	var allTests []TestResult
+	var groupOrder []string
+	gates := map[string]Gate{}
+	totalP, totalF, totalS := 0, 0, 0
+	allFWHashes := map[string]string{}
+
+	// Setup group
+	groupOrder = append(groupOrder, "Pipeline > Setup")
+	stationTest := SetupResult("station_validate", "PASS",
+		fmt.Sprintf("Station %s (%s) — %s", StationID, StationLocation, StationOperator), 0)
+	stationTest.Group = "Pipeline > Setup"
+	allTests = append(allTests, stationTest)
+	totalP++
+
+	// Phase results
+	for _, r := range runs {
+		phaseVerdict := "SKIP"
+		if r.Result != nil {
+			phaseVerdict = r.Result.Verdict()
+		}
+		gates[r.Info.Stage] = Gate{Verdict: phaseVerdict}
+
+		if r.Result == nil {
+			groupName := r.Info.Name + " > Skipped"
+			groupOrder = append(groupOrder, groupName)
+			allTests = append(allTests, TestResult{
+				TestID: r.Info.ID + "_skipped", Verdict: "SKIP",
+				Group: groupName, Detail: r.Error.Error(),
+			})
+			totalS++
+			continue
+		}
+
+		prefix := r.Info.Name + " > "
+		seen := map[string]bool{}
+		for _, g := range r.Result.GroupOrder {
+			prefixed := prefix + g
+			if !seen[prefixed] {
+				groupOrder = append(groupOrder, prefixed)
+				seen[prefixed] = true
+			}
+		}
+
+		for _, t := range r.Result.Results {
+			origGroup := t.Group
+			if origGroup == "" {
+				origGroup = "Tests"
+			}
+			t.Group = prefix + origGroup
+			switch t.Verdict {
+			case "PASS":
+				totalP++
+			case "FAIL":
+				totalF++
+			case "SKIP":
+				totalS++
+			}
+			allTests = append(allTests, t)
+		}
+
+		// Move phase run dir into pipeline dir
+		if r.Result != nil && ctx != nil {
+			// Collect firmware hashes from phase
+			if AppHash != "" {
+				allFWHashes[r.Info.Name+" APP"] = AppHash
+			}
+			if NetHash != "" {
+				allFWHashes[r.Info.Name+" NET"] = NetHash
+			}
+		}
+	}
+
+	// Teardown group
+	groupOrder = append(groupOrder, "Pipeline > Teardown")
+	mergeTest := TeardownResult("results_merge", "PASS",
+		fmt.Sprintf("%d tests from %d phases merged", totalP+totalF+totalS, len(runs)), 0)
+	mergeTest.Group = "Pipeline > Teardown"
+	allTests = append(allTests, mergeTest)
+	totalP++
+
+	mergedResults := FCTResults{
+		Timestamp: now.Format(time.RFC3339),
+		Results:   allTests,
+		Summary: FCTSummary{
+			Pass: totalP, Fail: totalF, Skip: totalS,
+			Total: totalP + totalF + totalS, Verdict: verdict,
+		},
+		GroupOrder: groupOrder,
+	}
+	mergedJSON, _ := json.MarshalIndent(mergedResults, "", "  ")
+	os.WriteFile(filepath.Join(runDir, "manufacturing_results.json"), mergedJSON, 0644)
+
+	fwVersion := GoldenFirmwareVersion()
+	if fwVersion != "" {
+		fwVersion = "v" + fwVersion
+	} else {
+		fwVersion = "MFG " + ReleaseVersionString()
+	}
+
+	manifest := RunManifest{
+		RunID:          runName,
+		Timestamp:      now.Format(time.RFC3339),
+		ProgramID:      ANFProgramID,
+		Stage:          "manufacturing",
+		Purpose:        "Manufacturing Pipeline",
+		DeviceID:       deviceID,
+		SerialNumber:   serialNumber,
+		Board:          ctx.Board,
+		Firmware:       fwVersion,
+		Host:           StationID,
+		Operator:       StationOperator,
+		Location:       StationLocation,
+		PartNumber:     "OMI-CV1-NRF5340",
+		ProductName:    "Omi CV1 Wearable",
+		ReleaseVersion: ReleaseVersionString(),
+		ProgramVer:     ProgramVersionString(),
+		StationVer:     StationVersionString(),
+		Overall:        verdict,
+		Passed:         totalP,
+		Failed:         totalF,
+		Skipped:        totalS,
+		Total:          totalP + totalF + totalS,
+		ElapsedS:       elapsed.Seconds(),
+		ResultsFile:    "manufacturing_results.json",
+		Gates:          gates,
+		FirmwareHashes: allFWHashes,
+	}
+	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
+	os.WriteFile(filepath.Join(runDir, "manifest.json"), manifestJSON, 0644)
+
+	fmt.Printf("\n  Merged report: %s (%d tests from %d phases)\n", runDir, len(allTests), len(runs))
+
+	if IsPlatformMode() {
+		agePath, err := EncryptRunDir(runDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "  WARNING: encrypt failed: %v\n", err)
+			return
+		}
+		os.RemoveAll(runDir)
+		if err := UploadFile(agePath, ANFBaseURL+"/api/v1/upload", ANFToken); err != nil {
+			fmt.Fprintf(os.Stderr, "  WARNING: upload failed: %v\n", err)
+		}
+	}
+}
+
+func multiInfoV2(binaryName string, phases []Phase) {
+	fmt.Printf("%s — Omi CV1 Manufacturing Station\n", binaryName)
+	fmt.Printf("Station: %s\n\n", StationVersionString())
+
+	if StationID != "" {
+		bm := GetBuildManifest()
+		fmt.Println("Station (burned at build time):")
+		fmt.Printf("  ID:       %s\n", bm.StationID)
+		fmt.Printf("  Location: %s\n", bm.Location)
+		fmt.Printf("  Operator: %s\n", bm.Operator)
+	}
+
+	fmt.Printf("\nPhases: %d\n", len(phases))
+	for i, p := range phases {
+		info := p.Info()
+		appKB := len(info.AppHex) / 1024
+		netKB := len(info.NetHex) / 1024
+		fwInfo := ""
+		if appKB > 0 {
+			fwInfo = fmt.Sprintf(" (APP %dKB, NET %dKB)", appKB, netKB)
+		}
+		fmt.Printf("  %d. %-15s %s%s\n", i+1, info.ID, info.FullName, fwInfo)
+	}
+
+	fmt.Println()
+	fmt.Println("Security:")
+	if ANFPublicKey != "" {
+		pk := ANFPublicKey
+		if len(pk) > 20 {
+			pk = pk[:20] + "..."
+		}
+		fmt.Printf("  Encryption: age (X25519) — %s\n", pk)
+	} else {
+		fmt.Println("  Encryption: (no age key)")
+	}
+	if IsPlatformMode() {
+		fmt.Printf("  Platform:   %s\n", ANFBaseURL)
+	}
+}
+
+func printSingleUsage(info PhaseInfo) {
+	sid := StationID
+	if sid == "" {
+		sid = "(NOT SET)"
+	}
+	fmt.Printf(`%s — Omi CV1 %s
+Station: %s
+
+Usage:
+  %s <command> [options]
+
+Commands:
+  flash       Flash firmware to device via nrfjprog + J-Link
+  run         Full pipeline: flash → test → encrypt → upload
+  upload      Upload encrypted .age run to server
+  describe    Show embedded firmware details
+  doctor      Check prerequisites
+  ports       List available serial ports
+  info        Show station identity
+  version     Print version
+  help        Print this help
+
+Options (run):
+  --jlink <serial>    J-Link serial number (auto-detected)
+  --uart <port>       UART device path (auto-detected)
+  --dut-id <id>       Device identifier (default: DUT001)
+  --output <dir>      Output directory (default: ./runs)
+  --no-flash          Skip flash step
+  --no-upload         Skip upload step
+  --no-encrypt        Skip encryption
+  --preserve-uicr     Preserve UICR during flash
+`, info.BinaryName, info.FullName, sid, info.BinaryName)
+}
+
+func printMultiUsageV2(binaryName string, phases []Phase) {
+	phaseNames := make([]string, len(phases))
+	for i, p := range phases {
+		phaseNames[i] = p.Info().Name
+	}
+	pipelineStr := strings.Join(phaseNames, " → ")
+
+	sid := StationID
+	if sid == "" {
+		sid = "(NOT SET)"
+	}
+
+	fmt.Printf(`%s — Omi CV1 Manufacturing Station
+Station: %s | Version: %s
+
+Usage:
+  %s <phase> <command> [options]    Run a single phase
+  %s pipeline [options]             Run full pipeline: %s
+  %s doctor                         Check all prerequisites
+  %s describe                       Show all embedded firmware
+  %s info                           Station identity + security config
+  %s version                        Print version
+
+Phases:
+`, binaryName, sid, VersionString(),
+		binaryName, binaryName, pipelineStr,
+		binaryName, binaryName, binaryName, binaryName)
+
+	for _, p := range phases {
+		info := p.Info()
+		fmt.Printf("  %-15s %s\n", info.ID, info.FullName)
+	}
+
+	fmt.Printf(`
+Examples:
+  %s pipeline                      # Full manufacturing run
+  %s provision run                 # Just provision a device
+  %s fct run                       # FCT flash + test + upload
+  %s doctor                        # Check everything is ready
+`, binaryName, binaryName, binaryName, binaryName)
+}
