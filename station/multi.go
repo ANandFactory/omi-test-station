@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -138,6 +139,7 @@ type pipelineResult struct {
 	Verdict  string  `json:"verdict"`
 	Duration float64 `json:"duration_s"`
 	Error    string  `json:"error,omitempty"`
+	RunDir   string  `json:"run_dir,omitempty"`
 }
 
 func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
@@ -162,6 +164,7 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 
 	var results []pipelineResult
 	allPass := true
+	failedAt := -1
 
 	for i, p := range phases {
 		if i > 0 {
@@ -181,12 +184,14 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 			Name:     p.Config.Name,
 			Phase:    p.Config.ID,
 			Duration: dur.Seconds(),
+			RunDir:   LastRunDir,
 		}
 
 		if phaseErr != nil {
 			r.Verdict = "FAIL"
 			r.Error = phaseErr.Error()
 			allPass = false
+			failedAt = i
 		} else {
 			r.Verdict = "PASS"
 		}
@@ -200,23 +205,41 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 		}
 	}
 
+	if failedAt >= 0 {
+		failedName := phases[failedAt].Config.Name
+		for j := failedAt + 1; j < len(phases); j++ {
+			p := phases[j]
+			results = append(results, pipelineResult{
+				Name:    p.Config.Name,
+				Phase:   p.Config.ID,
+				Verdict: "SKIP",
+				Error:   fmt.Sprintf("Skipped — %s failed", failedName),
+			})
+		}
+	}
+
 	elapsed := time.Since(start)
 
 	fmt.Println(strings.Repeat("=", 60))
 	fmt.Println("  Manufacturing Pipeline Summary")
 	fmt.Println(strings.Repeat("=", 60))
 
-	passed, failed := 0, 0
+	passed, failed, skipped := 0, 0, 0
 	for _, r := range results {
 		icon := "P"
-		if r.Verdict != "PASS" {
+		switch r.Verdict {
+		case "FAIL":
 			icon = "F"
 			failed++
-		} else {
+		case "SKIP":
+			icon = "S"
+			skipped++
+		default:
 			passed++
 		}
 		fmt.Printf("  [%s] %-20s %s  (%.1fs)\n", icon, r.Name, r.Verdict, r.Duration)
 	}
+	_ = skipped
 
 	fmt.Println(strings.Repeat("-", 60))
 	verdict := "PASS"
@@ -226,18 +249,14 @@ func runPipeline(binaryName string, phases []PhaseDefinition, args []string) {
 	fmt.Printf("  Overall: %s  (%s)\n", verdict, formatPipelineDuration(elapsed))
 	fmt.Println(strings.Repeat("=", 60))
 
-	uploadPipelineReport(results, verdict, passed, failed, elapsed)
+	savePipelineReport(results, verdict, elapsed)
 
 	if !allPass {
 		os.Exit(1)
 	}
 }
 
-func uploadPipelineReport(phasesResult []pipelineResult, verdict string, passed, failed int, elapsed time.Duration) {
-	if !IsPlatformMode() {
-		return
-	}
-
+func savePipelineReport(phasesResult []pipelineResult, verdict string, elapsed time.Duration) {
 	now := time.Now().UTC()
 	tsStr := now.Format("20060102-150405")
 
@@ -254,32 +273,78 @@ func uploadPipelineReport(phasesResult []pipelineResult, verdict string, passed,
 
 	runName := fmt.Sprintf("MFG-%s_%s", strings.ToUpper(strings.ReplaceAll(deviceID, " ", "-")), tsStr)
 	runDir := fmt.Sprintf("runs/%s", runName)
-	os.MkdirAll(runDir, 0755)
+	phasesDir := filepath.Join(runDir, "phases")
+	os.MkdirAll(phasesDir, 0755)
 
+	var allTests []TestResult
+	var groupOrder []string
 	gates := map[string]Gate{}
-	for _, r := range phasesResult {
-		gates[r.Phase] = Gate{Verdict: r.Verdict}
+	phaseRuns := map[string]string{}
+	totalP, totalF, totalS := 0, 0, 0
+
+	for _, pr := range phasesResult {
+		gates[pr.Phase] = Gate{Verdict: pr.Verdict}
+
+		if pr.RunDir == "" && pr.Verdict == "SKIP" {
+			groupName := pr.Name + " > Skipped"
+			groupOrder = append(groupOrder, groupName)
+			allTests = append(allTests, TestResult{
+				TestID:  pr.Phase + "_skipped",
+				Verdict: "SKIP",
+				Group:   groupName,
+				Detail:  pr.Error,
+			})
+			totalS++
+			continue
+		}
+
+		if pr.RunDir == "" {
+			continue
+		}
+
+		phaseResults, phaseGroups := loadPhaseResults(pr.RunDir, pr.Name)
+		for _, g := range phaseGroups {
+			groupOrder = append(groupOrder, g)
+		}
+		for _, t := range phaseResults {
+			switch t.Verdict {
+			case "PASS":
+				totalP++
+			case "FAIL":
+				totalF++
+			case "SKIP":
+				totalS++
+			}
+			allTests = append(allTests, t)
+		}
+
+		dest := filepath.Join(phasesDir, filepath.Base(pr.RunDir))
+		if err := os.Rename(pr.RunDir, dest); err == nil {
+			phaseRuns[pr.Phase] = filepath.Base(pr.RunDir)
+		}
 	}
 
-	resultsData := map[string]interface{}{
-		"phases": phasesResult,
-		"summary": map[string]interface{}{
-			"total":   passed + failed,
-			"passed":  passed,
-			"failed":  failed,
-			"skipped": 0,
-			"verdict": verdict,
+	mergedResults := FCTResults{
+		Timestamp: now.Format(time.RFC3339),
+		Results:   allTests,
+		Summary: FCTSummary{
+			Pass:    totalP,
+			Fail:    totalF,
+			Skip:    totalS,
+			Total:   totalP + totalF + totalS,
+			Verdict: verdict,
 		},
+		GroupOrder: groupOrder,
 	}
-	resultsJSON, _ := json.MarshalIndent(resultsData, "", "  ")
-	os.WriteFile(runDir+"/manufacturing_results.json", resultsJSON, 0644)
+	mergedJSON, _ := json.MarshalIndent(mergedResults, "", "  ")
+	os.WriteFile(filepath.Join(runDir, "system_results.json"), mergedJSON, 0644)
 
 	manifest := RunManifest{
 		RunID:          runName,
 		Timestamp:      now.Format(time.RFC3339),
 		ProgramID:      ANFProgramID,
 		Stage:          "manufacturing",
-		Purpose:        "Manufacturing pipeline — single binary",
+		Purpose:        "Manufacturing pipeline — all phases merged",
 		DeviceID:       deviceID,
 		Board:          "Omi CV1",
 		Firmware:       ProgramVersionString(),
@@ -292,27 +357,95 @@ func uploadPipelineReport(phasesResult []pipelineResult, verdict string, passed,
 		ProgramVer:     ProgramVersionString(),
 		StationVer:     StationVersionString(),
 		Overall:        verdict,
-		Passed:         passed,
-		Failed:         failed,
-		Total:          passed + failed,
+		Passed:         totalP,
+		Failed:         totalF,
+		Skipped:        totalS,
+		Total:          totalP + totalF + totalS,
 		ElapsedS:       elapsed.Seconds(),
 		Gates:          gates,
+		FirmwareHashes: buildFirmwareHashes(),
+		Meta:           phaseRuns,
 	}
 	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
-	os.WriteFile(runDir+"/manifest.json", manifestJSON, 0644)
+	os.WriteFile(filepath.Join(runDir, "manifest.json"), manifestJSON, 0644)
 
-	fmt.Printf("\n  Report: %s\n", runDir)
+	fmt.Printf("\n  Merged report: %s (%d tests from %d phases)\n", runDir, len(allTests), len(phasesResult))
 
-	agePath, err := EncryptRunDir(runDir)
+	if IsPlatformMode() {
+		agePath, err := EncryptRunDir(runDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "  WARNING: encrypt failed: %v\n", err)
+			return
+		}
+		os.RemoveAll(runDir)
+
+		if err := UploadFile(agePath, ANFBaseURL+"/api/v1/upload", ANFToken); err != nil {
+			fmt.Fprintf(os.Stderr, "  WARNING: upload failed: %v\n", err)
+		}
+	}
+}
+
+func loadPhaseResults(runDir string, phaseName string) ([]TestResult, []string) {
+	prefix := phaseName + " > "
+
+	entries, err := os.ReadDir(runDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "  WARNING: encrypt failed: %v\n", err)
-		return
+		return nil, nil
 	}
-	os.RemoveAll(runDir)
 
-	if err := UploadFile(agePath, ANFBaseURL+"/api/v1/upload", ANFToken); err != nil {
-		fmt.Fprintf(os.Stderr, "  WARNING: upload failed: %v\n", err)
+	var mainFile string
+	for _, e := range entries {
+		if e.Name() == "system_results.json" {
+			mainFile = filepath.Join(runDir, e.Name())
+			break
+		}
 	}
+	if mainFile == "" {
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), "_results.json") && !strings.HasPrefix(e.Name(), "_") {
+				mainFile = filepath.Join(runDir, e.Name())
+				break
+			}
+		}
+	}
+
+	if mainFile == "" {
+		return nil, nil
+	}
+
+	data, err := os.ReadFile(mainFile)
+	if err != nil {
+		return nil, nil
+	}
+
+	var parsed FCTResults
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return nil, nil
+	}
+
+	var groups []string
+	seen := map[string]bool{}
+	for i := range parsed.Results {
+		origGroup := parsed.Results[i].Group
+		if origGroup == "" {
+			origGroup = "Tests"
+		}
+		prefixedGroup := prefix + origGroup
+		parsed.Results[i].Group = prefixedGroup
+		if !seen[prefixedGroup] {
+			seen[prefixedGroup] = true
+			groups = append(groups, prefixedGroup)
+		}
+	}
+
+	if len(parsed.GroupOrder) > 0 {
+		groups = nil
+		for _, g := range parsed.GroupOrder {
+			groups = append(groups, prefix+g)
+		}
+	}
+
+	return parsed.Results, groups
 }
 
 func multiDoctor(binaryName string, phases []PhaseDefinition) {

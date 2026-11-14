@@ -14,6 +14,8 @@ import (
 	"go.bug.st/serial"
 )
 
+var LastRunDir string
+
 type TestResult struct {
 	TestID     string `json:"test_id"`
 	Verdict    string `json:"verdict"`
@@ -228,6 +230,7 @@ func CmdRun(args []string) error {
 	}
 	ctx.RunDir = runDir
 	ctx.RunID = runName
+	LastRunDir = runDir
 
 	var results []TestResult
 	var rawLines []string
