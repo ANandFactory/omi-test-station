@@ -245,6 +245,7 @@ func MergeSystemResults(runDir, runID, fwVersion string, fwHashes map[string]str
 	setupHashResults := ReadTestResults(filepath.Join(runDir, "_setup_firmware_hashes_results.json"))
 	flashGoldenResults := ReadTestResults(filepath.Join(runDir, "_flash_golden_base_results.json"))
 	bleResults := ReadTestResults(filepath.Join(runDir, "_ble_system_results.json"))
+	ledResults := ReadTestResults(filepath.Join(runDir, "_led_led_prod_blue_results.json"))
 	otaResults := ReadTestResults(filepath.Join(runDir, "_ota_system_results.json"))
 	teardownResults := ReadTestResults(filepath.Join(runDir, "_teardown_archive_checksums_results.json"))
 
@@ -257,6 +258,7 @@ func MergeSystemResults(runDir, runID, fwVersion string, fwHashes map[string]str
 	allResults = append(allResults, setupHashResults...)
 	allResults = append(allResults, flashGoldenResults...)
 	allResults = append(allResults, bleResults...)
+	allResults = append(allResults, ledResults...)
 	allResults = append(allResults, otaResults...)
 	allResults = append(allResults, teardownResults...)
 
@@ -284,7 +286,7 @@ func MergeSystemResults(runDir, runID, fwVersion string, fwHashes map[string]str
 		},
 		"group_order": []string{
 			"Setup", "Firmware Flash", "BLE Radio", "Audio Pipeline",
-			"Time Sync", "Battery", "OTA Firmware Update", "Teardown",
+			"Time Sync", "Battery", "LED Visual", "OTA Firmware Update", "Teardown",
 		},
 	}
 
@@ -381,8 +383,8 @@ func MergeSystemResults(runDir, runID, fwVersion string, fwHashes map[string]str
 
 	nSetup := len(setupWorkspaceResults) + len(setupHashResults)
 	nTeardown := len(teardownResults)
-	fmt.Printf("  Merged: %d setup + %d flash + %d feature + %d OTA + %d teardown = %d total (%dP/%dF/%dS) → %s\n",
-		nSetup, len(flashGoldenResults), len(bleResults), len(otaResults), nTeardown,
+	fmt.Printf("  Merged: %d setup + %d flash + %d feature + %d LED + %d OTA + %d teardown = %d total (%dP/%dF/%dS) → %s\n",
+		nSetup, len(flashGoldenResults), len(bleResults), len(ledResults), len(otaResults), nTeardown,
 		len(allResults), passed, failed, skipped, overall)
 	return nil
 }
