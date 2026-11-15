@@ -1393,7 +1393,7 @@ class SystemTestRun:
     def _capture_camera_frame(self, output_path):
         """Capture a frame from companion camera. Returns bytes or raises."""
         import urllib.request
-        camera_url = "http://localhost:8585/camera/capture?crop=30"
+        camera_url = "http://localhost:8585/camera/capture?crop=22"
         req = urllib.request.urlopen(camera_url, timeout=10)
         frame_data = req.read()
         with open(output_path, "wb") as f:
@@ -2085,7 +2085,7 @@ async def main():
     try:
         import urllib.request
         _sp.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
-        req = urllib.request.urlopen("http://localhost:8585/camera/capture?crop=30", timeout=10)
+        req = urllib.request.urlopen("http://localhost:8585/camera/capture?crop=22", timeout=10)
         with open(led_baseline_path, "wb") as f:
             f.write(req.read())
         print("  LED baseline captured (LEDs off during early boot)")

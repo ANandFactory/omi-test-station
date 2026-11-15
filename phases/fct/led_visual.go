@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"omi-test-station/station"
@@ -12,13 +13,14 @@ import (
 type ledColor struct {
 	index  int
 	name   string
+	expect string
 	testID string
 }
 
 var ledColors = []ledColor{
-	{0, "red", "led_red_visual"},
-	{1, "green", "led_green_visual"},
-	{2, "blue", "led_blue_visual"},
+	{0, "red", "R", "led_red_visual"},
+	{1, "green", "G", "led_green_visual"},
+	{2, "blue", "B", "led_blue_visual"},
 }
 
 func runLEDVisualTest(ctx *station.RunContext) []station.TestResult {
@@ -29,12 +31,13 @@ func runLEDVisualTest(ctx *station.RunContext) []station.TestResult {
 
 	fmt.Println("\n--- LED Visual Verification (camera) ---")
 
-	var results []station.TestResult
-
-	sendLEDCmd(ctx.UARTPort, ctx.Baud, "led off 0")
-	sendLEDCmd(ctx.UARTPort, ctx.Baud, "led off 1")
-	sendLEDCmd(ctx.UARTPort, ctx.Baud, "led off 2")
-	time.Sleep(300 * time.Millisecond)
+	resp := sendLEDCmdBatch(ctx.UARTPort, ctx.Baud, []string{
+		"led off 0", "led off 1", "led off 2",
+	})
+	if resp == "" {
+		fmt.Println("  UART not responding — LED commands not delivered")
+	}
+	time.Sleep(500 * time.Millisecond)
 
 	baselinePath := filepath.Join(ctx.RunDir, "led_off.jpg")
 	baselineFrame, err := station.CaptureAndDecode(cam, baselinePath)
@@ -42,16 +45,20 @@ func runLEDVisualTest(ctx *station.RunContext) []station.TestResult {
 		fmt.Printf("  LED baseline capture failed: %v\n", err)
 		return nil
 	}
+
+	var results []station.TestResult
 	for _, led := range ledColors {
 		t0 := time.Now()
 
-		sendLEDCmd(ctx.UARTPort, ctx.Baud, fmt.Sprintf("led on %d", led.index))
+		onCmd := fmt.Sprintf("led on %d", led.index)
+		offCmd := fmt.Sprintf("led off %d", led.index)
+		cmdResp := sendLEDCmdBatch(ctx.UARTPort, ctx.Baud, []string{onCmd})
 		time.Sleep(500 * time.Millisecond)
 
 		imgPath := filepath.Join(ctx.RunDir, fmt.Sprintf("led_%s.jpg", led.name))
 		frame, err := station.CaptureAndDecode(cam, imgPath)
 
-		sendLEDCmd(ctx.UARTPort, ctx.Baud, fmt.Sprintf("led off %d", led.index))
+		sendLEDCmdBatch(ctx.UARTPort, ctx.Baud, []string{offCmd})
 
 		durMs := int(time.Since(t0).Milliseconds())
 
@@ -66,16 +73,19 @@ func runLEDVisualTest(ctx *station.RunContext) []station.TestResult {
 
 		analysis := station.AnalyzeLEDFrame(baselineFrame, frame)
 
-		var verdict string
-		detail := analysis.Detail()
-		if !analysis.IsLEDOn() {
+		var verdict, detail string
+		if cmdResp == "" {
 			verdict = "FAIL"
-			detail += " — LED not detected"
-		} else if !analysis.IsColor(map[string]string{"red": "R", "green": "G", "blue": "B"}[led.name]) {
+			detail = "UART not responding — LED command not delivered"
+		} else if !analysis.IsLEDOn() {
 			verdict = "FAIL"
-			detail += fmt.Sprintf(" — %s not dominant", led.name)
+			detail = fmt.Sprintf("LED not detected (%s)", analysis.Detail())
+		} else if !analysis.IsColor(led.expect) {
+			verdict = "FAIL"
+			detail = fmt.Sprintf("Expected %s dominant, got %s (%s)", led.expect, analysis.Dominant, analysis.Detail())
 		} else {
 			verdict = "PASS"
+			detail = analysis.Detail()
 		}
 
 		results = append(results, station.TestResult{
@@ -91,28 +101,39 @@ func runLEDVisualTest(ctx *station.RunContext) []station.TestResult {
 			DurationMs: durMs,
 		})
 
-		fmt.Printf("  %s: %s (brightness=%.0f, R=%d G=%d B=%d)\n",
-			led.name, verdict, analysis.Brightness, analysis.FrameR, analysis.FrameG, analysis.FrameB)
+		fmt.Printf("  %s: %s (brightness=%.0f, dominant=%s)\n",
+			led.name, verdict, analysis.Brightness, analysis.Dominant)
 	}
 
 	return results
 }
 
-func sendLEDCmd(port string, baud int, cmd string) {
+func sendLEDCmdBatch(port string, baud int, cmds []string) string {
 	if port == "" {
-		return
+		return ""
+	}
+	var writes string
+	for _, cmd := range cmds {
+		writes += fmt.Sprintf("s.write(b'%s\\r\\n')\ntime.sleep(0.3)\n", cmd)
 	}
 	pyScript := fmt.Sprintf(`
-import serial, time
-s = serial.Serial(%q, %d, timeout=2)
-s.dtr = False
-s.rts = False
-time.sleep(0.1)
-s.read(s.in_waiting)
-s.write(b'%s\r\n')
-time.sleep(0.3)
-s.read(s.in_waiting)
-s.close()
-`, port, baud, cmd)
-	exec.Command("python3", "-I", "-c", pyScript).Run()
+import serial, time, sys
+try:
+    s = serial.Serial(%q, %d, timeout=2)
+    s.dtr = False
+    s.rts = False
+    time.sleep(0.1)
+    s.read(s.in_waiting)
+    %s
+    resp = s.read(s.in_waiting).decode('ascii', errors='replace')
+    s.close()
+    print(resp.strip())
+except Exception as e:
+    print("ERROR:" + str(e), file=sys.stderr)
+`, port, baud, writes)
+	out, err := exec.Command("python3", "-I", "-c", pyScript).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }

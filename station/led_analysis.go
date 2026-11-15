@@ -46,6 +46,30 @@ func (a LEDAnalysis) Detail() string {
 
 const LEDBrightnessThreshold = 30.0
 
+const (
+	OmiBoardDiameterMM = 29
+	OmiLEDSizeMM       = 3
+	Pixel7aFoVDeg      = 77.0
+)
+
+// LEDCropPercent calculates the center crop percentage for LED detection
+// given the camera-to-device distance in mm. Frames the board with ~2x margin.
+func LEDCropPercent(distanceMM int) int {
+	if distanceMM <= 0 {
+		return 30
+	}
+	fovMM := 2.0 * float64(distanceMM) * math.Tan(Pixel7aFoVDeg/2.0*math.Pi/180.0)
+	targetMM := float64(OmiBoardDiameterMM) * 2.0
+	crop := int(targetMM / fovMM * 100)
+	if crop < 5 {
+		crop = 5
+	}
+	if crop > 80 {
+		crop = 80
+	}
+	return crop
+}
+
 func (a LEDAnalysis) IsLEDOn() bool {
 	return a.Brightness >= LEDBrightnessThreshold
 }
