@@ -28,10 +28,19 @@ type TestResult struct {
 }
 
 type FCTResults struct {
-	Timestamp  string       `json:"timestamp"`
-	Results    []TestResult `json:"results"`
-	Summary    FCTSummary   `json:"summary"`
-	GroupOrder []string     `json:"group_order,omitempty"`
+	Timestamp   string           `json:"timestamp"`
+	Station     *StationMetadata `json:"station,omitempty"`
+	Results     []TestResult     `json:"results"`
+	Summary     FCTSummary       `json:"summary"`
+	GroupOrder  []string         `json:"group_order,omitempty"`
+}
+
+type StationMetadata struct {
+	ID          string           `json:"id"`
+	Location    string           `json:"location"`
+	Operator    string           `json:"operator"`
+	Software    string           `json:"software"`
+	Instruments []InstrumentInfo `json:"instruments"`
 }
 
 type FCTSummary struct {
@@ -68,6 +77,7 @@ type RunManifest struct {
 	Host           string            `json:"host"`
 	Operator       string            `json:"operator"`
 	Location       string            `json:"location"`
+	Instruments    []InstrumentInfo  `json:"instruments,omitempty"`
 	PartNumber     string            `json:"part_number"`
 	ProductName    string            `json:"product_name"`
 	ReleaseVersion string            `json:"release_version,omitempty"`

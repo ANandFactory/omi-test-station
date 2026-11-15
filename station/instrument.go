@@ -256,3 +256,34 @@ func (s *InstrumentSet) HasCapability(name string) bool {
 		return false
 	}
 }
+
+// InstrumentInfo describes one instrument for reporting.
+type InstrumentInfo struct {
+	Role string `json:"role"`
+	Name string `json:"name"`
+}
+
+// Describe returns a structured summary of all active instruments.
+func (s *InstrumentSet) Describe() []InstrumentInfo {
+	type entry struct {
+		role string
+		inst Instrument
+	}
+	entries := []entry{
+		{"programmer", s.Programmer},
+		{"dut_identifier", s.DUTIdentifier},
+		{"uart", s.UART},
+		{"ble_host", s.BLE},
+		{"power_supply", s.Power},
+		{"camera", s.Camera},
+		{"audio_output", s.Audio},
+		{"actuator", s.Actuator},
+	}
+	var out []InstrumentInfo
+	for _, e := range entries {
+		if e.inst != nil {
+			out = append(out, InstrumentInfo{Role: e.role, Name: e.inst.Name()})
+		}
+	}
+	return out
+}

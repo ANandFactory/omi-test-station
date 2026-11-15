@@ -180,7 +180,12 @@ func NewJLinkUART(jlinkSerial string, baud int) *JLinkUART {
 	return &JLinkUART{jlinkSerial: jlinkSerial, baud: baud}
 }
 
-func (u *JLinkUART) Name() string { return "jlink-uart:" + u.jlinkSerial }
+func (u *JLinkUART) Name() string {
+	if u.port != "" {
+		return "jlink-uart:" + u.port
+	}
+	return "jlink-uart:" + u.jlinkSerial
+}
 
 func (u *JLinkUART) Open(ctx context.Context) error {
 	if u.open {

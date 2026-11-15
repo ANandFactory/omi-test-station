@@ -343,6 +343,13 @@ h1{font-size:1.3rem;font-weight:600;margin-bottom:2px}
 		{"Station SW", manifest.StationVer},
 		{"Release", manifest.ReleaseVersion},
 	}
+	if len(manifest.Instruments) > 0 {
+		var instrParts []string
+		for _, inst := range manifest.Instruments {
+			instrParts = append(instrParts, inst.Role+": "+inst.Name)
+		}
+		metaRows = append(metaRows, [2]string{"Instruments", strings.Join(instrParts, " | ")})
+	}
 	for _, r := range metaRows {
 		b.WriteString(`<tr><td>` + e(r[0]) + `</td><td>` + e(r[1]) + `</td></tr>`)
 	}

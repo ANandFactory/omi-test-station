@@ -313,7 +313,14 @@ func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 	}
 
 	fctData := FCTResults{
-		Timestamp:  time.Now().UTC().Format(time.RFC3339),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		Station: &StationMetadata{
+			ID:          StationID,
+			Location:    StationLocation,
+			Operator:    StationOperator,
+			Software:    StationVersionString(),
+			Instruments: ctx.Instruments.Describe(),
+		},
 		Results:    result.Results,
 		Summary:    summary,
 		GroupOrder: result.GroupOrder,
@@ -341,6 +348,7 @@ func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		Host:           StationID,
 		Operator:       StationOperator,
 		Location:       StationLocation,
+		Instruments:    ctx.Instruments.Describe(),
 		PartNumber:     "OMI-CV1-NRF5340",
 		ProductName:    "Omi CV1 Wearable",
 		ReleaseVersion: ReleaseVersionString(),
@@ -695,7 +703,14 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 
 	mergedResults := FCTResults{
 		Timestamp: now.Format(time.RFC3339),
-		Results:   allTests,
+		Station: &StationMetadata{
+			ID:          StationID,
+			Location:    StationLocation,
+			Operator:    StationOperator,
+			Software:    StationVersionString(),
+			Instruments: ctx.Instruments.Describe(),
+		},
+		Results: allTests,
 		Summary: FCTSummary{
 			Pass: totalP, Fail: totalF, Skip: totalS,
 			Total: totalP + totalF + totalS, Verdict: verdict,
@@ -725,6 +740,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		Host:           StationID,
 		Operator:       StationOperator,
 		Location:       StationLocation,
+		Instruments:    ctx.Instruments.Describe(),
 		PartNumber:     "OMI-CV1-NRF5340",
 		ProductName:    "Omi CV1 Wearable",
 		ReleaseVersion: ReleaseVersionString(),
