@@ -15,16 +15,23 @@ import (
 )
 
 type TestResult struct {
-	TestID     string `json:"test_id"`
-	Verdict    string `json:"verdict"`
-	Measured   any    `json:"measured"`
-	LowerLimit any    `json:"lower_limit"`
-	UpperLimit any    `json:"upper_limit"`
-	Comparator string `json:"comparator"`
-	Units      string `json:"units"`
-	DurationMs int    `json:"duration_ms"`
-	Detail     string `json:"detail"`
-	Group      string `json:"group,omitempty"`
+	TestID      string       `json:"test_id"`
+	Verdict     string       `json:"verdict"`
+	Measured    any          `json:"measured"`
+	LowerLimit  any          `json:"lower_limit"`
+	UpperLimit  any          `json:"upper_limit"`
+	Comparator  string       `json:"comparator"`
+	Units       string       `json:"units"`
+	DurationMs  int          `json:"duration_ms"`
+	Detail      string       `json:"detail"`
+	Group       string       `json:"group,omitempty"`
+	Attachments []Attachment `json:"attachments,omitempty"`
+}
+
+type Attachment struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+	Data string `json:"data"`
 }
 
 type FCTResults struct {

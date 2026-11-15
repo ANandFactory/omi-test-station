@@ -1362,35 +1362,58 @@ class SystemTestRun:
         r.duration_ms = int((time.time() - t0) * 1000)
         self.add_result(r)
 
-    def _results_with_attachments(self):
-        rows = []
-        for r in self.results:
-            d = asdict(r)
-            if r.name == "ble_audio_stream":
-                atts = []
-                for fname, label in [
-                    ("ble_audio_compact.wav", "BLE Audio (compact)"),
-                    ("ble_audio_walltime.wav", "BLE Audio (wall-time)"),
-                ]:
-                    if os.path.exists(os.path.join(self.run_dir, fname)):
-                        atts.append({"file": fname, "type": "audio", "label": label})
-                if atts:
-                    d["attachments"] = atts
-            elif r.name == "offline_audio_sync":
-                fname = "offline_audio.wav"
-                if os.path.exists(os.path.join(self.run_dir, fname)):
-                    d["attachments"] = [{"file": fname, "type": "audio", "label": "Offline Audio (SD card sync)"}]
-            rows.append(d)
-        return rows
+    def _file_to_base64(self, fname):
+        path = os.path.join(self.run_dir, fname)
+        if not os.path.exists(path):
+            return None
+        with open(path, "rb") as f:
+            return base64.b64encode(f.read()).decode("ascii")
+
+    def _attachments_for_result(self, r):
+        atts = []
+        if r.name == "ble_audio_stream":
+            for fname, label in [
+                ("ble_audio_compact.wav", "Captured BLE Audio (compact)"),
+                ("ble_audio_walltime.wav", "Captured BLE Audio (wall-time)"),
+            ]:
+                b64 = self._file_to_base64(fname)
+                if b64:
+                    atts.append({"type": "audio/wav", "name": label, "data": b64})
+        elif r.name == "offline_audio_sync":
+            b64 = self._file_to_base64("offline_audio.wav")
+            if b64:
+                atts.append({"type": "audio/wav", "name": "Offline Audio (SD card sync)", "data": b64})
+        elif r.name == "online_keyword_match":
+            if r.metrics and "transcript" in r.metrics:
+                txn = r.metrics["transcript"]
+                captured = txn.get("captured", "")
+                reference = txn.get("reference", "")
+                if captured or reference:
+                    text = f"Reference:\n{reference}\n\nCaptured:\n{captured or '(empty)'}"
+                    if txn.get("wer") is not None:
+                        text += f"\n\nWER: {txn['wer']:.1%}"
+                    atts.append({"type": "text/plain", "name": "Transcription Comparison", "data": text})
+        elif r.name == "offline_keyword_match":
+            if r.metrics and "transcript" in r.metrics:
+                txn = r.metrics["transcript"]
+                captured = txn.get("captured", "")
+                reference = txn.get("reference", "")
+                if captured or reference:
+                    text = f"Reference:\n{reference}\n\nCaptured:\n{captured or '(empty)'}"
+                    if txn.get("wer") is not None:
+                        text += f"\n\nWER: {txn['wer']:.1%}"
+                    atts.append({"type": "text/plain", "name": "Offline Transcription Comparison", "data": text})
+        return atts
 
     def _top_attachments(self):
         atts = []
-        for fname, label in [
-            ("system_overview.png", "System Test Overview"),
-            ("ble_services.png", "BLE Services Map"),
+        for fname, mime, label in [
+            ("system_overview.png", "image/png", "System Test Overview"),
+            ("ble_services.png", "image/png", "BLE Services Map"),
         ]:
-            if os.path.exists(os.path.join(self.run_dir, fname)):
-                atts.append({"file": fname, "type": "image", "label": label})
+            b64 = self._file_to_base64(fname)
+            if b64:
+                atts.append({"type": mime, "name": label, "data": b64})
         return atts
 
     def _to_contract_result(self, r):
@@ -1404,6 +1427,9 @@ class SystemTestRun:
             for k in ("measured", "units", "lower_limit", "upper_limit", "group", "transcript"):
                 if k in r.metrics:
                     out[k] = r.metrics[k]
+        atts = self._attachments_for_result(r)
+        if atts:
+            out["attachments"] = atts
         return out
 
     def save_manifest(self):
