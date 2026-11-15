@@ -602,6 +602,15 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		run := phaseRunResult{Info: info, Result: result, Duration: dur, Error: err}
 		runs = append(runs, run)
 
+		// After Provision succeeds, ensure APPROTECT is disabled for subsequent phases.
+		// Firmware hex often contains UICR entries that re-enable APPROTECT on boot.
+		if info.ID == "provision" && err == nil && result != nil && result.Verdict() == "PASS" {
+			serial := result.Meta["provision_serial"]
+			if serial != "" {
+				ensureDebugAccessAfterProvision(ctx, serial)
+			}
+		}
+
 		if err != nil || (result != nil && result.Verdict() == "FAIL") {
 			allPass = false
 			if failedAt < 0 {
@@ -1006,6 +1015,44 @@ Examples:
   %[1]s system run --phone --ble native    # System test: phone speaker + camera, host BLE
   %[1]s doctor                             # Scan all prerequisites + instruments
 `, binaryName)
+}
+
+func ensureDebugAccessAfterProvision(ctx *RunContext, serial string) {
+	jlink := ctx.JLink
+	if jlink == "" {
+		detected, err := DetectJLink()
+		if err != nil {
+			return
+		}
+		jlink = detected
+	}
+
+	// Check if APPROTECT is blocking reads
+	if checkProvisionedUICR(jlink) {
+		return // UICR readable, no APPROTECT issue
+	}
+
+	fmt.Println("\n  [pipeline] APPROTECT enabled after provision — recovering device...")
+	KillJLink()
+
+	out, err := RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", "CP_APPLICATION", "--snr", jlink)
+	KillJLink()
+	if err != nil {
+		fmt.Printf("  [pipeline] WARNING: recover failed: %v\n%s\n", err, out)
+		return
+	}
+	out, err = RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", "CP_NETWORK", "--snr", jlink)
+	KillJLink()
+	if err != nil {
+		fmt.Printf("  [pipeline] WARNING: recover net core failed: %v\n%s\n", err, out)
+	}
+
+	fmt.Printf("  [pipeline] Restoring UICR serial: %s\n", serial)
+	if err := WriteUICRSerial(jlink, serial); err != nil {
+		fmt.Printf("  [pipeline] WARNING: restore serial failed: %v\n", err)
+		return
+	}
+	fmt.Println("  [pipeline] Debug access restored, UICR serial verified")
 }
 
 func cleanupJLinkProcesses() {

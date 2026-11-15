@@ -160,6 +160,16 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 		fmt.Println("  Using --sectorerase (preserving UICR serial from provisioning)")
 	}
 
+	// If preserving UICR, save serial before flash in case we need to restore
+	var savedSerial string
+	if preserve {
+		savedSerial = ReadUICRSerial(serial)
+		if savedSerial != "" {
+			fmt.Printf("  Saved UICR serial: %s (will restore if recover needed)\n", savedSerial)
+		}
+	}
+
+	recoveredForAPROTECT := false
 	for _, t := range targets {
 		fmt.Printf("Flashing %s core...\n", t.label)
 		var flashErr error
@@ -178,6 +188,30 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 			if err != nil {
 				if strings.Contains(out, "Verify successful") {
 					fmt.Printf("  %s: Verified OK (timeout in cleanup — expected with J-Link V9)\n", t.label)
+					flashErr = nil
+					break
+				}
+				// APPROTECT blocking sectorerase — recover and retry with chiperase
+				if preserve && strings.Contains(out, "ap-protection is enabled") {
+					fmt.Printf("  %s: APPROTECT blocks --sectorerase. Recovering device...\n", t.label)
+					recoverOut, recoverErr := RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", t.coproc, "--snr", serial)
+					KillJLink()
+					if recoverErr != nil {
+						return fmt.Errorf("recover for APPROTECT: %w\nOutput: %s", recoverErr, recoverOut)
+					}
+					// Also recover network core if needed
+					if hasNetHex && t.coproc == "CP_APPLICATION" {
+						RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", "CP_NETWORK", "--snr", serial)
+						KillJLink()
+					}
+					recoveredForAPROTECT = true
+					// Flash with chiperase now (UICR already saved, will restore after)
+					out2, err2 := RunNrfjprog("--program", t.hex, "-f", "NRF53",
+						"--coprocessor", t.coproc, "--chiperase", "--verify", "--snr", serial)
+					if err2 != nil && !strings.Contains(out2, "Verify successful") {
+						return fmt.Errorf("flash %s after recover: %w\nOutput: %s", t.label, err2, out2)
+					}
+					fmt.Printf("  %s: Verified OK (after recover + chiperase)\n", t.label)
 					flashErr = nil
 					break
 				}
@@ -204,6 +238,15 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 				"  Re-seat the J-Link probe and try again.", flashErr, maxAttempts)
 		}
 		KillJLink()
+	}
+
+	// Restore UICR serial if we had to recover due to APPROTECT
+	if recoveredForAPROTECT && savedSerial != "" {
+		fmt.Printf("Restoring UICR serial: %s\n", savedSerial)
+		if err := WriteUICRSerial(serial, savedSerial); err != nil {
+			return fmt.Errorf("restore UICR serial after recover: %w", err)
+		}
+		fmt.Printf("  UICR serial restored and verified\n")
 	}
 
 	fmt.Println("Resetting device...")
@@ -363,6 +406,44 @@ func ReadUICRSerial(jlinkSerial string) string {
 		return ""
 	}
 	return string(raw[8 : 8+length])
+}
+
+func WriteUICRSerial(jlinkSerial, serialStr string) error {
+	// Write magic "OMI1" = 0x4F4D4931
+	out, err := RunNrfjprog("--memwr", "0x00FF8200", "--val", "0x4F4D4931", "-f", "NRF53", "--snr", jlinkSerial)
+	KillJLink()
+	if err != nil {
+		return fmt.Errorf("write magic: %w\nOutput: %s", err, out)
+	}
+
+	// Write serial length
+	out, err = RunNrfjprog("--memwr", "0x00FF8204", "--val", fmt.Sprintf("0x%08X", len(serialStr)), "-f", "NRF53", "--snr", jlinkSerial)
+	KillJLink()
+	if err != nil {
+		return fmt.Errorf("write length: %w\nOutput: %s", err, out)
+	}
+
+	// Write serial string in 4-byte words
+	data := []byte(serialStr)
+	for len(data)%4 != 0 {
+		data = append(data, 0)
+	}
+	for i := 0; i < len(data); i += 4 {
+		val := uint32(data[i]) | uint32(data[i+1])<<8 | uint32(data[i+2])<<16 | uint32(data[i+3])<<24
+		addr := 0x00FF8208 + i
+		out, err = RunNrfjprog("--memwr", fmt.Sprintf("0x%08X", addr), "--val", fmt.Sprintf("0x%08X", val), "-f", "NRF53", "--snr", jlinkSerial)
+		KillJLink()
+		if err != nil {
+			return fmt.Errorf("write serial word at 0x%08X: %w\nOutput: %s", addr, err, out)
+		}
+	}
+
+	// Verify readback
+	readback := ReadUICRSerial(jlinkSerial)
+	if readback != serialStr {
+		return fmt.Errorf("verify failed: wrote %q, read back %q", serialStr, readback)
+	}
+	return nil
 }
 
 func parseHex32(s string) (uint32, error) {
