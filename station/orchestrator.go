@@ -209,7 +209,7 @@ func RunMultiV2(binaryName string, phases []Phase) {
 	}
 
 	switch cmd {
-	case "pipeline":
+	case "run":
 		runPipelineV2(binaryName, phases, args)
 	case "doctor":
 		for i, p := range phases {
@@ -961,7 +961,7 @@ Station: %s | Version: %s
 
 Usage:
   %s <phase> <command> [options]    Run a single phase
-  %s pipeline [options]             Run full pipeline: %s
+  %s run [options]                  Run all phases: %s
   %s doctor                         Check all prerequisites
   %s describe                       Show all embedded firmware
   %s info                           Station identity + security config
@@ -983,12 +983,11 @@ Instruments:
   --ble <spec>          native, android:http, android:http:<port>
   --speaker <spec>      native, android:adb, android:adb:<serial>
   --camera <spec>       android:http, android:http:<port>
-  --power <spec>        ppk2, ppk2:<serial>, none
   --phone               Shorthand for --ble android:http --speaker android:adb --camera android:http
 
 Examples:
-  %[1]s pipeline                           # Full manufacturing run
-  %[1]s pipeline --phone                   # Full run with Android phone instruments
+  %[1]s run                                # Full manufacturing run
+  %[1]s run --phone                        # Full run with Android phone instruments
   %[1]s provision run                      # Just provision a device
   %[1]s fct run --programmer jlink:69730329  # FCT with specific J-Link
   %[1]s system run --phone --ble native    # System test: phone speaker + camera, host BLE
