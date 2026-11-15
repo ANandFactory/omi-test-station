@@ -215,21 +215,26 @@ func (c *AndroidCamera) Capture() (ImageFrame, error) {
 }
 
 func (c *AndroidCamera) CaptureToFile(path string) error {
-	remotePath := androidTestDir + "/capture.jpg"
-
 	resp, err := http.Get(fmt.Sprintf("http://localhost:%d/camera/capture", c.apiPort))
-	if err == nil {
-		defer resp.Body.Close()
-		if resp.StatusCode == http.StatusOK {
-			out, pullErr := c.adb("pull", remotePath, path).CombinedOutput()
-			if pullErr != nil {
-				return fmt.Errorf("adb pull capture: %w\n%s", pullErr, out)
-			}
-			return nil
-		}
+	if err != nil {
+		return fmt.Errorf("companion app not reachable on port %d — camera capture requires the companion app running on the phone: %w", c.apiPort, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("camera capture HTTP %d: %s", resp.StatusCode, body)
 	}
 
-	return fmt.Errorf("companion app not reachable on port %d — camera capture requires the companion app running on the phone", c.apiPort)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("read capture response: %w", err)
+	}
+
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		return fmt.Errorf("write capture file: %w", err)
+	}
+	return nil
 }
 
 // AndroidBLEHost provides BLE operations via a companion HTTP API app on the phone.
