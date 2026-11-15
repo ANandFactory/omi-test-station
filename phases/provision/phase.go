@@ -216,8 +216,12 @@ func readProvisionResults(runsDir, runDir string) ([]station.TestResult, map[str
 	}
 
 	meta := map[string]string{}
+	if parsed.DeviceID != "" {
+		meta["device_id"] = parsed.DeviceID
+	} else if parsed.ChipUID != "" {
+		meta["device_id"] = parsed.ChipUID
+	}
 	if parsed.Serial != "" {
-		meta["device_id"] = parsed.Serial
 		meta["provision_serial"] = parsed.Serial
 	}
 	if parsed.ChipUID != "" {

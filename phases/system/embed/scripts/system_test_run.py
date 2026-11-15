@@ -1051,15 +1051,20 @@ class SystemTestRun:
             # advertising after disconnect. BT toggle clears CoreBluetooth cache.
             print("  [OFFLINE] Waiting for SD flush before reconnect...")
             await asyncio.sleep(8)
-            print("  [OFFLINE] BT toggle for reconnection (no device reset)...")
-            subprocess.run(["blueutil", "--power", "0"], capture_output=True)
-            await asyncio.sleep(2)
-            subprocess.run(["blueutil", "--power", "1"], capture_output=True)
-            for _bt_wait in range(10):
-                await asyncio.sleep(1)
-                _bt_check = subprocess.run(["blueutil", "--power"], capture_output=True, text=True)
-                if _bt_check.stdout.strip() == "1":
-                    break
+            if os.environ.get("BLE_BACKEND") == "http":
+                print("  [OFFLINE] Re-establishing ADB forward for reconnection...")
+                subprocess.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
+                await asyncio.sleep(2)
+            else:
+                print("  [OFFLINE] BT toggle for reconnection (no device reset)...")
+                subprocess.run(["blueutil", "--power", "0"], capture_output=True)
+                await asyncio.sleep(2)
+                subprocess.run(["blueutil", "--power", "1"], capture_output=True)
+                for _bt_wait in range(10):
+                    await asyncio.sleep(1)
+                    _bt_check = subprocess.run(["blueutil", "--power"], capture_output=True, text=True)
+                    if _bt_check.stdout.strip() == "1":
+                        break
             print("  [OFFLINE] Reconnecting...")
             await self._refresh_address()
             self.client = await self._connect(timeout=30)
@@ -1683,18 +1688,20 @@ async def main():
     print("\n[1/8] Boot Log")
     run.test_boot_log()
 
-    # Toggle BT (clears macOS CoreBluetooth stale cache) then debug-reset device
-    # (restarts 20s BLE advertising window; debug reset works even with APPROTECT).
     import subprocess as _sp
-    print("\n  Toggling BT + resetting device...")
-    _sp.run(["blueutil", "--power", "0"], capture_output=True)
-    await asyncio.sleep(2)
-    _sp.run(["blueutil", "--power", "1"], capture_output=True)
-    for _bt_wait in range(10):
-        await asyncio.sleep(1)
-        _bt_check = _sp.run(["blueutil", "--power"], capture_output=True, text=True)
-        if _bt_check.stdout.strip() == "1":
-            break
+    if os.environ.get("BLE_BACKEND") == "http":
+        print("\n  Re-establishing ADB forward + resetting device...")
+        _sp.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
+    else:
+        print("\n  Toggling BT + resetting device...")
+        _sp.run(["blueutil", "--power", "0"], capture_output=True)
+        await asyncio.sleep(2)
+        _sp.run(["blueutil", "--power", "1"], capture_output=True)
+        for _bt_wait in range(10):
+            await asyncio.sleep(1)
+            _bt_check = _sp.run(["blueutil", "--power"], capture_output=True, text=True)
+            if _bt_check.stdout.strip() == "1":
+                break
     _sp.run(["nrfjprog", "--reset", "-f", "NRF53", "--snr", JLINK_SN,
              "--coprocessor", "CP_APPLICATION"], capture_output=True)
     _sp.run(["pkill", "-9", "-f", "nrfjprog"], capture_output=True)

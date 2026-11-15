@@ -318,7 +318,9 @@ func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 	serialNumber := ""
 	if id, ok := result.Meta["device_id"]; ok && id != "" {
 		deviceID = id
-		serialNumber = id
+	}
+	if sn, ok := result.Meta["provision_serial"]; ok && sn != "" {
+		serialNumber = sn
 	}
 
 	fctData := FCTResults{
@@ -600,21 +602,18 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 	deviceID := ctx.DutID
 	serialNumber := ""
 
-	// Check if any phase discovered a device identity.
-	// Prefer provision_serial (from Provision API) over device_id (chip UID from firmware).
+	// Collect device identity from phase results.
+	// device_id = persistent hardware ID (platform device UUID or chip UID)
+	// serial_number = human-readable label from provisioning (e.g. OMI-FSWDW4HCRYZV)
 	for _, r := range runs {
 		if r.Result == nil {
 			continue
 		}
-		if id, ok := r.Result.Meta["provision_serial"]; ok && id != "" {
-			serialNumber = id
+		if id, ok := r.Result.Meta["device_id"]; ok && id != "" {
 			deviceID = id
 		}
-		if serialNumber == "" {
-			if id, ok := r.Result.Meta["device_id"]; ok && id != "" {
-				deviceID = id
-				serialNumber = id
-			}
+		if sn, ok := r.Result.Meta["provision_serial"]; ok && sn != "" {
+			serialNumber = sn
 		}
 	}
 

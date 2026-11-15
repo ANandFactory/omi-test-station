@@ -119,6 +119,17 @@ func SystemStationEnv(runsDir, fwDir string, ctx ...*RunContext) []string {
 			}
 		}
 	}
+	platformEnv := map[string]string{
+		"ANF_TOKEN":        ANFToken,
+		"ANF_BASE_URL":     ANFBaseURL,
+		"ANF_STT_PROVIDER": ANFSTTProvider,
+		"ANF_PROGRAM_ID":   ANFProgramID,
+	}
+	for k, v := range platformEnv {
+		if v != "" && !existing[k] {
+			env = append(env, k+"="+v)
+		}
+	}
 	return env
 }
 
