@@ -1,12 +1,12 @@
 {
   "phases": {
-    "provision": "3.0.0",
-    "fct": "3.0.0",
-    "rf": "3.0.0",
-    "acoustic": "3.0.0",
-    "slt": "3.0.0",
-    "system": "3.0.0",
-    "flash-golden": "3.0.0",
-    "mfg": "3.0.0"
+    "provision": "3.0.1",
+    "fct": "3.0.1",
+    "rf": "3.0.1",
+    "acoustic": "3.0.1",
+    "slt": "3.0.1",
+    "system": "3.0.1",
+    "flash-golden": "3.0.1",
+    "mfg": "3.0.1"
   }
 }
