@@ -2,14 +2,19 @@ package com.anandfactory.omi
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.ImageFormat
+import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
+import android.hardware.camera2.params.MeteringRectangle
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import android.view.Surface
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
@@ -26,6 +31,7 @@ class CameraCapture(val context: Context) {
     private var surfaceTexture: SurfaceTexture? = null
     private var jpegWidth = 0
     private var jpegHeight = 0
+    private var sensorArraySize: Rect? = null
 
     fun start() {
         handlerThread = HandlerThread("CameraThread").also { it.start() }
@@ -49,12 +55,22 @@ class CameraCapture(val context: Context) {
         handler = null
     }
 
+    private fun centerMeteringRegion(): Array<MeteringRectangle> {
+        val sensor = sensorArraySize ?: return emptyArray()
+        val cx = sensor.width() / 2
+        val cy = sensor.height() / 2
+        val size = minOf(sensor.width(), sensor.height()) / 5
+        val rect = Rect(cx - size, cy - size, cx + size, cy + size)
+        return arrayOf(MeteringRectangle(rect, MeteringRectangle.METERING_WEIGHT_MAX))
+    }
+
     private fun openCameraAndStartPreview() {
         val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val cameraId = cameraManager.cameraIdList.firstOrNull()
             ?: throw RuntimeException("No camera available")
 
         val characteristics = cameraManager.getCameraCharacteristics(cameraId)
+        sensorArraySize = characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
         val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?: throw RuntimeException("No stream configuration")
 
@@ -113,18 +129,23 @@ class CameraCapture(val context: Context) {
             throw RuntimeException("Camera session timeout")
         }
 
+        val regions = centerMeteringRegion()
         val previewRequest = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
             addTarget(previewSurface!!)
             set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
             set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
             set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
             set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+            if (regions.isNotEmpty()) {
+                set(CaptureRequest.CONTROL_AF_REGIONS, regions)
+                set(CaptureRequest.CONTROL_AE_REGIONS, regions)
+            }
         }
         captureSession?.setRepeatingRequest(previewRequest.build(), null, handler)
-        Log.i(TAG, "Preview started — AE/AWB converging")
+        Log.i(TAG, "Preview started — AF/AE metering center, converging")
     }
 
-    fun captureToFile(outputPath: String) {
+    fun captureToFile(outputPath: String, cropPercent: Int = 0) {
         val camera = cameraDevice ?: throw RuntimeException("Camera not open")
         val session = captureSession ?: throw RuntimeException("No capture session")
         val reader = imageReader ?: throw RuntimeException("No image reader")
@@ -143,12 +164,17 @@ class CameraCapture(val context: Context) {
             }
         }, handler)
 
+        val regions = centerMeteringRegion()
         val captureRequest = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
             addTarget(reader.surface)
             set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
             set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
             set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
             set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+            if (regions.isNotEmpty()) {
+                set(CaptureRequest.CONTROL_AF_REGIONS, regions)
+                set(CaptureRequest.CONTROL_AE_REGIONS, regions)
+            }
         }
 
         session.capture(captureRequest.build(), object : CameraCaptureSession.CaptureCallback() {
@@ -161,11 +187,37 @@ class CameraCapture(val context: Context) {
             throw RuntimeException("Capture timeout")
         }
 
-        val bytes = capturedBytes ?: throw RuntimeException("No image data captured")
+        var bytes = capturedBytes ?: throw RuntimeException("No image data captured")
+
+        if (cropPercent in 1..99) {
+            bytes = centerCrop(bytes, cropPercent)
+        }
+
         val file = File(outputPath)
         file.parentFile?.mkdirs()
         FileOutputStream(file).use { it.write(bytes) }
-        Log.i(TAG, "Saved ${bytes.size} bytes to $outputPath (${jpegWidth}x${jpegHeight})")
+        Log.i(TAG, "Saved ${bytes.size} bytes to $outputPath" +
+            if (cropPercent > 0) " (center ${cropPercent}% crop)" else " (${jpegWidth}x${jpegHeight})")
+    }
+
+    private fun centerCrop(jpegBytes: ByteArray, percent: Int): ByteArray {
+        val decoder = BitmapRegionDecoder.newInstance(jpegBytes, 0, jpegBytes.size, false)
+            ?: throw RuntimeException("Failed to create region decoder")
+        val w = decoder.width
+        val h = decoder.height
+        val cropW = w * percent / 100
+        val cropH = h * percent / 100
+        val left = (w - cropW) / 2
+        val top = (h - cropH) / 2
+        val rect = Rect(left, top, left + cropW, top + cropH)
+
+        val bitmap = decoder.decodeRegion(rect, BitmapFactory.Options())
+        decoder.recycle()
+
+        val out = ByteArrayOutputStream()
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+        bitmap.recycle()
+        return out.toByteArray()
     }
 
     companion object {

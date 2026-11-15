@@ -285,8 +285,9 @@ class HttpServer(
                 }
 
                 method == "GET" && path == "/camera/capture" -> {
+                    val crop = query["crop"]?.toIntOrNull() ?: 0
                     val internalPath = java.io.File(cameraCapture.context.cacheDir, "capture.jpg").absolutePath
-                    cameraCapture.captureToFile(internalPath)
+                    cameraCapture.captureToFile(internalPath, crop)
                     val jpegBytes = java.io.File(internalPath).readBytes()
                     BinaryResponse(200, "image/jpeg", jpegBytes)
                 }

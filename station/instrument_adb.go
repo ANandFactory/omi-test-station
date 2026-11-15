@@ -151,13 +151,14 @@ func generateWAV(path string, freqHz, durationMs int) error {
 
 // AndroidCamera captures images using the Android phone camera via ADB.
 type AndroidCamera struct {
-	serial  string
-	apiPort int
-	open    bool
+	serial      string
+	apiPort     int
+	open        bool
+	CropPercent int // center crop percentage (0=full frame, 50=center 50%)
 }
 
 func NewAndroidCamera(serial string) *AndroidCamera {
-	return &AndroidCamera{serial: serial, apiPort: androidBLEAPIPort}
+	return &AndroidCamera{serial: serial, apiPort: androidBLEAPIPort, CropPercent: 50}
 }
 
 func (c *AndroidCamera) Name() string { return "android-camera:" + c.adbTarget() }
@@ -215,7 +216,11 @@ func (c *AndroidCamera) Capture() (ImageFrame, error) {
 }
 
 func (c *AndroidCamera) CaptureToFile(path string) error {
-	resp, err := http.Get(fmt.Sprintf("http://localhost:%d/camera/capture", c.apiPort))
+	url := fmt.Sprintf("http://localhost:%d/camera/capture", c.apiPort)
+	if c.CropPercent > 0 {
+		url += fmt.Sprintf("?crop=%d", c.CropPercent)
+	}
+	resp, err := http.Get(url)
 	if err != nil {
 		return fmt.Errorf("companion app not reachable on port %d — camera capture requires the companion app running on the phone: %w", c.apiPort, err)
 	}
