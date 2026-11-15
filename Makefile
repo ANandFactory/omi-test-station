@@ -651,7 +651,8 @@ report-preview:
 			echo "  (linked $$(basename $$RF) → system_results.json)"; \
 		fi; \
 	fi; \
-	$(ANF_CLI) reports render "$$RD"
+	$(ANF_CLI) reports render "$$RD"; \
+	python3 -I scripts/nest_wats_report.py "$$RD/report.html" || true
 
 platform-anf-upload:
 	@RD="$(or $(RUN_DIR),$(shell ls -dt runs/*/ 2>/dev/null | head -1))"; \
