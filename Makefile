@@ -188,13 +188,13 @@ companion-build:
 		cd /tmp/companion-build/repo/companion/android && \
 		JAVA_HOME=~/tools/jdk-21.0.6+7 ~/tools/gradle-8.5/bin/gradle wrapper && \
 		ANDROID_HOME=~/Android/Sdk JAVA_HOME=~/tools/jdk-21.0.6+7 ./gradlew assembleDebug'
-	scp vps:/tmp/companion-build/repo/companion/android/app/build/outputs/apk/debug/app-debug.apk $(COMPANION_SRC)/omi-companion-debug.apk
-	@echo "Built: $(COMPANION_SRC)/omi-companion-debug.apk ($$(du -h $(COMPANION_SRC)/omi-companion-debug.apk | cut -f1))"
+	scp vps:/tmp/companion-build/repo/companion/android/app/build/outputs/apk/debug/app-debug.apk $(COMPANION_SRC)/anandfactory-omi.apk
+	@echo "Built: $(COMPANION_SRC)/anandfactory-omi.apk ($$(du -h $(COMPANION_SRC)/anandfactory-omi.apk | cut -f1))"
 	$(MAKE) companion-embed
 
 companion-embed:
 	@mkdir -p station/embed/companion
-	@cp $(COMPANION_SRC)/omi-companion-debug.apk $(COMPANION_APK)
+	@cp $(COMPANION_SRC)/anandfactory-omi.apk $(COMPANION_APK)
 	@echo "Embedded: $(COMPANION_APK)"
 	@echo "  Version: $(COMPANION_VERSION)"
 	@echo "  Hash:    $$(shasum -a 256 $(COMPANION_APK) | cut -d' ' -f1)"

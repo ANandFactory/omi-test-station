@@ -120,17 +120,19 @@ Use `--station-config station.json` for explicit instrument selection:
 
 ### Companion app (Config B)
 
-The Android companion app (`com.omi.companion`) provides BLE, camera, and audio instruments over HTTP:
+The Android companion app (`com.anandfactory.omi`) provides BLE, camera, and audio instruments over HTTP.
+With `--phone`, the Go binary auto-installs the embedded APK — no manual setup needed:
 
 ```bash
-adb install -r companion/android/omi-companion-debug.apk
-adb shell pm grant com.omi.companion android.permission.BLUETOOTH_SCAN
-adb shell pm grant com.omi.companion android.permission.BLUETOOTH_CONNECT
-adb shell pm grant com.omi.companion android.permission.ACCESS_FINE_LOCATION
-adb shell pm grant com.omi.companion android.permission.CAMERA
-adb shell am start -n com.omi.companion/.MainActivity
+omi-fct run --phone   # auto-installs companion, sets up BLE+camera+speaker
+```
+
+Manual install:
+```bash
+adb install -r companion/android/anandfactory-omi.apk
+adb shell am start -n com.anandfactory.omi/.MainActivity
 adb forward tcp:8585 tcp:8585
-curl http://localhost:8585/health   # → {"status":"ok","version":"1.0.0"}
+curl http://localhost:8585/health   # → {"status":"ok","version":"1.1.0"}
 ```
 
 ### Report metadata
