@@ -165,6 +165,19 @@ class HttpServer(
                     Response(200, JSONObject().put("ok", true).toString())
                 }
 
+                method == "GET" && path == "/ble/notifications" -> {
+                    val handle = query["handle"] ?: return Response(400, """{"error":"missing handle"}""")
+                    val timeoutMs = query["timeout_ms"]?.toLongOrNull() ?: 5000
+                    val items = bleManager.drainNotifications(handle, timeoutMs)
+                    val arr = JSONArray()
+                    for (item in items) {
+                        arr.put(JSONObject()
+                            .put("uuid", item.uuid)
+                            .put("data", android.util.Base64.encodeToString(item.data, android.util.Base64.NO_WRAP)))
+                    }
+                    Response(200, arr.toString())
+                }
+
                 method == "GET" && path == "/camera/capture" -> {
                     val internalPath = java.io.File(cameraCapture.context.cacheDir, "capture.jpg").absolutePath
                     cameraCapture.captureToFile(internalPath)

@@ -9,6 +9,7 @@ import android.content.Context
 import android.util.Log
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -23,6 +24,7 @@ class BleManager(private val context: Context) {
     data class BleService(val uuid: String, val characteristics: List<BleCharacteristic>)
     data class BleCharacteristic(val uuid: String, val properties: List<String>)
     data class ConnectResult(val handle: String, val mtu: Int)
+    data class NotificationData(val uuid: String, val data: ByteArray)
 
     companion object {
         private const val TAG = "OmiBleManager"
@@ -165,6 +167,20 @@ class BleManager(private val context: Context) {
         }
     }
 
+    fun drainNotifications(handle: String, timeoutMs: Long = 0): List<NotificationData> {
+        val conn = connections[handle] ?: return emptyList()
+        if (timeoutMs > 0 && conn.notifyQueue.isEmpty()) {
+            conn.notifyLatch = CountDownLatch(1)
+            conn.notifyLatch?.await(timeoutMs, TimeUnit.MILLISECONDS)
+        }
+        val result = mutableListOf<NotificationData>()
+        while (true) {
+            val item = conn.notifyQueue.poll() ?: break
+            result.add(item)
+        }
+        return result
+    }
+
     private fun findCharacteristic(gatt: BluetoothGatt, uuid: String): BluetoothGattCharacteristic? {
         val target = UUID.fromString(uuid)
         for (svc in gatt.services) {
@@ -197,6 +213,8 @@ class BleManager(private val context: Context) {
         var readLatch: CountDownLatch? = null
         var readData: ByteArray? = null
         var writeLatch: CountDownLatch? = null
+        val notifyQueue = ConcurrentLinkedQueue<NotificationData>()
+        var notifyLatch: CountDownLatch? = null
 
         val callback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
@@ -230,6 +248,12 @@ class BleManager(private val context: Context) {
 
             override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
                 writeLatch?.countDown()
+            }
+
+            override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+                val data = characteristic.value ?: return
+                notifyQueue.add(NotificationData(characteristic.uuid.toString(), data.copyOf()))
+                notifyLatch?.countDown()
             }
         }
     }

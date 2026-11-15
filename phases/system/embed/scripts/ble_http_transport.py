@@ -222,19 +222,22 @@ class BleakClient:
             raise IOError(f"BLE notify enable failed: {e}")
 
         async def _poll_notifications():
-            while self._handle:
+            handle = self._handle
+            while self._handle == handle:
                 try:
-                    result = await asyncio.get_event_loop().run_in_executor(
-                        None, lambda: _post("/ble/read", {"handle": self._handle, "uuid": uuid}, timeout=5)
+                    items = await asyncio.get_event_loop().run_in_executor(
+                        None, lambda: _get(
+                            f"/ble/notifications?handle={handle}&timeout_ms=5000",
+                            timeout=10
+                        )
                     )
-                    data = base64.b64decode(result["data"])
-                    if data:
-                        callback(uuid, data)
+                    for item in items:
+                        data = base64.b64decode(item["data"])
+                        callback(item.get("uuid", uuid), data)
                 except asyncio.CancelledError:
                     break
                 except Exception:
-                    pass
-                await asyncio.sleep(0.05)
+                    await asyncio.sleep(0.1)
 
         self._notify_tasks[uuid] = asyncio.create_task(_poll_notifications())
 
