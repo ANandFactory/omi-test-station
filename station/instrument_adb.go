@@ -471,6 +471,5 @@ func NewAndroidInstrumentSet(jlinkSerial string, baud int, phoneSerial string) *
 	set.BLE = NewAndroidBLEHost(phoneSerial)
 	set.Audio = NewAndroidAudioOutput(phoneSerial)
 	set.Camera = NewAndroidCamera(phoneSerial)
-	set.Actuator = NewHumanActuator()
 	return set
 }

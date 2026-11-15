@@ -92,17 +92,6 @@ type BLECharacteristic struct {
 	Properties []string
 }
 
-// PowerSupply controls DUT power for current measurement and power cycling.
-// Config A/B: manual or PPK2. Config C: programmable supply on fixture.
-type PowerSupply interface {
-	Instrument
-
-	PowerOn() error
-	PowerOff() error
-	SetVoltage(millivolts int) error
-	MeasureCurrent() (microamps float64, err error)
-}
-
 // Camera captures images of the DUT for visual verification (LED color, label, etc.).
 // Config A: USB webcam or Mac built-in. Config B: Android phone camera. Config C: fixture camera.
 type Camera interface {
@@ -129,26 +118,14 @@ type AudioOutput interface {
 	Stop() error
 }
 
-// Actuator performs physical actions on the DUT (button press, switch toggle).
-// Config A: human-prompted. Config B: Android screen prompt. Config C: fixture servo/solenoid.
-type Actuator interface {
-	Instrument
-
-	PressButton(name string) error
-	HoldButton(name string, durationMs int) error
-	Release(name string) error
-}
-
 // InstrumentSet holds all instruments for a station configuration.
 type InstrumentSet struct {
 	Programmer    Programmer
 	DUTIdentifier DUTIdentifier
 	UART          UARTTransport
 	BLE           BLEHost
-	Power         PowerSupply
 	Camera        Camera
 	Audio         AudioOutput
-	Actuator      Actuator
 }
 
 // Capabilities describes what instruments a phase needs.
@@ -159,8 +136,6 @@ type Capabilities struct {
 	BLE           Requirement
 	Camera        Requirement
 	AudioOutput   Requirement
-	Actuator      Requirement
-	Power         Requirement
 }
 
 type Requirement int
@@ -175,7 +150,7 @@ func (s *InstrumentSet) allInstruments() []Instrument {
 	var out []Instrument
 	for _, inst := range []Instrument{
 		s.Programmer, s.DUTIdentifier, s.UART, s.BLE,
-		s.Power, s.Camera, s.Audio, s.Actuator,
+		s.Camera, s.Audio,
 	} {
 		if inst != nil {
 			out = append(out, inst)
@@ -248,8 +223,6 @@ func (s *InstrumentSet) CheckCapabilities(caps Capabilities) error {
 		{"BLE", caps.BLE, s.BLE != nil},
 		{"Camera", caps.Camera, s.Camera != nil},
 		{"AudioOutput", caps.AudioOutput, s.Audio != nil},
-		{"Actuator", caps.Actuator, s.Actuator != nil},
-		{"Power", caps.Power, s.Power != nil},
 	}
 	var missing []string
 	for _, c := range checks {
@@ -270,12 +243,8 @@ func (s *InstrumentSet) HasCapability(name string) bool {
 		return s.Camera != nil
 	case "audio":
 		return s.Audio != nil
-	case "actuator":
-		return s.Actuator != nil
 	case "ble":
 		return s.BLE != nil
-	case "power":
-		return s.Power != nil
 	default:
 		return false
 	}
@@ -298,10 +267,8 @@ func (s *InstrumentSet) Describe() []InstrumentInfo {
 		{"dut_identifier", s.DUTIdentifier},
 		{"uart", s.UART},
 		{"ble_host", s.BLE},
-		{"power_supply", s.Power},
 		{"camera", s.Camera},
 		{"audio_output", s.Audio},
-		{"actuator", s.Actuator},
 	}
 	var out []InstrumentInfo
 	for _, e := range entries {

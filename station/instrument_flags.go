@@ -53,7 +53,6 @@ type InstrumentFlags struct {
 	BLE        InstrumentSpec
 	Speaker    InstrumentSpec
 	Camera     InstrumentSpec
-	Power      InstrumentSpec
 	Phone      bool // shorthand: --phone sets BLE+Speaker+Camera to android
 }
 
@@ -95,7 +94,6 @@ type DetectedInstruments struct {
 	BLE        InstrumentHealth
 	Speaker    InstrumentHealth
 	Camera     InstrumentHealth
-	Power      InstrumentHealth
 }
 
 // DetectAllInstruments scans the machine for available instrument hardware
@@ -467,9 +465,6 @@ func (f *InstrumentFlags) BuildInstrumentSet(baud int) (*InstrumentSet, error) {
 		return nil, fmt.Errorf("unknown camera backend: %q — use android:http", f.Camera.Backend)
 	}
 
-	// Actuator (always human for now)
-	set.Actuator = NewHumanActuator()
-
 	return set, nil
 }
 
@@ -518,7 +513,6 @@ func PrintDetectedInstruments(d DetectedInstruments) {
 	}
 
 	printHealth("Camera", d.Camera)
-	printHealth("Power", InstrumentHealth{Spec: "—", Detail: "not configured"})
 
 	fmt.Println(strings.Repeat("─", 64))
 

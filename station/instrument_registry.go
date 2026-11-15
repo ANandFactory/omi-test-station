@@ -25,10 +25,8 @@ type InstrumentConfigs struct {
 	Programmer ProgrammerConfig `json:"programmer"`
 	UART       UARTInstrConfig  `json:"uart"`
 	BLE        BLEConfig        `json:"ble"`
-	Power      PowerConfig      `json:"power"`
 	Camera     CameraConfig     `json:"camera"`
 	Audio      AudioConfig      `json:"audio"`
-	Actuator   ActuatorConfig   `json:"actuator"`
 	Phone      PhoneConfig      `json:"phone"`
 }
 
@@ -51,20 +49,12 @@ type BLEConfig struct {
 	Type string `json:"type"`
 }
 
-type PowerConfig struct {
-	Type string `json:"type"`
-}
-
 type CameraConfig struct {
 	Type   string `json:"type"`
 	Device string `json:"device"`
 }
 
 type AudioConfig struct {
-	Type string `json:"type"`
-}
-
-type ActuatorConfig struct {
 	Type string `json:"type"`
 }
 
@@ -130,15 +120,6 @@ func (r *Registry) FromConfig(cfg StationConfig) (*InstrumentSet, error) {
 		return nil, fmt.Errorf("unknown audio type: %q", cfg.Instruments.Audio.Type)
 	}
 
-	switch cfg.Instruments.Actuator.Type {
-	case "human", "prompt":
-		set.Actuator = NewHumanActuator()
-	case "none", "":
-		// no actuator
-	default:
-		return nil, fmt.Errorf("unknown actuator type: %q", cfg.Instruments.Actuator.Type)
-	}
-
 	return set, nil
 }
 
@@ -180,7 +161,7 @@ func LoadStationConfig(path string) (StationConfig, error) {
 }
 
 // DefaultInstrumentSet creates a platform-appropriate InstrumentSet using auto-detection.
-// On macOS: full Mac Mini set (J-Link + BLE + Audio + Camera + Actuator).
+// On macOS: full Mac Mini set (J-Link + BLE + Audio + Camera).
 // On Linux: J-Link only (BLE/Audio/Camera provided by Android or fixture).
 func DefaultInstrumentSet() *InstrumentSet {
 	if runtime.GOOS == "darwin" {

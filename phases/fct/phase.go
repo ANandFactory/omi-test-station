@@ -33,7 +33,6 @@ func (p *fctPhase) Info() station.PhaseInfo {
 			DUTIdentifier: station.Required,
 			UART:          station.Required,
 			Camera:        station.Optional,
-			Actuator:      station.Optional,
 		},
 		AppHex: appHex,
 		NetHex: netHex,

@@ -277,7 +277,6 @@ func parseRunFlags(args []string) *RunContext {
 	ble := fs.String("ble", "", "BLE host — native, android:http, android:http:<port>")
 	speaker := fs.String("speaker", "", "Speaker — native, android:adb, android:adb:<serial>")
 	camera := fs.String("camera", "", "Camera — android:http, android:http:<port>")
-	power := fs.String("power", "", "Power supply — ppk2, ppk2:<serial>, none")
 	phone := fs.Bool("phone", false, "Shorthand: --ble android:http --speaker android:adb --camera android:http")
 
 	// Station config (JSON persistence layer)
@@ -316,7 +315,7 @@ func parseRunFlags(args []string) *RunContext {
 	}
 
 	// Priority: instrument flags > station-config JSON > legacy flags > auto-detect
-	hasInstrumentFlags := *programmer != "" || *ble != "" || *speaker != "" || *camera != "" || *power != "" || *phone
+	hasInstrumentFlags := *programmer != "" || *ble != "" || *speaker != "" || *camera != "" || *phone
 
 	if hasInstrumentFlags {
 		flags := InstrumentFlags{
@@ -324,7 +323,6 @@ func parseRunFlags(args []string) *RunContext {
 			BLE:        ParseInstrumentSpec(*ble),
 			Speaker:    ParseInstrumentSpec(*speaker),
 			Camera:     ParseInstrumentSpec(*camera),
-			Power:      ParseInstrumentSpec(*power),
 			Phone:      *phone,
 		}
 

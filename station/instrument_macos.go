@@ -158,51 +158,6 @@ func (a *MacAudioOutput) Stop() error {
 	return nil
 }
 
-// HumanActuator prompts a human operator to perform physical actions.
-type HumanActuator struct {
-	open bool
-}
-
-func NewHumanActuator() *HumanActuator {
-	return &HumanActuator{}
-}
-
-func (h *HumanActuator) Name() string { return "human-actuator" }
-
-func (h *HumanActuator) Open(ctx context.Context) error {
-	h.open = true
-	return nil
-}
-
-func (h *HumanActuator) Close() error {
-	h.open = false
-	return nil
-}
-
-func (h *HumanActuator) IsOpen() bool { return h.open }
-
-func (h *HumanActuator) PressButton(name string) error {
-	fmt.Printf("\n>>> ACTION REQUIRED: Press the %s button, then press Enter... ", strings.ToUpper(name))
-	var input string
-	fmt.Scanln(&input)
-	return nil
-}
-
-func (h *HumanActuator) HoldButton(name string, durationMs int) error {
-	fmt.Printf("\n>>> ACTION REQUIRED: Press and hold the %s button for %dms, then press Enter... ",
-		strings.ToUpper(name), durationMs)
-	var input string
-	fmt.Scanln(&input)
-	return nil
-}
-
-func (h *HumanActuator) Release(name string) error {
-	fmt.Printf("\n>>> ACTION REQUIRED: Release the %s button, then press Enter... ", strings.ToUpper(name))
-	var input string
-	fmt.Scanln(&input)
-	return nil
-}
-
 // MacBLEHost implements BLEHost using bleak (Python) on macOS.
 type MacBLEHost struct {
 	open bool
@@ -271,7 +226,6 @@ func NewMacInstrumentSet(jlinkSerial string, baud int, cameraDevice string) *Ins
 	set.BLE = NewMacBLEHost()
 	set.Audio = NewMacAudioOutput()
 	set.Camera = NewMacCamera(cameraDevice)
-	set.Actuator = NewHumanActuator()
 	return set
 }
 
