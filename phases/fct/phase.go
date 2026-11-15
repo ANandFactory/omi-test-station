@@ -28,8 +28,14 @@ func (p *fctPhase) Info() station.PhaseInfo {
 		Stage:      "fct",
 		Purpose:    "FCT — Functional Component Tests",
 		BinaryName: "omi-fct",
-		AppHex:     appHex,
-		NetHex:     netHex,
+		Capabilities: station.Capabilities{
+			Programmer: station.Required,
+			UART:       station.Required,
+			Camera:     station.Optional,
+			Actuator:   station.Optional,
+		},
+		AppHex: appHex,
+		NetHex: netHex,
 	}
 }
 

@@ -1,0 +1,34 @@
+{
+  "station": {
+    "id": "DEV-MAC",
+    "location": "local",
+    "operator": "dev"
+  },
+  "instruments": {
+    "programmer": {
+      "type": "jlink",
+      "serial": ""
+    },
+    "uart": {
+      "type": "jlink-vcom",
+      "port": "",
+      "baud": 230400
+    },
+    "ble": {
+      "type": "bleak"
+    },
+    "camera": {
+      "type": "mac",
+      "device": ""
+    },
+    "audio": {
+      "type": "mac"
+    },
+    "actuator": {
+      "type": "human"
+    },
+    "power": {
+      "type": "none"
+    }
+  }
+}

@@ -34,8 +34,13 @@ func (p *rfPhase) Info() station.PhaseInfo {
 		Stage:      "rf",
 		Purpose:    "RF — BLE Radio Validation",
 		BinaryName: "omi-rf",
-		AppHex:     appHex,
-		NetHex:     netHex,
+		Capabilities: station.Capabilities{
+			Programmer: station.Required,
+			UART:       station.Required,
+			BLE:        station.Required,
+		},
+		AppHex: appHex,
+		NetHex: netHex,
 	}
 }
 

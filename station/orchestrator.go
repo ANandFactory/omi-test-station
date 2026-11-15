@@ -1,6 +1,7 @@
 package station
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"time"
 )
+
+func bgCtx() context.Context { return context.Background() }
 
 func RunSingle(phase Phase) {
 	info := phase.Info()
@@ -50,6 +53,15 @@ func RunSingle(phase Phase) {
 		}
 	case "run":
 		ctx := parseRunFlags(args)
+		if err := ctx.Instruments.OpenAll(bgCtx()); err != nil {
+			fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
+			os.Exit(1)
+		}
+		defer ctx.Instruments.CloseAll()
+		if err := ctx.Instruments.CheckCapabilities(info.Capabilities); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			os.Exit(1)
+		}
 		result, err := phase.Run(ctx)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "run: %v\n", err)
@@ -140,6 +152,11 @@ func RunMultiV2(binaryName string, phases []Phase) {
 		switch subcmd {
 		case "run":
 			ctx := parseRunFlags(args[1:])
+			if err := ctx.Instruments.OpenAll(bgCtx()); err != nil {
+				fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
+				os.Exit(1)
+			}
+			defer ctx.Instruments.CloseAll()
 			result, err := p.Run(ctx)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "run: %v\n", err)
@@ -239,9 +256,10 @@ func parseRunFlags(args []string) *RunContext {
 	serverURL := fs.String("server", "", "Override upload server URL")
 	fwVersion := fs.String("fw-version", "", "Override firmware version string")
 	verbose := fs.Bool("verbose", true, "Show measured values")
+	stationCfg := fs.String("station-config", "", "Station config JSON (enables instrument abstraction)")
 	fs.Parse(args)
 
-	return &RunContext{
+	ctx := &RunContext{
 		JLink:        *jlink,
 		UARTPort:     *uart,
 		Baud:         *baud,
@@ -258,6 +276,26 @@ func parseRunFlags(args []string) *RunContext {
 		Verbose:      *verbose,
 		Meta:         map[string]string{},
 	}
+
+	if *stationCfg != "" {
+		cfg, err := LoadStationConfig(*stationCfg)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "station-config: %v\n", err)
+			os.Exit(1)
+		}
+		reg := NewRegistry()
+		set, err := reg.FromConfig(cfg)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "station-config: %v\n", err)
+			os.Exit(1)
+		}
+		ctx.Instruments = set
+	} else {
+		reg := NewRegistry()
+		ctx.Instruments = reg.FromRunContext(ctx)
+	}
+
+	return ctx
 }
 
 func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) {
@@ -423,6 +461,12 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 	ctx := parseRunFlags(args)
 	ctx.Pipeline = true
 
+	if err := ctx.Instruments.OpenAll(bgCtx()); err != nil {
+		fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
+		os.Exit(1)
+	}
+	defer ctx.Instruments.CloseAll()
+
 	var runs []phaseRunResult
 	allPass := true
 	failedAt := -1
@@ -445,7 +489,6 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		fmt.Printf("[%d/%d] %s\n", i+1, len(phases), info.Name)
 		fmt.Println(strings.Repeat("-", 40))
 
-		// Each phase gets a fresh context copy with shared CLI flags
 		pctx := &RunContext{
 			JLink: ctx.JLink, UARTPort: ctx.UARTPort,
 			Baud: ctx.Baud, Timeout: ctx.Timeout,
@@ -454,7 +497,8 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			PreserveUICR: ctx.PreserveUICR,
 			FWVersion: ctx.FWVersion, ServerURL: ctx.ServerURL,
 			Pipeline: true, Verbose: ctx.Verbose,
-			Meta: map[string]string{},
+			Meta:        map[string]string{},
+			Instruments: ctx.Instruments,
 		}
 
 		result, err := p.Run(pctx)

@@ -27,6 +27,9 @@ func (p *provisionPhase) Info() station.PhaseInfo {
 		Stage:      "provision",
 		Purpose:    "Provision — Device Identity + Serial Number Assignment",
 		BinaryName: "omi-provision",
+		Capabilities: station.Capabilities{
+			Programmer: station.Required,
+		},
 	}
 }
 

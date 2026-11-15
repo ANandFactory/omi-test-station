@@ -1,0 +1,256 @@
+package station
+
+import (
+	"context"
+	"fmt"
+)
+
+// Instrument is the base interface for all test instruments.
+// Every instrument has a lifecycle: Open → use → Close.
+type Instrument interface {
+	Name() string
+	Open(ctx context.Context) error
+	Close() error
+	IsOpen() bool
+}
+
+// Programmer controls SWD/JTAG debug probe operations.
+// Config A/B: J-Link via nrfjprog. Config C: custom fixture.
+type Programmer interface {
+	Instrument
+
+	Flash(appHex, netHex string, opts FlashOpts) error
+	Recover(coproc string) error
+	Reset() error
+	Verify(hexPath, coproc string) error
+	ReadMemory(addr uint32, size int) ([]byte, error)
+	WriteMemory(addr uint32, val uint32) error
+	ProbeSerial() string
+}
+
+type FlashOpts struct {
+	Recover      bool
+	PreserveUICR bool
+}
+
+// DUTIdentifier reads device identity from hardware.
+// Config A/B: UICR/FICR via J-Link memory reads. Config C: fixture.
+type DUTIdentifier interface {
+	Instrument
+
+	ReadSerial() string
+	ReadChipUID() string
+	ReadFICR() HardwareIDs
+	IsProvisioned() bool
+}
+
+// UARTTransport provides serial command/response communication with the DUT.
+// Config A/B: J-Link VCOM (pyUART on macOS, direct on Linux). Config C: fixture UART.
+type UARTTransport interface {
+	Instrument
+
+	Port() string
+	Send(cmd string) error
+	ReadLine() (string, error)
+	Flush() error
+	SetTimeout(ms int)
+}
+
+// BLEHost provides BLE central operations for connecting to the DUT.
+// Config A: bleak (Python). Config B: Android phone via adb. Config C: BLE dongle or fixture.
+type BLEHost interface {
+	Instrument
+
+	Scan(ctx context.Context, timeout int) ([]BLEDevice, error)
+	Connect(ctx context.Context, addr string) (BLEConnection, error)
+}
+
+type BLEDevice struct {
+	Address   string
+	Name      string
+	RSSI      int
+	RawAdvert []byte
+}
+
+type BLEConnection interface {
+	DiscoverServices() ([]BLEService, error)
+	ReadCharacteristic(uuid string) ([]byte, error)
+	WriteCharacteristic(uuid string, data []byte) error
+	EnableNotifications(uuid string, handler func(data []byte)) error
+	MTU() int
+	Disconnect() error
+}
+
+type BLEService struct {
+	UUID            string
+	Characteristics []BLECharacteristic
+}
+
+type BLECharacteristic struct {
+	UUID       string
+	Properties []string
+}
+
+// PowerSupply controls DUT power for current measurement and power cycling.
+// Config A/B: manual or PPK2. Config C: programmable supply on fixture.
+type PowerSupply interface {
+	Instrument
+
+	PowerOn() error
+	PowerOff() error
+	SetVoltage(millivolts int) error
+	MeasureCurrent() (microamps float64, err error)
+}
+
+// Camera captures images of the DUT for visual verification (LED color, label, etc.).
+// Config A: USB webcam or Mac built-in. Config B: Android phone camera. Config C: fixture camera.
+type Camera interface {
+	Instrument
+
+	Capture() (ImageFrame, error)
+	CaptureToFile(path string) error
+}
+
+type ImageFrame struct {
+	Width  int
+	Height int
+	Format string
+	Data   []byte
+}
+
+// AudioOutput plays sound near the DUT for acoustic and microphone tests.
+// Config A: Mac speaker via afplay. Config B: Android phone speaker. Config C: fixture speaker.
+type AudioOutput interface {
+	Instrument
+
+	PlayFile(path string) error
+	PlayTone(freqHz int, durationMs int) error
+	Stop() error
+}
+
+// Actuator performs physical actions on the DUT (button press, switch toggle).
+// Config A: human-prompted. Config B: Android screen prompt. Config C: fixture servo/solenoid.
+type Actuator interface {
+	Instrument
+
+	PressButton(name string) error
+	HoldButton(name string, durationMs int) error
+	Release(name string) error
+}
+
+// InstrumentSet holds all instruments for a station configuration.
+type InstrumentSet struct {
+	Programmer    Programmer
+	DUTIdentifier DUTIdentifier
+	UART          UARTTransport
+	BLE           BLEHost
+	Power         PowerSupply
+	Camera        Camera
+	Audio         AudioOutput
+	Actuator      Actuator
+}
+
+// Capabilities describes what instruments a phase needs.
+type Capabilities struct {
+	Programmer  Requirement
+	UART        Requirement
+	BLE         Requirement
+	Camera      Requirement
+	AudioOutput Requirement
+	Actuator    Requirement
+	Power       Requirement
+}
+
+type Requirement int
+
+const (
+	NotNeeded Requirement = iota
+	Required
+	Optional
+)
+
+func (s *InstrumentSet) allInstruments() []Instrument {
+	var out []Instrument
+	for _, inst := range []Instrument{
+		s.Programmer, s.DUTIdentifier, s.UART, s.BLE,
+		s.Power, s.Camera, s.Audio, s.Actuator,
+	} {
+		if inst != nil {
+			out = append(out, inst)
+		}
+	}
+	return out
+}
+
+// OpenAll opens all non-nil instruments in order.
+func (s *InstrumentSet) OpenAll(ctx context.Context) error {
+	for _, inst := range s.allInstruments() {
+		if err := inst.Open(ctx); err != nil {
+			s.CloseAll()
+			return fmt.Errorf("open %s: %w", inst.Name(), err)
+		}
+	}
+	return nil
+}
+
+// CloseAll closes all open instruments in reverse order.
+func (s *InstrumentSet) CloseAll() error {
+	all := s.allInstruments()
+	var errs []error
+	for i := len(all) - 1; i >= 0; i-- {
+		if all[i].IsOpen() {
+			if err := all[i].Close(); err != nil {
+				errs = append(errs, fmt.Errorf("close %s: %w", all[i].Name(), err))
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("%d instruments failed to close", len(errs))
+	}
+	return nil
+}
+
+// CheckCapabilities validates that this instrument set satisfies a phase's requirements.
+func (s *InstrumentSet) CheckCapabilities(caps Capabilities) error {
+	checks := []struct {
+		name string
+		req  Requirement
+		have bool
+	}{
+		{"Programmer", caps.Programmer, s.Programmer != nil},
+		{"UART", caps.UART, s.UART != nil},
+		{"BLE", caps.BLE, s.BLE != nil},
+		{"Camera", caps.Camera, s.Camera != nil},
+		{"AudioOutput", caps.AudioOutput, s.Audio != nil},
+		{"Actuator", caps.Actuator, s.Actuator != nil},
+		{"Power", caps.Power, s.Power != nil},
+	}
+	var missing []string
+	for _, c := range checks {
+		if c.req == Required && !c.have {
+			missing = append(missing, c.name)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("station missing required instruments: %v", missing)
+	}
+	return nil
+}
+
+// HasCapability returns true if the named optional instrument is available.
+func (s *InstrumentSet) HasCapability(name string) bool {
+	switch name {
+	case "camera":
+		return s.Camera != nil
+	case "audio":
+		return s.Audio != nil
+	case "actuator":
+		return s.Actuator != nil
+	case "ble":
+		return s.BLE != nil
+	case "power":
+		return s.Power != nil
+	default:
+		return false
+	}
+}

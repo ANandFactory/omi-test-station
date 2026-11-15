@@ -31,11 +31,19 @@ type RunContext struct {
 	RunDir string
 	RunID  string
 	Meta   map[string]string
+
+	Instruments *InstrumentSet
 }
 
 func (ctx *RunContext) DetectJLinkIfNeeded() {
 	if ctx.JLink != "" {
 		return
+	}
+	if ctx.Instruments.Programmer != nil {
+		if s := ctx.Instruments.Programmer.ProbeSerial(); s != "" {
+			ctx.JLink = s
+			return
+		}
 	}
 	if detected, err := DetectJLink(); err == nil && detected != "" {
 		ctx.JLink = detected
@@ -44,12 +52,18 @@ func (ctx *RunContext) DetectJLinkIfNeeded() {
 
 func (ctx *RunContext) Preflight() (TestResult, error) {
 	t0 := time.Now()
-	if err := PreflightProvisioningFor(ctx.JLink); err != nil {
-		return SetupResult("preflight", "FAIL",
-			err.Error(), int(time.Since(t0).Milliseconds())), err
+	id := ctx.Instruments.DUTIdentifier
+
+	if !id.IsProvisioned() {
+		ms := int(time.Since(t0).Milliseconds())
+		err := fmt.Errorf("device must be provisioned before running this phase")
+		return SetupResult("preflight", "FAIL", err.Error(), ms), err
+	}
+	serial := id.ReadSerial()
+	if ctx.Instruments.Programmer != nil {
+		ctx.Instruments.Programmer.Reset()
 	}
 	ms := int(time.Since(t0).Milliseconds())
-	serial := ReadUICRSerial(ctx.JLink)
 	return SetupMeasured("preflight", "PASS",
 		ms, 0, 10000, "ms",
 		fmt.Sprintf("Device provisioned — %s (J-Link: %s)", serial, ctx.JLink),
@@ -57,19 +71,19 @@ func (ctx *RunContext) Preflight() (TestResult, error) {
 }
 
 func (ctx *RunContext) Flash(app, net []byte) (TestResult, error) {
-	SetFirmware(app, net)
+	return ctx.flashWithInstruments(app, net)
+}
 
-	fmt.Printf("Flashing firmware...\n")
-	var flashArgs []string
-	if ctx.JLink != "" {
-		flashArgs = append(flashArgs, "--jlink", ctx.JLink)
-	}
-	if ctx.PreserveUICR {
-		flashArgs = append(flashArgs, "--preserve-uicr", "--no-recover")
+func (ctx *RunContext) flashWithInstruments(app, net []byte) (TestResult, error) {
+	fmt.Printf("Flashing firmware via %s...\n", ctx.Instruments.Programmer.Name())
+
+	opts := FlashOpts{
+		Recover:      !ctx.PreserveUICR,
+		PreserveUICR: ctx.PreserveUICR,
 	}
 
 	t0 := time.Now()
-	err := CmdFlash(flashArgs)
+	err := FlashWithInstruments(ctx.Instruments.Programmer, app, net, opts)
 	ms := int(time.Since(t0).Milliseconds())
 	sec := float64(ms) / 1000.0
 
@@ -80,9 +94,9 @@ func (ctx *RunContext) Flash(app, net []byte) (TestResult, error) {
 	}
 
 	fwSizeKB := len(app)/1024 + len(net)/1024
-	detail := fmt.Sprintf("%.1fs, APP+NET %dKB", sec, fwSizeKB)
+	detail := fmt.Sprintf("%.1fs, APP+NET %dKB via %s", sec, fwSizeKB, ctx.Instruments.Programmer.Name())
 	fmt.Println()
-	time.Sleep(1 * time.Second)
+	WaitAfterFlash()
 
 	return SetupMeasured("flash", "PASS",
 		sec, 0.1, 120.0, "seconds",
@@ -95,6 +109,18 @@ func (ctx *RunContext) ResolveUART() (TestResult, error) {
 	}
 
 	t0 := time.Now()
+
+	port := ctx.Instruments.UART.Port()
+	if port != "" {
+		ctx.UARTPort = port
+		ms := int(time.Since(t0).Milliseconds())
+		fmt.Printf("Instrument %s → UART: %s\n", ctx.Instruments.UART.Name(), ctx.UARTPort)
+		return SetupMeasured("uart", "PASS",
+			ms, 0, 5000, "ms",
+			fmt.Sprintf("%s @ %d baud via %s", ctx.UARTPort, ctx.Baud, ctx.Instruments.UART.Name()),
+			ms), nil
+	}
+
 	if ctx.JLink != "" {
 		resolved, err := ResolveJLinkUART(ctx.JLink)
 		if err != nil {
@@ -120,10 +146,14 @@ func (ctx *RunContext) ResolveUART() (TestResult, error) {
 }
 
 func (ctx *RunContext) RunUARTTest(cfg UARTConfig) ([]string, []TestResult, map[string]string, error) {
+	audio := ctx.Instruments.Audio
 	if runtime.GOOS == "darwin" {
+		if len(cfg.Commands) > 1 && len(cfg.AudioMap) > 0 {
+			return runPhaseTestPyUARTMulti(ctx.UARTPort, ctx.Baud, ctx.Timeout, cfg, audio)
+		}
 		return runPhaseTestPyUART(ctx.UARTPort, ctx.Baud, ctx.Timeout, cfg)
 	}
-	return runPhaseTestDirect(ctx.UARTPort, ctx.Baud, ctx.Timeout, cfg)
+	return runPhaseTestDirect(ctx.UARTPort, ctx.Baud, ctx.Timeout, cfg, audio)
 }
 
 func (ctx *RunContext) ExtractScripts(fsys embed.FS, prefix string) (string, func(), error) {
@@ -162,28 +192,23 @@ func (ctx *RunContext) ExtractScripts(fsys embed.FS, prefix string) (string, fun
 }
 
 func (ctx *RunContext) ReadUICRSerial() string {
-	return ReadUICRSerial(ctx.JLink)
+	return ctx.Instruments.DUTIdentifier.ReadSerial()
 }
 
 func (ctx *RunContext) ReadChipUID() string {
-	return ReadChipUID(ctx.JLink)
+	return ctx.Instruments.DUTIdentifier.ReadChipUID()
 }
 
 func (ctx *RunContext) ReadHWIDs() HardwareIDs {
-	hwIDs := HardwareIDs{}
-	if ctx.JLink == "" {
-		return hwIDs
-	}
-	hwIDs.ChipUID = ReadChipUID(ctx.JLink)
-	hwIDs.Serial = ReadUICRSerial(ctx.JLink)
-	ficr := ReadFICRInfo(ctx.JLink)
-	hwIDs.FICRPart = ficr.FICRPart
-	hwIDs.FICRVariant = ficr.FICRVariant
-	hwIDs.FICRPackage = ficr.FICRPackage
-	hwIDs.FlashKB = ficr.FlashKB
-	hwIDs.RAMKB = ficr.RAMKB
-	hwIDs.BTAddr = ficr.BTAddr
-	return hwIDs
+	return ctx.readHWIDsFromInstruments()
+}
+
+func (ctx *RunContext) readHWIDsFromInstruments() HardwareIDs {
+	id := ctx.Instruments.DUTIdentifier
+	ficr := id.ReadFICR()
+	ficr.ChipUID = id.ReadChipUID()
+	ficr.Serial = id.ReadSerial()
+	return ficr
 }
 
 func (ctx *RunContext) CreateRunDir(phaseID string) error {

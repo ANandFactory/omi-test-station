@@ -70,8 +70,14 @@ func GenerateSystemConfig(path string) error {
 	return os.WriteFile(path, []byte(b.String()), 0644)
 }
 
-func SystemStationEnv(runsDir, fwDir string) []string {
-	jlink, _ := DetectJLink()
+func SystemStationEnv(runsDir, fwDir string, ctx ...*RunContext) []string {
+	var jlink string
+	if len(ctx) > 0 && ctx[0] != nil && ctx[0].Instruments.Programmer != nil {
+		jlink = ctx[0].Instruments.Programmer.ProbeSerial()
+	}
+	if jlink == "" {
+		jlink, _ = DetectJLink()
+	}
 	env := os.Environ()
 	existing := map[string]bool{}
 	for _, e := range env {
@@ -106,7 +112,7 @@ func SystemStationEnv(runsDir, fwDir string) []string {
 	return env
 }
 
-func RunPythonScript(workspace, script string, scriptArgs []string, runsDir string) error {
+func RunPythonScript(workspace, script string, scriptArgs []string, runsDir string, ctx ...*RunContext) error {
 	scriptPath := filepath.Join(workspace, "scripts", script)
 	if _, err := os.Stat(scriptPath); err != nil {
 		return fmt.Errorf("script not found: %s", scriptPath)
@@ -117,12 +123,12 @@ func RunPythonScript(workspace, script string, scriptArgs []string, runsDir stri
 	cmd.Dir = workspace
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	cmd.Env = SystemStationEnv(runsDir, filepath.Join(workspace, "firmware"))
+	cmd.Env = SystemStationEnv(runsDir, filepath.Join(workspace, "firmware"), ctx...)
 
 	return cmd.Run()
 }
 
-func FlashGoldenBase(workspace, runDir string) error {
+func FlashGoldenBase(workspace, runDir string, ctx *RunContext) error {
 	os.MkdirAll(runDir, 0755)
 
 	fwDir := filepath.Join(workspace, "firmware", "golden-base")
@@ -142,40 +148,37 @@ func FlashGoldenBase(workspace, runDir string) error {
 	}
 	ver := filepath.Base(verDir)
 
-	var appHex, netHex string
+	var appHexPath, netHexPath string
 	filepath.Walk(verDir, func(p string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
 			return nil
 		}
 		name := info.Name()
 		if strings.HasSuffix(name, "_CPUNET.hex") {
-			netHex = p
+			netHexPath = p
 		} else if strings.HasSuffix(name, ".hex") && !strings.Contains(name, "CPUNET") {
-			appHex = p
+			appHexPath = p
 		}
 		return nil
 	})
-	if appHex == "" {
+	if appHexPath == "" {
 		return fmt.Errorf("no APP hex in %s", verDir)
 	}
 
-	jlink, _ := DetectJLink()
-	fmt.Printf("Flashing golden-base %s via J-Link...\n", ver)
-
+	prog := ctx.Instruments.Programmer
+	fmt.Printf("Flashing golden-base %s via %s...\n", ver, prog.Name())
 	t0 := time.Now()
-	if err := FlashDevice(jlink, appHex, netHex, true, false); err != nil {
+	if err := prog.Flash(appHexPath, netHexPath, FlashOpts{Recover: true}); err != nil {
 		dur := int(time.Since(t0).Milliseconds())
 		WriteFlashResult(runDir, "golden_base", ver, "FAIL", err.Error(), dur)
 		return err
 	}
-
 	fmt.Printf("  Waiting 15s for device to boot...\n")
 	time.Sleep(15 * time.Second)
-
 	dur := int(time.Since(t0).Milliseconds())
 	fmt.Printf("  Device should now be running golden-base %s\n", ver)
 	WriteFlashResult(runDir, "golden_base", ver, "PASS",
-		fmt.Sprintf("Flashed golden-base %s via J-Link + 15s boot settle", ver), dur)
+		fmt.Sprintf("Flashed golden-base %s via %s + 15s boot settle", ver, prog.Name()), dur)
 	return nil
 }
 
@@ -561,7 +564,7 @@ func RunSystemTest(ctx *RunContext, scriptsFS embed.FS, scriptsPrefix string, fi
 	absOutput, _ := filepath.Abs(ctx.OutputDir)
 
 	fmt.Println("--- [1/3] Flash Golden-Base ---")
-	goldenFlashErr := FlashGoldenBase(workspace, runDir)
+	goldenFlashErr := FlashGoldenBase(workspace, runDir, ctx)
 	if goldenFlashErr != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: golden-base flash failed: %v\n", goldenFlashErr)
 	}
@@ -572,7 +575,7 @@ func RunSystemTest(ctx *RunContext, scriptsFS embed.FS, scriptsPrefix string, fi
 		"--run-id", ctx.RunID,
 		"--fw-version", ver,
 	}
-	if err := RunPythonScript(workspace, "system_test_run.py", bleArgs, absOutput); err != nil {
+	if err := RunPythonScript(workspace, "system_test_run.py", bleArgs, absOutput, ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: production feature tests failed: %v\n", err)
 	}
 	fmt.Println()
@@ -592,7 +595,7 @@ func RunSystemTest(ctx *RunContext, scriptsFS embed.FS, scriptsPrefix string, fi
 		"--skip-flash",
 		"--run-id", ctx.RunID,
 	}
-	if err := RunPythonScript(workspace, "ota_test_run.py", otaArgs, absOutput); err != nil {
+	if err := RunPythonScript(workspace, "ota_test_run.py", otaArgs, absOutput, ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: OTA test failed: %v\n", err)
 	}
 	fmt.Println()

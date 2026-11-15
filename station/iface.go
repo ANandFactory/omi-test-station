@@ -9,12 +9,13 @@ type Phase interface {
 }
 
 type PhaseInfo struct {
-	ID         string
-	Name       string
-	FullName   string
-	Stage      string
-	Purpose    string
-	BinaryName string
+	ID           string
+	Name         string
+	FullName     string
+	Stage        string
+	Purpose      string
+	BinaryName   string
+	Capabilities Capabilities
 
 	AppHex     []byte
 	NetHex     []byte

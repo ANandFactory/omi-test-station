@@ -14,8 +14,9 @@ type AudioPlayback struct {
 }
 
 type AudioPlayer struct {
-	cmd     *exec.Cmd
-	tmpFile string
+	cmd        *exec.Cmd
+	tmpFile    string
+	instrument AudioOutput
 }
 
 func StartAudio(ap AudioPlayback) (*AudioPlayer, error) {
@@ -46,6 +47,13 @@ func (p *AudioPlayer) Stop() {
 	if p == nil {
 		return
 	}
+	if p.instrument != nil {
+		p.instrument.Stop()
+		if p.tmpFile != "" {
+			os.RemoveAll(p.tmpFile)
+		}
+		return
+	}
 	if p.cmd != nil && p.cmd.Process != nil {
 		p.cmd.Process.Kill()
 		p.cmd.Wait()
@@ -53,4 +61,30 @@ func (p *AudioPlayer) Stop() {
 	if p.tmpFile != "" {
 		os.RemoveAll(p.tmpFile)
 	}
+}
+
+// StartAudioWithInstrument plays audio through an AudioOutput instrument if available,
+// falling back to the direct afplay path.
+func StartAudioWithInstrument(ap AudioPlayback, audio AudioOutput) (*AudioPlayer, error) {
+	if audio == nil {
+		return StartAudio(ap)
+	}
+
+	tmpDir, err := os.MkdirTemp("", "omi-audio-*")
+	if err != nil {
+		return nil, fmt.Errorf("create temp dir: %w", err)
+	}
+
+	wavPath := filepath.Join(tmpDir, ap.Name)
+	if err := os.WriteFile(wavPath, ap.WAV, 0644); err != nil {
+		os.RemoveAll(tmpDir)
+		return nil, fmt.Errorf("write WAV: %w", err)
+	}
+
+	if err := audio.PlayFile(wavPath); err != nil {
+		os.RemoveAll(tmpDir)
+		return nil, fmt.Errorf("instrument play: %w", err)
+	}
+
+	return &AudioPlayer{instrument: audio, tmpFile: tmpDir}, nil
 }

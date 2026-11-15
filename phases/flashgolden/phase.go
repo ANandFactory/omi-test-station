@@ -29,6 +29,9 @@ func (p *flashGoldenPhase) Info() station.PhaseInfo {
 		Stage:      "flash-golden",
 		Purpose:    "Flash Golden — Production Firmware Flash",
 		BinaryName: "omi-flash-golden",
+		Capabilities: station.Capabilities{
+			Programmer: station.Required,
+		},
 		AppHex:     appHex,
 		NetHex:     netHex,
 		GoldenJSON: goldenJSON,

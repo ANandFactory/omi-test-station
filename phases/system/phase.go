@@ -27,6 +27,11 @@ func (p *systemPhase) Info() station.PhaseInfo {
 		Stage:      "system",
 		Purpose:    "System — BLE Feature Tests + OTA Validation",
 		BinaryName: "omi-system",
+		Capabilities: station.Capabilities{
+			Programmer:  station.Required,
+			BLE:         station.Required,
+			AudioOutput: station.Required,
+		},
 	}
 }
 

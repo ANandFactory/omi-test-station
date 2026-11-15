@@ -31,8 +31,14 @@ func (p *sltPhase) Info() station.PhaseInfo {
 		Stage:      "slt",
 		Purpose:    "SLT — Audio Path End-to-End (mic→SD, mic→BLE, SD→BLE)",
 		BinaryName: "omi-slt",
-		AppHex:     appHex,
-		NetHex:     netHex,
+		Capabilities: station.Capabilities{
+			Programmer:  station.Required,
+			UART:        station.Required,
+			BLE:         station.Required,
+			AudioOutput: station.Required,
+		},
+		AppHex: appHex,
+		NetHex: netHex,
 	}
 }
 
