@@ -76,7 +76,7 @@ func (a *AndroidAudioOutput) PlayFile(path string) error {
 		return fmt.Errorf("adb push %s: %w\n%s", name, err, out)
 	}
 
-	a.adb("shell", "settings", "put", "system", "volume_music_speaker", "12").Run()
+	a.adb("shell", "settings", "put", "system", "volume_music_speaker", "15").Run()
 
 	out, err := a.adb("shell", "am", "start",
 		"-a", "android.intent.action.VIEW",

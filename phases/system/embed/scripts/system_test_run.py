@@ -781,12 +781,15 @@ class SystemTestRun:
                             raise
                     else:
                         raise
-            capture.start()
-
-            print(f"  Playing speech + capturing {collect_s}s (wall-time)...")
             tone_proc = None
             if os.path.exists(SPEECH_WAV):
                 tone_proc = _start_audio_playback(SPEECH_WAV)
+                if AUDIO_BACKEND == "android":
+                    print("  Waiting for Android media player to start...")
+                    await asyncio.sleep(4)
+
+            capture.start()
+            print(f"  Capturing {collect_s}s of BLE audio (wall-time)...")
 
             await asyncio.sleep(collect_s)
 
@@ -1059,6 +1062,8 @@ class SystemTestRun:
             tone_proc = None
             if os.path.exists(SPEECH_WAV):
                 tone_proc = _start_audio_playback(SPEECH_WAV)
+                if AUDIO_BACKEND == "android":
+                    await asyncio.sleep(4)
             await asyncio.sleep(record_s)
             _stop_audio_playback(tone_proc)
             await asyncio.sleep(1)
