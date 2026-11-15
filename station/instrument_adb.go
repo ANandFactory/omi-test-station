@@ -173,7 +173,7 @@ type AndroidCamera struct {
 }
 
 func NewAndroidCamera(serial string) *AndroidCamera {
-	return &AndroidCamera{serial: serial, apiPort: androidBLEAPIPort, CropPercent: 50}
+	return &AndroidCamera{serial: serial, apiPort: androidBLEAPIPort, CropPercent: 30}
 }
 
 func (c *AndroidCamera) Name() string { return "android-camera:" + c.adbTarget() }
