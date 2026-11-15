@@ -631,7 +631,46 @@ func RunSystemTest(ctx *RunContext, scriptsFS embed.FS, scriptsPrefix string, fi
 	fmt.Println()
 
 	fmt.Println("=== System Test Complete ===")
-	return nil, nil, nil
+
+	mergedResults, mergedMeta := readMergedSystemResults(runDir)
+	return mergedResults, mergedMeta, nil
+}
+
+func readMergedSystemResults(runDir string) ([]TestResult, map[string]string) {
+	data, err := os.ReadFile(filepath.Join(runDir, "system_results.json"))
+	if err != nil {
+		return nil, nil
+	}
+	var raw struct {
+		Results []json.RawMessage `json:"results"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, nil
+	}
+
+	var results []TestResult
+	for _, r := range raw.Results {
+		var t TestResult
+		if err := json.Unmarshal(r, &t); err == nil {
+			results = append(results, t)
+		}
+	}
+
+	meta := map[string]string{}
+	mdata, err := os.ReadFile(filepath.Join(runDir, "manifest.json"))
+	if err == nil {
+		var m map[string]interface{}
+		if err := json.Unmarshal(mdata, &m); err == nil {
+			if fw, ok := m["firmware"].(string); ok {
+				meta["fw"] = fw
+			}
+			if did, ok := m["device_id"].(string); ok {
+				meta["device_id"] = did
+			}
+		}
+	}
+
+	return results, meta
 }
 
 func CheckSystemDeps() {

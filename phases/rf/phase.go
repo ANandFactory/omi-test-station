@@ -127,8 +127,9 @@ func (p *rfPhase) runBLESuite(ctx *station.RunContext) ([]station.TestResult, er
 		return nil, fmt.Errorf("ble_mfg_suite.py not found in %s", scriptsDir)
 	}
 
-	jsonFile := filepath.Join(ctx.RunDir, "ble_mfg_suite.json")
-	htmlFile := filepath.Join(ctx.RunDir, "ble_mfg_suite.html")
+	absRunDir, _ := filepath.Abs(ctx.RunDir)
+	jsonFile := filepath.Join(absRunDir, "ble_mfg_suite.json")
+	htmlFile := filepath.Join(absRunDir, "ble_mfg_suite.html")
 
 	args := []string{
 		"-I", suitePath,

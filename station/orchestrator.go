@@ -294,6 +294,15 @@ func parseRunFlags(args []string) *RunContext {
 			os.Exit(1)
 		}
 		ctx.Instruments = set
+		if cfg.Station.ID != "" && StationID == "" {
+			StationID = cfg.Station.ID
+		}
+		if cfg.Station.Location != "" && StationLocation == "" {
+			StationLocation = cfg.Station.Location
+		}
+		if cfg.Station.Operator != "" && StationOperator == "" {
+			StationOperator = cfg.Station.Operator
+		}
 	} else {
 		reg := NewRegistry()
 		ctx.Instruments = reg.FromRunContext(ctx)
