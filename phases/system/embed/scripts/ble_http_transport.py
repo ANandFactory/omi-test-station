@@ -1,7 +1,8 @@
-"""BLE transport via companion app HTTP API.
+"""BLE transport via companion app HTTP + WebSocket API.
 
 Drop-in replacement for bleak when BLE_BACKEND=http. Routes all BLE
-operations through the companion app on Android (HTTP server on port 8585).
+operations through the companion app on Android. Notifications use
+WebSocket (ws://localhost:PORT/ble/ws?handle=X) for real-time push.
 
 Usage:
     import os
@@ -13,8 +14,12 @@ Usage:
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
+import socket
+import struct
+import threading
 import urllib.request
 import urllib.error
 from dataclasses import dataclass, field
@@ -118,8 +123,88 @@ class _ServiceCollection:
         return None
 
 
+class _WebSocketClient:
+    """Minimal WebSocket client using stdlib only."""
+
+    def __init__(self, host, port, path):
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._sock.connect((host, port))
+        self._handshake(host, port, path)
+        self._closed = False
+
+    def _handshake(self, host, port, path):
+        key = base64.b64encode(os.urandom(16)).decode()
+        req = (
+            f"GET {path} HTTP/1.1\r\n"
+            f"Host: {host}:{port}\r\n"
+            f"Upgrade: websocket\r\n"
+            f"Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            f"Sec-WebSocket-Version: 13\r\n"
+            f"\r\n"
+        )
+        self._sock.sendall(req.encode())
+        resp = b""
+        while b"\r\n\r\n" not in resp:
+            chunk = self._sock.recv(4096)
+            if not chunk:
+                raise ConnectionError("WebSocket handshake failed")
+            resp += chunk
+        crlf = b"\r\n"
+        status_line = resp.split(crlf)[0]
+        if b"101" not in status_line:
+            raise ConnectionError(f"WebSocket upgrade rejected: {status_line.decode()}")
+
+    def recv(self):
+        b1 = self._recv_bytes(1)[0]
+        b2 = self._recv_bytes(1)[0]
+        opcode = b1 & 0x0F
+        if opcode == 0x08:
+            self._closed = True
+            return None
+        length = b2 & 0x7F
+        if length == 126:
+            length = struct.unpack(">H", self._recv_bytes(2))[0]
+        elif length == 127:
+            length = struct.unpack(">Q", self._recv_bytes(8))[0]
+        payload = self._recv_bytes(length)
+        if opcode == 0x09:
+            self._send_pong(payload)
+            return self.recv()
+        return payload.decode()
+
+    def _recv_bytes(self, n):
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = self._sock.recv(n - len(buf))
+            if not chunk:
+                raise ConnectionError("WebSocket connection closed")
+            buf += chunk
+        return bytes(buf)
+
+    def _send_pong(self, payload):
+        frame = bytearray([0x8A, len(payload) | 0x80])
+        mask = os.urandom(4)
+        frame += mask
+        frame += bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self._sock.sendall(frame)
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            try:
+                close_frame = bytearray([0x88, 0x80]) + os.urandom(4)
+                self._sock.sendall(close_frame)
+            except Exception:
+                pass
+            try:
+                self._sock.close()
+            except Exception:
+                pass
+
+
 class BleakClient:
-    """HTTP-backed BLE client matching bleak's BleakClient interface."""
+    """HTTP + WebSocket backed BLE client matching bleak's BleakClient interface."""
 
     def __init__(self, address_or_device, timeout=30, **kwargs):
         if isinstance(address_or_device, _BLEDevice):
@@ -132,7 +217,10 @@ class BleakClient:
         self._handle = None
         self._mtu = 23
         self._services_cache = None
-        self._notify_tasks = {}
+        self._ws = None
+        self._ws_thread = None
+        self._notify_callbacks = {}
+        self._ws_running = False
 
     @property
     def is_connected(self):
@@ -156,12 +244,11 @@ class BleakClient:
         self._handle = result.get("handle", "default")
         self._mtu = result.get("mtu", 23)
         await self._discover_services()
+        self._start_ws()
 
     async def disconnect(self):
         if self._handle:
-            for task in self._notify_tasks.values():
-                task.cancel()
-            self._notify_tasks.clear()
+            self._stop_ws()
             try:
                 await asyncio.get_event_loop().run_in_executor(
                     None, lambda: _post("/ble/disconnect", {"handle": self._handle})
@@ -188,6 +275,52 @@ class BleakClient:
                 chars.append(_BLECharacteristic(uuid=c["uuid"], properties=props))
             services.append(_BLEService(uuid=svc["uuid"], characteristics=chars))
         self._services_cache = _ServiceCollection(services)
+
+    def _start_ws(self):
+        if self._ws_running:
+            return
+        try:
+            self._ws = _WebSocketClient("localhost", _HTTP_PORT, f"/ble/ws?handle={self._handle}")
+            self._ws_running = True
+            self._ws_thread = threading.Thread(target=self._ws_reader, daemon=True)
+            self._ws_thread.start()
+        except Exception as e:
+            self._ws = None
+            self._ws_running = False
+
+    def _stop_ws(self):
+        self._ws_running = False
+        self._notify_callbacks.clear()
+        if self._ws:
+            try:
+                self._ws.close()
+            except Exception:
+                pass
+            self._ws = None
+
+    def _ws_reader(self):
+        loop = None
+        try:
+            loop = asyncio.new_event_loop()
+        except Exception:
+            pass
+        while self._ws_running and self._ws:
+            try:
+                msg = self._ws.recv()
+                if msg is None:
+                    break
+                data = json.loads(msg)
+                uuid = data.get("uuid", "")
+                raw = base64.b64decode(data.get("data", ""))
+                for cb_uuid, cb in list(self._notify_callbacks.items()):
+                    if cb_uuid.lower() == uuid.lower() or cb_uuid == "*":
+                        try:
+                            cb(uuid, raw)
+                        except Exception:
+                            pass
+            except Exception:
+                break
+        self._ws_running = False
 
     async def read_gatt_char(self, uuid, **kwargs):
         if not self._handle:
@@ -220,26 +353,7 @@ class BleakClient:
             )
         except Exception as e:
             raise IOError(f"BLE notify enable failed: {e}")
-
-        async def _poll_notifications():
-            handle = self._handle
-            while self._handle == handle:
-                try:
-                    items = await asyncio.get_event_loop().run_in_executor(
-                        None, lambda: _get(
-                            f"/ble/notifications?handle={handle}&timeout_ms=5000",
-                            timeout=10
-                        )
-                    )
-                    for item in items:
-                        data = base64.b64decode(item["data"])
-                        callback(item.get("uuid", uuid), data)
-                except asyncio.CancelledError:
-                    break
-                except Exception:
-                    await asyncio.sleep(0.1)
-
-        self._notify_tasks[uuid] = asyncio.create_task(_poll_notifications())
+        self._notify_callbacks[uuid] = callback
 
     async def __aenter__(self):
         await self.connect()
