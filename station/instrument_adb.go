@@ -70,11 +70,15 @@ func (a *AndroidAudioOutput) PlayFile(path string) error {
 	a.Stop()
 
 	name := filepath.Base(path)
-	remotePath := androidTestDir + "/" + name
+	tmpPath := "/data/local/tmp/" + name
+	appAudioDir := "/data/data/com.anandfactory.omi/files/audio"
+	remotePath := appAudioDir + "/" + name
 
-	if out, err := a.adb("push", path, remotePath).CombinedOutput(); err != nil {
+	if out, err := a.adb("push", path, tmpPath).CombinedOutput(); err != nil {
 		return fmt.Errorf("adb push %s: %w\n%s", name, err, out)
 	}
+	a.adb("shell", "run-as", "com.anandfactory.omi", "mkdir", "-p", appAudioDir).Run()
+	a.adb("shell", "run-as", "com.anandfactory.omi", "cp", tmpPath, remotePath).Run()
 
 	a.adb("shell", "settings", "put", "system", "volume_music_speaker", "15").Run()
 
