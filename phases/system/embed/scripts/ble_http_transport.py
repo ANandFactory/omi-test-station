@@ -58,6 +58,16 @@ class _BLECharacteristic:
     uuid: str
     properties: list = field(default_factory=list)
 
+    def __str__(self):
+        return self.uuid
+
+
+def _to_uuid(uuid_or_char):
+    """Accept either a UUID string or a _BLECharacteristic and return the UUID string."""
+    if isinstance(uuid_or_char, _BLECharacteristic):
+        return uuid_or_char.uuid
+    return str(uuid_or_char)
+
 
 @dataclass
 class _BLEService:
@@ -113,6 +123,13 @@ class _ServiceCollection:
 
     def __len__(self):
         return len(self._services)
+
+    def get_service(self, uuid):
+        uuid_lower = uuid.lower()
+        for svc in self._services:
+            if svc.uuid.lower() == uuid_lower:
+                return svc
+        return None
 
     def get_characteristic(self, uuid):
         uuid_lower = uuid.lower()
@@ -322,9 +339,10 @@ class BleakClient:
                 break
         self._ws_running = False
 
-    async def read_gatt_char(self, uuid, **kwargs):
+    async def read_gatt_char(self, uuid_or_char, **kwargs):
         if not self._handle:
             raise ConnectionError("Not connected")
+        uuid = _to_uuid(uuid_or_char)
         try:
             result = await asyncio.get_event_loop().run_in_executor(
                 None, lambda: _post("/ble/read", {"handle": self._handle, "uuid": uuid})
@@ -333,9 +351,10 @@ class BleakClient:
             raise IOError(f"BLE read failed: {e}")
         return base64.b64decode(result["data"])
 
-    async def write_gatt_char(self, uuid, data, response=True, **kwargs):
+    async def write_gatt_char(self, uuid_or_char, data, response=True, **kwargs):
         if not self._handle:
             raise ConnectionError("Not connected")
+        uuid = _to_uuid(uuid_or_char)
         b64 = base64.b64encode(data).decode()
         try:
             await asyncio.get_event_loop().run_in_executor(
@@ -344,9 +363,10 @@ class BleakClient:
         except Exception as e:
             raise IOError(f"BLE write failed: {e}")
 
-    async def start_notify(self, uuid, callback, **kwargs):
+    async def start_notify(self, uuid_or_char, callback, **kwargs):
         if not self._handle:
             raise ConnectionError("Not connected")
+        uuid = _to_uuid(uuid_or_char)
         try:
             await asyncio.get_event_loop().run_in_executor(
                 None, lambda: _post("/ble/notify", {"handle": self._handle, "uuid": uuid})
