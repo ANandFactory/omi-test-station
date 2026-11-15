@@ -31,6 +31,7 @@ func (p *systemPhase) Info() station.PhaseInfo {
 			Programmer:  station.Required,
 			BLE:         station.Required,
 			AudioOutput: station.Required,
+			Camera:      station.Optional,
 		},
 	}
 }
@@ -39,7 +40,7 @@ func (p *systemPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error)
 	info := p.Info()
 	result := &station.PhaseResult{
 		Meta:       map[string]string{},
-		GroupOrder: []string{"Setup", "Firmware Flash", "BLE Radio", "Audio Pipeline", "Time Sync", "Battery", "OTA Firmware Update", "Teardown"},
+		GroupOrder: []string{"Setup", "Firmware Flash", "BLE Radio", "Audio Pipeline", "Time Sync", "Battery", "LED Visual", "OTA Firmware Update", "Teardown"},
 	}
 
 	ctx.DetectJLinkIfNeeded()
