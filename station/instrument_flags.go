@@ -361,15 +361,83 @@ func PrintDetectedInstruments(d DetectedInstruments) {
 
 	fmt.Println(strings.Repeat("─", 64))
 
-	// Suggest command
-	fmt.Println("\nQuick start:")
-	if d.CompanionApp != "" {
-		fmt.Println("  omi-system run --phone                 # use detected phone for BLE + speaker + camera")
-		fmt.Println("  omi-system run --phone --ble native    # phone speaker + camera, host BLE")
-	} else if d.HasBleak {
-		fmt.Println("  omi-system run                         # auto-detect (host BLE + speakers)")
-	}
+	// Recommend the best combo based on detected hardware
+	fmt.Println("\nRecommended setup:")
+
+	var flags []string
+	var reasons []string
+
+	// Programmer
 	if len(d.JLinkProbes) == 1 {
-		fmt.Printf("  omi-fct run                            # auto-detect J-Link %s\n", d.JLinkProbes[0])
+		reasons = append(reasons, fmt.Sprintf("J-Link %s detected", d.JLinkProbes[0]))
+	} else if len(d.JLinkProbes) > 1 {
+		flags = append(flags, fmt.Sprintf("--programmer jlink:%s", d.JLinkProbes[0]))
+		reasons = append(reasons, fmt.Sprintf("%d J-Link probes — using first (%s)", len(d.JLinkProbes), d.JLinkProbes[0]))
 	}
+
+	// BLE: prefer android:http when companion app is running (more reliable in factory)
+	if d.CompanionApp != "" {
+		reasons = append(reasons, "BLE via companion app (real Android BLE stack, no host pairing needed)")
+	} else if d.HasBleak {
+		flags = append(flags, "--ble native")
+		reasons = append(reasons, "BLE via host Bluetooth (bleak)")
+	}
+
+	// Speaker: prefer android when phone is connected (audio near DUT)
+	if d.AndroidPhone != "" {
+		reasons = append(reasons, "Speaker via phone (audio source close to DUT microphone)")
+	} else if d.HasAfplay {
+		flags = append(flags, "--speaker native")
+		reasons = append(reasons, "Speaker via host (afplay)")
+	}
+
+	// Camera: only android for now
+	if d.CompanionApp != "" {
+		reasons = append(reasons, "Camera via companion app")
+	}
+
+	// Build the recommended command
+	if d.CompanionApp != "" {
+		// Phone with companion app = best setup: --phone covers BLE + speaker + camera
+		cmd := "  omi-system run --phone"
+		if len(flags) > 0 {
+			cmd += " " + strings.Join(flags, " ")
+		}
+		fmt.Println(cmd)
+		fmt.Println()
+		fmt.Println("  Why this combo:")
+		for _, r := range reasons {
+			fmt.Printf("    • %s\n", r)
+		}
+	} else if d.AndroidPhone != "" {
+		// Phone without companion app — can still use ADB for audio
+		cmd := "  omi-system run --speaker android:adb"
+		if len(flags) > 0 {
+			cmd += " " + strings.Join(flags, " ")
+		}
+		fmt.Println(cmd)
+		fmt.Println()
+		fmt.Println("  Why this combo:")
+		for _, r := range reasons {
+			fmt.Printf("    • %s\n", r)
+		}
+		fmt.Println("    ⚠ Companion app not running — start it for BLE + camera support")
+	} else {
+		// No phone — host-only setup
+		cmd := "  omi-system run"
+		if len(flags) > 0 {
+			cmd += " " + strings.Join(flags, " ")
+		}
+		fmt.Println(cmd)
+		fmt.Println()
+		fmt.Println("  Why this combo:")
+		if len(reasons) > 0 {
+			for _, r := range reasons {
+				fmt.Printf("    • %s\n", r)
+			}
+		} else {
+			fmt.Println("    • No instruments detected — connect J-Link and/or Android phone")
+		}
+	}
+	fmt.Println()
 }
