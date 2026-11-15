@@ -1,4 +1,4 @@
-package com.omi.companion
+package com.anandfactory.omi
 
 import android.app.Notification
 import android.app.NotificationChannel
