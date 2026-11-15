@@ -1017,6 +1017,11 @@ Examples:
 `, binaryName)
 }
 
+// ensureDebugAccessAfterProvision unconditionally recovers the device after
+// Provision to disable APPROTECT, then restores the UICR serial. Firmware hex
+// files include UICR entries that re-enable APPROTECT on boot — the timing of
+// enforcement is unpredictable, so we always recover rather than trying to
+// detect whether APPROTECT is active.
 func ensureDebugAccessAfterProvision(ctx *RunContext, serial string) {
 	jlink := ctx.JLink
 	if jlink == "" {
@@ -1027,24 +1032,18 @@ func ensureDebugAccessAfterProvision(ctx *RunContext, serial string) {
 		jlink = detected
 	}
 
-	// Check if APPROTECT is blocking reads
-	if checkProvisionedUICR(jlink) {
-		return // UICR readable, no APPROTECT issue
-	}
-
-	fmt.Println("\n  [pipeline] APPROTECT enabled after provision — recovering device...")
+	fmt.Println("\n  [pipeline] Recovering device to ensure debug access for subsequent phases...")
 	KillJLink()
 
+	// Only recover the application core. On nRF5340, ERASEALL via any core's
+	// CTRL-AP erases flash+UICR for BOTH cores. Recovering the net core after
+	// the app core would re-erase the app core's UICR, destroying our serial.
+	// The net core's APPROTECT is handled by FlashDevice's per-core fallback.
 	out, err := RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", "CP_APPLICATION", "--snr", jlink)
 	KillJLink()
 	if err != nil {
 		fmt.Printf("  [pipeline] WARNING: recover failed: %v\n%s\n", err, out)
 		return
-	}
-	out, err = RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", "CP_NETWORK", "--snr", jlink)
-	KillJLink()
-	if err != nil {
-		fmt.Printf("  [pipeline] WARNING: recover net core failed: %v\n%s\n", err, out)
 	}
 
 	fmt.Printf("  [pipeline] Restoring UICR serial: %s\n", serial)

@@ -199,11 +199,8 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 					if recoverErr != nil {
 						return fmt.Errorf("recover for APPROTECT: %w\nOutput: %s", recoverErr, recoverOut)
 					}
-					// Also recover network core if needed
-					if hasNetHex && t.coproc == "CP_APPLICATION" {
-						RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", "CP_NETWORK", "--snr", serial)
-						KillJLink()
-					}
+					// nRF5340 ERASEALL via any core's CTRL-AP erases flash+UICR for
+					// BOTH cores, so no separate net core recovery is needed.
 					recoveredForAPROTECT = true
 					// Flash with chiperase now (UICR already saved, will restore after)
 					out2, err2 := RunNrfjprog("--program", t.hex, "-f", "NRF53",
