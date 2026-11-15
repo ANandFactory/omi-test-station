@@ -607,6 +607,9 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			if failedAt < 0 {
 				failedAt = i
 			}
+			if err != nil {
+				fmt.Printf("  %s ERROR: %v\n", info.Name, err)
+			}
 			if ctx.ContinueOnFail {
 				fmt.Printf("  %s FAILED — continuing (--continue-on-fail).\n\n", info.Name)
 			} else {

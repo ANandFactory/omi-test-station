@@ -48,6 +48,12 @@ func EnsureCompanionApp(phoneSerial string) error {
 			return fmt.Errorf("upgrade companion APK: %w", err)
 		}
 		fmt.Printf("  [companion] Upgraded to %s\n", CompanionVersion)
+	} else if CompanionAPKHash != "" && !apkHashMatches(adb) {
+		fmt.Printf("  [companion] APK hash changed — reinstalling v%s...\n", installedVersion)
+		if err := installAPK(adb); err != nil {
+			return fmt.Errorf("reinstall companion APK: %w", err)
+		}
+		fmt.Printf("  [companion] Reinstalled v%s\n", CompanionVersion)
 	} else {
 		fmt.Printf("  [companion] Already installed (v%s)\n", installedVersion)
 	}
@@ -122,6 +128,18 @@ func installAPK(adb func(...string) *exec.Cmd) error {
 		return fmt.Errorf("%w\n%s", err, out)
 	}
 	return nil
+}
+
+func apkHashMatches(adb func(...string) *exec.Cmd) bool {
+	out, err := adb("shell", "sha256sum", "/data/app/*/"+companionPackage+"-*/base.apk").CombinedOutput()
+	if err != nil {
+		return false
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) == 0 {
+		return false
+	}
+	return fields[0] == CompanionAPKHash
 }
 
 // CompanionAPKSize returns the size of the embedded APK.

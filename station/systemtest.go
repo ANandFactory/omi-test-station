@@ -199,9 +199,11 @@ func FlashGoldenBase(workspace, runDir string, ctx *RunContext) error {
 	prog := ctx.Instruments.Programmer
 	fmt.Printf("Flashing golden-base %s via %s...\n", ver, prog.Name())
 	t0 := time.Now()
-	// Full clean flash: recover + chiperase ensures completely fresh state
-	// (MCUboot, app, net, NVS all wiped). BLE activation must happen after.
-	if err := prog.Flash(appHexPath, netHexPath, FlashOpts{Recover: true}); err != nil {
+	opts := FlashOpts{Recover: true}
+	if ctx.PreserveUICR || ctx.Pipeline {
+		opts = FlashOpts{Recover: false, PreserveUICR: true}
+	}
+	if err := prog.Flash(appHexPath, netHexPath, opts); err != nil {
 		dur := int(time.Since(t0).Milliseconds())
 		WriteFlashResult(runDir, "golden_base", ver, "FAIL", err.Error(), dur)
 		return err
