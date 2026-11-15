@@ -526,14 +526,21 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 	deviceID := ctx.DutID
 	serialNumber := ""
 
-	// Check if any phase discovered a device identity
+	// Check if any phase discovered a device identity.
+	// Prefer provision_serial (from Provision API) over device_id (chip UID from firmware).
 	for _, r := range runs {
 		if r.Result == nil {
 			continue
 		}
-		if id, ok := r.Result.Meta["device_id"]; ok && id != "" {
-			deviceID = id
+		if id, ok := r.Result.Meta["provision_serial"]; ok && id != "" {
 			serialNumber = id
+			deviceID = id
+		}
+		if serialNumber == "" {
+			if id, ok := r.Result.Meta["device_id"]; ok && id != "" {
+				deviceID = id
+				serialNumber = id
+			}
 		}
 	}
 

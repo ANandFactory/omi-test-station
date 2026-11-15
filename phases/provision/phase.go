@@ -91,7 +91,7 @@ func runProvision(ctx *station.RunContext, scriptsDir string) ([]station.TestRes
 		fmt.Printf("  Status:    new device — provisioning via platform API\n\n")
 	}
 
-	pyRunsDir := filepath.Dir(ctx.RunDir)
+	pyRunsDir, _ := filepath.Abs(filepath.Dir(ctx.RunDir))
 	scriptPath := filepath.Join(scriptsDir, "provision.py")
 	pyArgs := []string{"-I", scriptPath}
 
