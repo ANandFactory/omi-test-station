@@ -221,18 +221,15 @@ func (c *AndroidCamera) CaptureToFile(path string) error {
 	if err == nil {
 		defer resp.Body.Close()
 		if resp.StatusCode == http.StatusOK {
-			c.adb("pull", remotePath, path).Run()
+			out, pullErr := c.adb("pull", remotePath, path).CombinedOutput()
+			if pullErr != nil {
+				return fmt.Errorf("adb pull capture: %w\n%s", pullErr, out)
+			}
 			return nil
 		}
 	}
 
-	// Fallback: screencap (captures screen, not camera — useful for UI verification)
-	c.adb("shell", "screencap", "-p", remotePath).Run()
-	out, err := c.adb("pull", remotePath, path).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("adb pull capture: %w\n%s", err, out)
-	}
-	return nil
+	return fmt.Errorf("companion app not reachable on port %d — camera capture requires the companion app running on the phone", c.apiPort)
 }
 
 // AndroidBLEHost provides BLE operations via a companion HTTP API app on the phone.
