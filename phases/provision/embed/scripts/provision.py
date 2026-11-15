@@ -249,14 +249,17 @@ def main():
                         help="Skip recover (device already unlocked)")
     parser.add_argument("--dry-run", action="store_true",
                         help="Read UID and call API but don't write to UICR")
+    parser.add_argument("--local-serial", default=os.environ.get("OMI_LOCAL_SERIAL", ""),
+                        help="Skip API, write this serial directly (env: OMI_LOCAL_SERIAL)")
     args = parser.parse_args()
 
-    if not args.token:
-        parser.error("--token or OMI_AUTH_TOKEN required")
-    if not args.product_id:
-        parser.error("--product-id or OMI_PRODUCT_ID required")
-    if not args.revision_id:
-        parser.error("--revision-id or OMI_REVISION_ID required")
+    if not args.local_serial:
+        if not args.token:
+            parser.error("--token or OMI_AUTH_TOKEN required (or use --local-serial for dev)")
+        if not args.product_id:
+            parser.error("--product-id or OMI_PRODUCT_ID required")
+        if not args.revision_id:
+            parser.error("--revision-id or OMI_REVISION_ID required")
 
     ts_start = time.time()
     results = {"results": [], "summary": {"total": 0, "pass": 0, "fail": 0, "skip": 0}}
@@ -315,27 +318,35 @@ def main():
     else:
         step("read_ficr_info", True, "no extra FICR fields (non-blocking)")
 
-    # 3. Call provision API
+    # 3. Call provision API (or use local serial)
     station_id = os.environ.get("OMI_STATION_ID", "")
     print("\n[3/5] Provision device")
-    if station_id:
-        print(f"    Station: {station_id}")
-    resp, err = call_provision_api(
-        args.platform_url, args.token,
-        args.product_id, args.revision_id, chip_uid, ficr_hw,
-        station_id=station_id,
-    )
-    if not step("provision_api", resp is not None,
-                f"serial={resp['serial']}" if resp else err):
-        _save_results(results, ts_start, args)
-        sys.exit(1)
+    if args.local_serial:
+        serial = args.local_serial
+        device_id = f"local-{chip_uid}"
+        activation_code = ""
+        step("provision_api", True, f"local-serial={serial}")
+        print(f"    Mode: LOCAL (no API call)")
+    else:
+        if station_id:
+            print(f"    Station: {station_id}")
+        resp, err = call_provision_api(
+            args.platform_url, args.token,
+            args.product_id, args.revision_id, chip_uid, ficr_hw,
+            station_id=station_id,
+        )
+        if not step("provision_api", resp is not None,
+                    f"serial={resp['serial']}" if resp else err):
+            _save_results(results, ts_start, args)
+            sys.exit(1)
 
-    serial = resp["serial"]
-    device_id = resp["id"]
-    activation_code = resp.get("activation_code", "")
+        serial = resp["serial"]
+        device_id = resp["id"]
+        activation_code = resp.get("activation_code", "")
     print(f"    Serial:          {serial}")
     print(f"    Device ID:       {device_id}")
-    print(f"    Status:          {resp['status']}")
+    if not args.local_serial:
+        print(f"    Status:          {resp['status']}")
     if activation_code:
         print(f"    Activation Code: {activation_code}")
         print(f"    *** SAVE THIS — shown only once ***")

@@ -807,9 +807,10 @@ func cleanupJLinkProcesses() {
 	exec.Command("pkill", "-9", "-f", "nrfjprog").Run()
 	exec.Command("pkill", "-9", "-f", "jlinkarm").Run()
 	exec.Command("pkill", "-9", "-f", "JLinkGUIServer").Run()
-	time.Sleep(2 * time.Second)
+	time.Sleep(3 * time.Second)
 	exec.Command("nrfjprog", "--memrd", "0x00FF8200", "--n", "4").Run()
-	time.Sleep(1 * time.Second)
+	exec.Command("pkill", "-9", "-f", "jlinkarm").Run()
+	time.Sleep(2 * time.Second)
 }
 
 func formatPipelineDuration(d time.Duration) string {

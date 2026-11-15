@@ -108,7 +108,13 @@ func runPhaseTestPyUART(port string, baud, timeoutSecs int, cfg UARTConfig) ([]s
 
 	pyScript := fmt.Sprintf(`
 import serial, time, sys
-s = serial.Serial(%q, %d, timeout=5)
+print("[pyuart] opening %s @ %d", file=sys.stderr, flush=True)
+try:
+    s = serial.Serial(%q, %d, timeout=5)
+except Exception as e:
+    print(f"[pyuart] OPEN FAILED: {e}", file=sys.stderr, flush=True)
+    sys.exit(1)
+print("[pyuart] port open, sending command", file=sys.stderr, flush=True)
 time.sleep(0.5)
 s.read(s.in_waiting)
 s.write(b'\r\n')
@@ -116,17 +122,20 @@ time.sleep(0.3)
 s.read(s.in_waiting)
 s.write((%q + '\n').encode())
 deadline = time.time() + %d
+total_bytes = 0
 while time.time() < deadline:
     chunk = s.read(4096)
     if chunk:
+        total_bytes += len(chunk)
         sys.stdout.buffer.write(chunk)
         sys.stdout.buffer.flush()
         if b'%s' in chunk:
             break
     else:
         time.sleep(0.1)
+print(f"[pyuart] done, {total_bytes} bytes read", file=sys.stderr, flush=True)
 s.close()
-`, port, baud, cmd, timeoutSecs, cfg.EndPrefix)
+`, port, baud, port, baud, cmd, timeoutSecs, cfg.EndPrefix)
 
 	pyCmd := exec.Command("python3", "-I", "-c", pyScript)
 	stdout, err := pyCmd.StdoutPipe()
