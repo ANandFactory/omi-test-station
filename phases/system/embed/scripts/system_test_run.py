@@ -388,22 +388,28 @@ class SystemTestRun:
         return False
 
     async def _refresh_address(self):
-        """Re-scan BLE to get a fresh CoreBluetooth UUID (macOS drops cached UUIDs after disconnect)."""
+        """Re-scan BLE to get a fresh address (macOS drops cached UUIDs after disconnect)."""
         from ble_compat import BleakScanner
-        candidates = {}
-        def cb(device, ad):
-            adv_name = getattr(ad, 'local_name', None)
-            name = adv_name or device.name
-            if name and name in PRODUCTION_BLE_NAMES:
-                candidates[device.address] = device
-        scanner = BleakScanner(detection_callback=cb)
-        await scanner.start()
-        deadline = time.time() + 12
-        while time.time() < deadline and not candidates:
-            await asyncio.sleep(0.3)
-        if candidates:
-            await asyncio.sleep(2)
-        await scanner.stop()
+
+        if os.environ.get("BLE_BACKEND") == "http":
+            devices = await BleakScanner.discover(timeout=12)
+            candidates = {d.address: d for d in devices if d.name and d.name in PRODUCTION_BLE_NAMES}
+        else:
+            candidates = {}
+            def cb(device, ad):
+                adv_name = getattr(ad, 'local_name', None)
+                name = adv_name or device.name
+                if name and name in PRODUCTION_BLE_NAMES:
+                    candidates[device.address] = device
+            scanner = BleakScanner(detection_callback=cb)
+            await scanner.start()
+            deadline = time.time() + 12
+            while time.time() < deadline and not candidates:
+                await asyncio.sleep(0.3)
+            if candidates:
+                await asyncio.sleep(2)
+            await scanner.stop()
+
         found = None
         for dev in candidates.values():
             if dev.name == "Omi":
@@ -524,23 +530,30 @@ class SystemTestRun:
         candidates = {}
         rejected = {}
 
-        def cb(device, advertisement_data):
-            # Prefer advertisement_data.local_name (from actual BLE packet)
-            # over device.name (may be stale macOS CoreBluetooth cache)
-            adv_name = getattr(advertisement_data, 'local_name', None)
-            name = adv_name or device.name
-            if name and "Omi" in name:
-                if name in PRODUCTION_BLE_NAMES:
-                    candidates[device.address] = (device, advertisement_data)
-                elif device.address not in candidates:
-                    rejected[device.address] = name
+        if os.environ.get("BLE_BACKEND") == "http":
+            devices = await BleakScanner.discover(timeout=30)
+            for dev in devices:
+                if dev.name and "Omi" in dev.name:
+                    if dev.name in PRODUCTION_BLE_NAMES:
+                        candidates[dev.address] = (dev, None)
+                    elif dev.address not in candidates:
+                        rejected[dev.address] = dev.name
+        else:
+            def cb(device, advertisement_data):
+                adv_name = getattr(advertisement_data, 'local_name', None)
+                name = adv_name or device.name
+                if name and "Omi" in name:
+                    if name in PRODUCTION_BLE_NAMES:
+                        candidates[device.address] = (device, advertisement_data)
+                    elif device.address not in candidates:
+                        rejected[device.address] = name
 
-        scanner = BleakScanner(detection_callback=cb)
-        await scanner.start()
-        deadline = time.time() + 30
-        while time.time() < deadline and not candidates:
-            await asyncio.sleep(0.3)
-        await scanner.stop()
+            scanner = BleakScanner(detection_callback=cb)
+            await scanner.start()
+            deadline = time.time() + 30
+            while time.time() < deadline and not candidates:
+                await asyncio.sleep(0.3)
+            await scanner.stop()
 
         if rejected:
             print(f"  Rejected non-production devices: {', '.join(rejected.values())}")
@@ -548,7 +561,7 @@ class SystemTestRun:
         found = None
         adv_data = None
         for _, (dev, adv) in candidates.items():
-            adv_name = getattr(adv, 'local_name', None)
+            adv_name = getattr(adv, 'local_name', None) if adv else None
             name = adv_name or dev.name
             if name == "Omi":
                 found, adv_data = dev, adv
@@ -599,16 +612,22 @@ class SystemTestRun:
                     # Re-scan to get fresh BLEDevice
                     from ble_compat import BleakScanner as _BS
                     _cands = {}
-                    def _rcb(dev, ad):
-                        n = getattr(ad, 'local_name', None) or dev.name
-                        if n and n in PRODUCTION_BLE_NAMES:
-                            _cands[dev.address] = dev
-                    _sc = _BS(detection_callback=_rcb)
-                    await _sc.start()
-                    _dl = time.time() + 12
-                    while time.time() < _dl and not _cands:
-                        await asyncio.sleep(0.3)
-                    await _sc.stop()
+                    if os.environ.get("BLE_BACKEND") == "http":
+                        _devs = await _BS.discover(timeout=12)
+                        for _d in _devs:
+                            if _d.name and _d.name in PRODUCTION_BLE_NAMES:
+                                _cands[_d.address] = _d
+                    else:
+                        def _rcb(dev, ad):
+                            n = getattr(ad, 'local_name', None) or dev.name
+                            if n and n in PRODUCTION_BLE_NAMES:
+                                _cands[dev.address] = dev
+                        _sc = _BS(detection_callback=_rcb)
+                        await _sc.start()
+                        _dl = time.time() + 12
+                        while time.time() < _dl and not _cands:
+                            await asyncio.sleep(0.3)
+                        await _sc.stop()
                     for _d in _cands.values():
                         if _d.name == "Omi":
                             found = _d; break

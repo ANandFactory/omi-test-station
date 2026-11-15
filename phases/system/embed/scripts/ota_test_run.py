@@ -203,23 +203,29 @@ def flash_version(version):
 async def ble_find_device(timeout=BLE_SCAN_TIMEOUT):
     """Scan BLE for Omi device. Prefers production names over FCT/test names."""
     from ble_compat import BleakScanner
-    candidates = []
 
-    def cb(device, ad):
-        if device.name and BLE_DEVICE_NAME in device.name:
-            candidates.append(device)
+    if os.environ.get("BLE_BACKEND") == "http":
+        devices = await BleakScanner.discover(timeout=timeout)
+        candidates = [d for d in devices if d.name and BLE_DEVICE_NAME in d.name]
+    else:
+        candidates = []
 
-    scanner = BleakScanner(detection_callback=cb)
-    await scanner.start()
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        await asyncio.sleep(0.3)
-        if candidates:
-            for c in candidates:
-                if c.name in ("Omi", "Omi CV1"):
-                    await scanner.stop()
-                    return c
-    await scanner.stop()
+        def cb(device, ad):
+            if device.name and BLE_DEVICE_NAME in device.name:
+                candidates.append(device)
+
+        scanner = BleakScanner(detection_callback=cb)
+        await scanner.start()
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            await asyncio.sleep(0.3)
+            if candidates:
+                for c in candidates:
+                    if c.name in ("Omi", "Omi CV1"):
+                        await scanner.stop()
+                        return c
+        await scanner.stop()
+
     if not candidates:
         return None
     for c in candidates:
@@ -248,7 +254,9 @@ def _ble_peer_name():
             port = os.environ.get("BLE_HTTP_PORT", "8585")
             import urllib.request, json as _json
             resp = urllib.request.urlopen(f"http://localhost:{port}/ble/scan?timeout=8", timeout=15)
-            devices = _json.loads(resp.read()).get("devices", [])
+            devices = _json.loads(resp.read())
+            if isinstance(devices, dict):
+                devices = devices.get("devices", [])
             for d in devices:
                 n = d.get("name", "")
                 if n == "Omi" or n == "Omi CV1":
