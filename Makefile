@@ -183,12 +183,12 @@ companion-version:
 
 companion-build:
 	@echo "Building companion APK on VPS..."
-	ssh vps "cd /home/claude/git/omi-test-station.git && \
-		git archive HEAD companion/android | tar -xf - -C /tmp/companion-build-$$$$ && \
-		cd /tmp/companion-build-$$$$/companion/android && \
-		ANDROID_HOME=~/Android/Sdk JAVA_HOME=~/tools/jdk-21.0.6+7 ./gradlew assembleDebug && \
-		cat app/build/outputs/apk/debug/app-debug.apk" > /tmp/omi-companion-new.apk
-	@mv /tmp/omi-companion-new.apk $(COMPANION_SRC)/omi-companion-debug.apk
+	ssh vps 'rm -rf /tmp/companion-build && \
+		git clone /home/claude/git/omi-test-station.git /tmp/companion-build/repo && \
+		cd /tmp/companion-build/repo/companion/android && \
+		JAVA_HOME=~/tools/jdk-21.0.6+7 ~/tools/gradle-8.5/bin/gradle wrapper && \
+		ANDROID_HOME=~/Android/Sdk JAVA_HOME=~/tools/jdk-21.0.6+7 ./gradlew assembleDebug'
+	scp vps:/tmp/companion-build/repo/companion/android/app/build/outputs/apk/debug/app-debug.apk $(COMPANION_SRC)/omi-companion-debug.apk
 	@echo "Built: $(COMPANION_SRC)/omi-companion-debug.apk ($$(du -h $(COMPANION_SRC)/omi-companion-debug.apk | cut -f1))"
 	$(MAKE) companion-embed
 

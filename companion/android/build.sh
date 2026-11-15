@@ -52,10 +52,10 @@ if [ "${1:-}" = "install" ]; then
     done
 
     for perm in ACCESS_FINE_LOCATION BLUETOOTH_SCAN BLUETOOTH_CONNECT CAMERA POST_NOTIFICATIONS; do
-        adb "${ADB_ARGS[@]}" shell pm grant com.omi.companion "android.permission.$perm" 2>/dev/null || true
+        adb "${ADB_ARGS[@]}" shell pm grant com.anandfactory.omi "android.permission.$perm" 2>/dev/null || true
     done
 
     echo "Launching..."
-    adb "${ADB_ARGS[@]}" shell am start -n com.omi.companion/.MainActivity
+    adb "${ADB_ARGS[@]}" shell am start -n com.anandfactory.omi/.MainActivity
     echo "Done. Server on port 8585."
 fi
