@@ -80,9 +80,22 @@ class BleManager(private val context: Context) {
 
     fun connect(address: String): ConnectResult {
         val device = adapter.getRemoteDevice(address)
+
+        // Clear cached bond/GATT data — after firmware reflash, Android
+        // caches stale GATT handles that cause service discovery to fail
+        try {
+            device.javaClass.getMethod("removeBond").invoke(device)
+            Thread.sleep(200)
+        } catch (_: Exception) {}
+
         val conn = GattConnection()
         val gatt = device.connectGatt(context, false, conn.callback, BluetoothDevice.TRANSPORT_LE)
         conn.gatt = gatt
+
+        // Clear GATT cache via hidden refresh() API
+        try {
+            gatt.javaClass.getMethod("refresh").invoke(gatt)
+        } catch (_: Exception) {}
 
         if (!conn.connectLatch.await(15, TimeUnit.SECONDS)) {
             gatt.close()
