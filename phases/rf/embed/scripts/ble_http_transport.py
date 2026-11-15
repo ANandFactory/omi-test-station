@@ -363,6 +363,10 @@ class BleakClient:
         except Exception as e:
             raise IOError(f"BLE write failed: {e}")
 
+    async def stop_notify(self, uuid_or_char, **kwargs):
+        uuid = _to_uuid(uuid_or_char)
+        self._notify_callbacks.pop(uuid, None)
+
     async def start_notify(self, uuid_or_char, callback, **kwargs):
         if not self._handle:
             raise ConnectionError("Not connected")
