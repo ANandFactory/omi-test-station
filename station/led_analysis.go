@@ -70,77 +70,71 @@ func CaptureAndDecode(cam Camera, path string) (image.Image, error) {
 }
 
 func maxColorChannel(dr, dg, db int) string {
-	if dr >= dg && dr >= db {
-		return "R"
+	ar, ag, ab := dr, dg, db
+	if ar < 0 {
+		ar = -ar
 	}
-	if dg >= dr && dg >= db {
+	if ag < 0 {
+		ag = -ag
+	}
+	if ab < 0 {
+		ab = -ab
+	}
+	if ab > ar && ab > ag {
+		return "B"
+	}
+	if ag > ar && ag > ab {
 		return "G"
 	}
-	return "B"
+	if ar > ag && ar > ab {
+		return "R"
+	}
+	if dr > dg && dr > db {
+		return "R"
+	}
+	if dg > dr && dg > db {
+		return "G"
+	}
+	if db > dr && db > dg {
+		return "B"
+	}
+	return "R"
 }
 
-// FindBrightestROI scans for the image region with the largest brightness
-// change between baseline and frame. Divides the image into an 8x6 grid and
-// returns the average RGB of both baseline and frame at the cell with
-// maximum brightness delta.
+// FindBrightestROI finds the LED region by locating the peak brightness delta
+// pixel, then averaging a small neighborhood around it. Works reliably
+// regardless of LED size or camera distance.
 func FindBrightestROI(baseline, frame image.Image) (baseR, baseG, baseB, frameR, frameG, frameB uint8) {
 	bounds := frame.Bounds()
 	w := bounds.Dx()
 	h := bounds.Dy()
 
-	const cols, rows = 8, 6
-	cellW := w / cols
-	cellH := h / rows
-
+	const stride = 4
 	bestDelta := 0.0
-	bestCX, bestCY := w/2, h/2
+	bestX := bounds.Min.X + w/2
+	bestY := bounds.Min.Y + h/2
 
-	for row := 0; row < rows; row++ {
-		for col := 0; col < cols; col++ {
-			x0 := bounds.Min.X + col*cellW
-			y0 := bounds.Min.Y + row*cellH
-			x1 := x0 + cellW
-			y1 := y0 + cellH
-
-			var bR, bG, bB, fR, fG, fB uint64
-			var n uint64
-			for y := y0; y < y1; y += 4 {
-				for x := x0; x < x1; x += 4 {
-					br, bg, bb, _ := baseline.At(x, y).RGBA()
-					fr, fg, fb, _ := frame.At(x, y).RGBA()
-					bR += uint64(br >> 8)
-					bG += uint64(bg >> 8)
-					bB += uint64(bb >> 8)
-					fR += uint64(fr >> 8)
-					fG += uint64(fg >> 8)
-					fB += uint64(fb >> 8)
-					n++
-				}
-			}
-			if n == 0 {
-				continue
-			}
-			dr := float64(fR)/float64(n) - float64(bR)/float64(n)
-			dg := float64(fG)/float64(n) - float64(bG)/float64(n)
-			db := float64(fB)/float64(n) - float64(bB)/float64(n)
-			delta := math.Sqrt(dr*dr + dg*dg + db*db)
-
+	for y := bounds.Min.Y; y < bounds.Max.Y; y += stride {
+		for x := bounds.Min.X; x < bounds.Max.X; x += stride {
+			br, bg, bb, _ := baseline.At(x, y).RGBA()
+			fr, fg, fb, _ := frame.At(x, y).RGBA()
+			dr := float64(fr>>8) - float64(br>>8)
+			dg := float64(fg>>8) - float64(bg>>8)
+			db := float64(fb>>8) - float64(bb>>8)
+			delta := dr*dr + dg*dg + db*db
 			if delta > bestDelta {
 				bestDelta = delta
-				bestCX = x0 + cellW/2
-				bestCY = y0 + cellH/2
+				bestX = x
+				bestY = y
 			}
 		}
 	}
 
-	radius := cellW / 2
-	if cellH/2 < radius {
-		radius = cellH / 2
-	}
+	const neighborhood = 16
 	var bsR, bsG, bsB, fsR, fsG, fsB uint64
 	var count uint64
-	for y := bestCY - radius; y <= bestCY+radius; y++ {
-		for x := bestCX - radius; x <= bestCX+radius; x++ {
+	for y := bestY - neighborhood; y <= bestY+neighborhood; y++ {
+		for x := bestX - neighborhood; x <= bestX+neighborhood; x++ {
 			if x < bounds.Min.X || x >= bounds.Max.X || y < bounds.Min.Y || y >= bounds.Max.Y {
 				continue
 			}

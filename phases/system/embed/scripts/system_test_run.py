@@ -357,7 +357,7 @@ class SystemTestRun:
         os.makedirs(run_dir, exist_ok=True)
 
     def _analyze_led_frame(self, baseline_path, frame_path):
-        """Compare baseline vs frame using 8x6 grid search. Returns analysis dict or None."""
+        """Find LED by peak pixel delta, then average a small neighborhood."""
         try:
             from PIL import Image
             import math
@@ -370,41 +370,63 @@ class SystemTestRun:
         fw, fh = frame_img.size
         w, h = min(bw, fw), min(bh, fh)
 
-        cols, rows_g = 8, 6
-        cw, ch = w // cols, h // rows_g
-        best_delta = 0.0
-        best_dr, best_dg, best_db = 0.0, 0.0, 0.0
+        stride = 4
+        best_delta_sq = 0.0
+        best_x, best_y = w // 2, h // 2
+        for y in range(0, h, stride):
+            for x in range(0, w, stride):
+                bp = baseline_img.getpixel((x, y))
+                fp = frame_img.getpixel((x, y))
+                dr = fp[0] - bp[0]
+                dg = fp[1] - bp[1]
+                db = fp[2] - bp[2]
+                dsq = dr * dr + dg * dg + db * db
+                if dsq > best_delta_sq:
+                    best_delta_sq = dsq
+                    best_x, best_y = x, y
 
-        for row in range(rows_g):
-            for col in range(cols):
-                x0, y0 = col * cw, row * ch
-                br, bg, bb, fr, fg, fb = 0, 0, 0, 0, 0, 0
-                n = 0
-                for y in range(y0, y0 + ch, 4):
-                    for x in range(x0, x0 + cw, 4):
-                        bp = baseline_img.getpixel((x, y))
-                        fp = frame_img.getpixel((x, y))
-                        br += bp[0]; bg += bp[1]; bb += bp[2]
-                        fr += fp[0]; fg += fp[1]; fb += fp[2]
-                        n += 1
-                if n == 0:
-                    continue
-                dr = fr / n - br / n
-                dg = fg / n - bg / n
-                db = fb / n - bb / n
-                delta = math.sqrt(dr * dr + dg * dg + db * db)
-                if delta > best_delta:
-                    best_delta = delta
-                    best_dr, best_dg, best_db = dr, dg, db
+        nb = 16
+        br_sum, bg_sum, bb_sum = 0, 0, 0
+        fr_sum, fg_sum, fb_sum = 0, 0, 0
+        n = 0
+        for y in range(max(0, best_y - nb), min(h, best_y + nb + 1)):
+            for x in range(max(0, best_x - nb), min(w, best_x + nb + 1)):
+                bp = baseline_img.getpixel((x, y))
+                fp = frame_img.getpixel((x, y))
+                br_sum += bp[0]; bg_sum += bp[1]; bb_sum += bp[2]
+                fr_sum += fp[0]; fg_sum += fp[1]; fb_sum += fp[2]
+                n += 1
 
-        dominant = "R" if best_dr >= best_dg and best_dr >= best_db else (
-            "G" if best_dg >= best_db else "B")
+        if n == 0:
+            return {"brightness": 0, "dominant": "R", "delta_r": 0, "delta_g": 0, "delta_b": 0}
+
+        dr = fr_sum / n - br_sum / n
+        dg = fg_sum / n - bg_sum / n
+        db = fb_sum / n - bb_sum / n
+        brightness = math.sqrt(dr * dr + dg * dg + db * db)
+
+        ar, ag, ab = abs(dr), abs(dg), abs(db)
+        if ab > ar and ab > ag:
+            dominant = "B"
+        elif ag > ar and ag > ab:
+            dominant = "G"
+        elif ar > ag and ar > ab:
+            dominant = "R"
+        elif dr > dg and dr > db:
+            dominant = "R"
+        elif dg > dr and dg > db:
+            dominant = "G"
+        elif db > dr and db > dg:
+            dominant = "B"
+        else:
+            dominant = "R"
+
         return {
-            "brightness": best_delta,
+            "brightness": brightness,
             "dominant": dominant,
-            "delta_r": best_dr,
-            "delta_g": best_dg,
-            "delta_b": best_db,
+            "delta_r": dr,
+            "delta_g": dg,
+            "delta_b": db,
         }
 
     async def _prepare_offline_storage(self):
