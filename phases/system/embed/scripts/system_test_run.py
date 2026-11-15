@@ -1653,7 +1653,23 @@ class SystemTestRun:
 
     def _attachments_for_result(self, r):
         atts = []
-        if r.name == "ble_audio_stream":
+        if r.name == "led_visual_blue":
+            for fname, label in [
+                ("led_baseline.jpg", "LED Baseline (boot)"),
+                ("led_connected.jpg", "LED Connected (blue)"),
+            ]:
+                b64 = self._file_to_base64(fname)
+                if b64:
+                    atts.append({"type": "image/jpeg", "name": label, "data": b64})
+        elif r.name == "led_visual_red":
+            for fname, label in [
+                ("led_connected.jpg", "LED Connected (baseline)"),
+                ("led_disconnected.jpg", "LED Disconnected (red)"),
+            ]:
+                b64 = self._file_to_base64(fname)
+                if b64:
+                    atts.append({"type": "image/jpeg", "name": label, "data": b64})
+        elif r.name == "ble_audio_stream":
             for fname, label in [
                 ("ble_audio_compact.wav", "Captured BLE Audio (compact)"),
                 ("ble_audio_walltime.wav", "Captured BLE Audio (wall-time)"),
