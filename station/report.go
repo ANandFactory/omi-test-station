@@ -58,6 +58,18 @@ func GeneratePipelineReport(runDir string) error {
 	return nil
 }
 
+func splitGroupPhase(group string, phases []string) (phase, sub string) {
+	for _, p := range phases {
+		if group == p {
+			return p, "Tests"
+		}
+		if strings.HasPrefix(group, p+" ") {
+			return p, group[len(p)+1:]
+		}
+	}
+	return group, "Tests"
+}
+
 func buildPhaseHierarchy(tests []TestResult, groupOrder []string) []reportPhase {
 	phaseOrder := []string{"Setup", "Provision", "FCT", "System", "Flash Golden", "Teardown"}
 	phaseMap := map[string]*reportPhase{}
@@ -67,13 +79,7 @@ func buildPhaseHierarchy(tests []TestResult, groupOrder []string) []reportPhase 
 	}
 
 	for _, g := range groupOrder {
-		parts := strings.SplitN(g, " > ", 2)
-		phaseName := parts[0]
-		subName := "Tests"
-		if len(parts) == 2 {
-			subName = parts[1]
-		}
-
+		phaseName, subName := splitGroupPhase(g, phaseOrder)
 		p := phaseMap[phaseName]
 		if p == nil {
 			p = &reportPhase{Name: phaseName}
@@ -84,13 +90,7 @@ func buildPhaseHierarchy(tests []TestResult, groupOrder []string) []reportPhase 
 	}
 
 	for _, t := range tests {
-		parts := strings.SplitN(t.Group, " > ", 2)
-		phaseName := parts[0]
-		subName := "Tests"
-		if len(parts) == 2 {
-			subName = parts[1]
-		}
-
+		phaseName, subName := splitGroupPhase(t.Group, phaseOrder)
 		p := phaseMap[phaseName]
 		if p == nil {
 			p = &reportPhase{Name: phaseName}

@@ -588,7 +588,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 			if singleGroup {
 				prefixed = r.Info.Name
 			} else {
-				prefixed = r.Info.Name + " > " + g
+				prefixed = r.Info.Name + " " + g
 			}
 			if !seen[prefixed] {
 				groupOrder = append(groupOrder, prefixed)
@@ -604,7 +604,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 				if origGroup == "" {
 					origGroup = "Tests"
 				}
-				t.Group = r.Info.Name + " > " + origGroup
+				t.Group = r.Info.Name + " " + origGroup
 			}
 			switch t.Verdict {
 			case "PASS":
