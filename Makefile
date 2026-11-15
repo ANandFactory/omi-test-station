@@ -651,7 +651,7 @@ report-preview:
 			echo "  (linked $$(basename $$RF) → system_results.json)"; \
 		fi; \
 	fi; \
-	go run ./cmd/anf-report "$$RD"
+	anandfactory reports render "$$RD"
 
 platform-anf-upload:
 	@RD="$(or $(RUN_DIR),$(shell ls -dt runs/*/ 2>/dev/null | head -1))"; \

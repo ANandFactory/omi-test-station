@@ -556,10 +556,10 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 	allFWHashes := map[string]string{}
 
 	// Setup group
-	groupOrder = append(groupOrder, "Pipeline > Setup")
+	groupOrder = append(groupOrder, "Setup")
 	stationTest := SetupResult("station_validate", "PASS",
 		fmt.Sprintf("Station %s (%s) — %s", StationID, StationLocation, StationOperator), 0)
-	stationTest.Group = "Pipeline > Setup"
+	stationTest.Group = "Setup"
 	allTests = append(allTests, stationTest)
 	totalP++
 
@@ -572,20 +572,24 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		gates[r.Info.Stage] = Gate{Verdict: phaseVerdict}
 
 		if r.Result == nil {
-			groupName := r.Info.Name + " > Skipped"
-			groupOrder = append(groupOrder, groupName)
+			groupOrder = append(groupOrder, r.Info.Name)
 			allTests = append(allTests, TestResult{
 				TestID: r.Info.ID + "_skipped", Verdict: "SKIP",
-				Group: groupName, Detail: r.Error.Error(),
+				Group: r.Info.Name, Detail: r.Error.Error(),
 			})
 			totalS++
 			continue
 		}
 
-		prefix := r.Info.Name + " > "
+		singleGroup := len(r.Result.GroupOrder) <= 1
 		seen := map[string]bool{}
 		for _, g := range r.Result.GroupOrder {
-			prefixed := prefix + g
+			var prefixed string
+			if singleGroup {
+				prefixed = r.Info.Name
+			} else {
+				prefixed = r.Info.Name + " > " + g
+			}
 			if !seen[prefixed] {
 				groupOrder = append(groupOrder, prefixed)
 				seen[prefixed] = true
@@ -593,11 +597,15 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		}
 
 		for _, t := range r.Result.Results {
-			origGroup := t.Group
-			if origGroup == "" {
-				origGroup = "Tests"
+			if singleGroup {
+				t.Group = r.Info.Name
+			} else {
+				origGroup := t.Group
+				if origGroup == "" {
+					origGroup = "Tests"
+				}
+				t.Group = r.Info.Name + " > " + origGroup
 			}
-			t.Group = prefix + origGroup
 			switch t.Verdict {
 			case "PASS":
 				totalP++
@@ -622,10 +630,10 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 	}
 
 	// Teardown group
-	groupOrder = append(groupOrder, "Pipeline > Teardown")
+	groupOrder = append(groupOrder, "Teardown")
 	mergeTest := TeardownResult("results_merge", "PASS",
 		fmt.Sprintf("%d tests from %d phases merged", totalP+totalF+totalS, len(runs)), 0)
-	mergeTest.Group = "Pipeline > Teardown"
+	mergeTest.Group = "Teardown"
 	allTests = append(allTests, mergeTest)
 	totalP++
 

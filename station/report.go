@@ -66,33 +66,12 @@ func buildPhaseHierarchy(tests []TestResult, groupOrder []string) []reportPhase 
 		phaseMap[name] = &reportPhase{Name: name}
 	}
 
-	// Map "Pipeline > Setup" → Setup, "FCT > SPI NOR Flash" → FCT.SPI NOR Flash, etc.
-	phaseAliases := map[string]string{
-		"Pipeline":     "Setup",
-		"Flash Golden": "Flash Golden",
-	}
-
 	for _, g := range groupOrder {
 		parts := strings.SplitN(g, " > ", 2)
 		phaseName := parts[0]
 		subName := "Tests"
 		if len(parts) == 2 {
 			subName = parts[1]
-		}
-
-		if alias, ok := phaseAliases[phaseName]; ok {
-			phaseName = alias
-		}
-
-		// "Pipeline > Teardown" → Teardown phase
-		if parts[0] == "Pipeline" && len(parts) == 2 && parts[1] == "Teardown" {
-			phaseName = "Teardown"
-			subName = "Cleanup"
-		}
-		// "Pipeline > Setup" → Setup phase
-		if parts[0] == "Pipeline" && len(parts) == 2 && parts[1] == "Setup" {
-			phaseName = "Setup"
-			subName = "Station"
 		}
 
 		p := phaseMap[phaseName]
@@ -104,25 +83,12 @@ func buildPhaseHierarchy(tests []TestResult, groupOrder []string) []reportPhase 
 		p.SubGroups = append(p.SubGroups, reportSubGroup{Name: subName})
 	}
 
-	// Assign tests to sub-groups (create sub-group on the fly if not in groupOrder)
 	for _, t := range tests {
 		parts := strings.SplitN(t.Group, " > ", 2)
 		phaseName := parts[0]
 		subName := "Tests"
 		if len(parts) == 2 {
 			subName = parts[1]
-		}
-
-		if alias, ok := phaseAliases[phaseName]; ok {
-			phaseName = alias
-		}
-		if parts[0] == "Pipeline" && len(parts) == 2 && parts[1] == "Teardown" {
-			phaseName = "Teardown"
-			subName = "Cleanup"
-		}
-		if parts[0] == "Pipeline" && len(parts) == 2 && parts[1] == "Setup" {
-			phaseName = "Setup"
-			subName = "Station"
 		}
 
 		p := phaseMap[phaseName]
@@ -409,235 +375,5 @@ func GenerateANFReport(runDir string) {
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "  WARNING: ANF render failed: %v\n", err)
-		return
 	}
-
-	reportPath := filepath.Join(runDir, "report.html")
-	if _, err := os.Stat(reportPath); err != nil {
-		return
-	}
-
-	if err := nestANFReport(reportPath); err != nil {
-		fmt.Fprintf(os.Stderr, "  WARNING: ANF nesting: %v\n", err)
-	}
-}
-
-func nestANFReport(reportPath string) error {
-	data, err := os.ReadFile(reportPath)
-	if err != nil {
-		return err
-	}
-	htmlStr := string(data)
-
-	marker := "SAMPLE_DATA = "
-	idx := strings.Index(htmlStr, marker)
-	if idx < 0 {
-		return fmt.Errorf("SAMPLE_DATA not found")
-	}
-	jsonStart := idx + len(marker)
-
-	depth := 0
-	inStr := false
-	esc := false
-	jsonEnd := jsonStart
-	for i := jsonStart; i < len(htmlStr); i++ {
-		c := htmlStr[i]
-		if esc {
-			esc = false
-			continue
-		}
-		if c == '\\' {
-			esc = true
-			continue
-		}
-		if c == '"' {
-			inStr = !inStr
-			continue
-		}
-		if inStr {
-			continue
-		}
-		if c == '{' {
-			depth++
-		} else if c == '}' {
-			depth--
-			if depth == 0 {
-				jsonEnd = i + 1
-				break
-			}
-		}
-	}
-
-	var reportData map[string]interface{}
-	if err := json.Unmarshal([]byte(htmlStr[jsonStart:jsonEnd]), &reportData); err != nil {
-		return fmt.Errorf("parse report data: %w", err)
-	}
-
-	stepGroups, ok := reportData["stepGroups"].([]interface{})
-	if !ok || len(stepGroups) == 0 {
-		return nil
-	}
-
-	modified := false
-	for _, sgRaw := range stepGroups {
-		sg, ok := sgRaw.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		stepsRaw, ok := sg["steps"].([]interface{})
-		if !ok {
-			continue
-		}
-
-		hasSep := false
-		for _, sRaw := range stepsRaw {
-			s, ok := sRaw.(map[string]interface{})
-			if !ok {
-				continue
-			}
-			name, _ := s["name"].(string)
-			if strings.Contains(name, " > ") {
-				hasSep = true
-				break
-			}
-		}
-		if !hasSep {
-			continue
-		}
-
-		sg["steps"] = nestANFSteps(stepsRaw)
-		modified = true
-	}
-
-	if !modified {
-		return nil
-	}
-
-	newJSON, err := json.Marshal(reportData)
-	if err != nil {
-		return err
-	}
-
-	newHTML := htmlStr[:jsonStart] + string(newJSON) + htmlStr[jsonEnd:]
-	return os.WriteFile(reportPath, []byte(newHTML), 0644)
-}
-
-func nestANFSteps(steps []interface{}) []interface{} {
-	phaseOrder := []string{"Setup", "Provision", "FCT", "System", "Flash Golden", "Teardown"}
-	phaseAliases := map[string]string{
-		"Pipeline > Setup":    "Setup",
-		"Pipeline > Teardown": "Teardown",
-	}
-
-	type phaseEntry struct {
-		name     string
-		children []interface{}
-	}
-	phases := map[string]*phaseEntry{}
-	var phaseList []string
-
-	for _, sRaw := range steps {
-		s, ok := sRaw.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		name, _ := s["name"].(string)
-
-		ph := name
-		if alias, ok := phaseAliases[name]; ok {
-			ph = alias
-		} else if parts := strings.SplitN(name, " > ", 2); len(parts) == 2 {
-			ph = parts[0]
-		}
-
-		if _, exists := phases[ph]; !exists {
-			phases[ph] = &phaseEntry{name: ph}
-			phaseList = append(phaseList, ph)
-		}
-		phases[ph].children = append(phases[ph].children, s)
-	}
-
-	var ordered []string
-	for _, ph := range phaseOrder {
-		if _, exists := phases[ph]; exists {
-			ordered = append(ordered, ph)
-		}
-	}
-	for _, ph := range phaseList {
-		found := false
-		for _, o := range ordered {
-			if o == ph {
-				found = true
-				break
-			}
-		}
-		if !found {
-			ordered = append(ordered, ph)
-		}
-	}
-
-	var result []interface{}
-	for _, ph := range ordered {
-		pe := phases[ph]
-		if len(pe.children) == 1 {
-			child := pe.children[0].(map[string]interface{})
-			renamed := copyMap(child)
-			renamed["name"] = ph
-			result = append(result, renamed)
-			continue
-		}
-
-		worst := "Passed"
-		totalTime := 0.0
-		startDT := ""
-		renamed := make([]interface{}, 0, len(pe.children))
-		for _, cRaw := range pe.children {
-			c := cRaw.(map[string]interface{})
-			st, _ := c["status"].(string)
-			if st == "Failed" {
-				worst = "Failed"
-			} else if st == "Skipped" && worst == "Passed" {
-				worst = "Skipped"
-			}
-			if t, ok := c["stepTime"].(string); ok {
-				var v float64
-				fmt.Sscanf(t, "%f", &v)
-				totalTime += v
-			}
-			if startDT == "" {
-				if dt, ok := c["startDateTime"].(string); ok {
-					startDT = dt
-				}
-			}
-
-			rc := copyMap(c)
-			cName, _ := c["name"].(string)
-			if parts := strings.SplitN(cName, " > ", 2); len(parts) == 2 {
-				rc["name"] = parts[1]
-			} else if alias, ok := phaseAliases[cName]; ok {
-				rc["name"] = alias
-			}
-			renamed = append(renamed, rc)
-		}
-
-		parent := map[string]interface{}{
-			"name":          ph,
-			"type":          "SequenceCall",
-			"stepTime":      fmt.Sprintf("%.1f", totalTime),
-			"status":        worst,
-			"startDateTime": startDT,
-			"children":      renamed,
-		}
-		result = append(result, parent)
-	}
-
-	return result
-}
-
-func copyMap(m map[string]interface{}) map[string]interface{} {
-	cp := make(map[string]interface{}, len(m))
-	for k, v := range m {
-		cp[k] = v
-	}
-	return cp
 }
