@@ -148,10 +148,38 @@ def decode_opus_frames_to_wav(frames_data, output_path):
     }
 
 
+def _transcribe_local(wav_path, language="en"):
+    """Fallback transcription using local mlx_whisper (Apple Silicon)."""
+    import shutil
+    if not shutil.which("mlx_whisper"):
+        return {"text": "", "word_count": 0, "error": "No transcription binary (OMI_BINARY not set, mlx_whisper not found)"}
+    try:
+        import tempfile, glob
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result = subprocess.run(
+                ["mlx_whisper", wav_path, "--model", "mlx-community/whisper-small-mlx",
+                 "--language", language, "--output-format", "json", "--output-dir", tmpdir],
+                capture_output=True, text=True, timeout=120,
+            )
+            if result.returncode != 0:
+                return {"text": "", "word_count": 0, "error": "mlx_whisper failed: %s" % result.stderr[:200]}
+            json_files = glob.glob(os.path.join(tmpdir, "*.json"))
+            if not json_files:
+                return {"text": "", "word_count": 0, "error": "mlx_whisper produced no output"}
+            with open(json_files[0]) as f:
+                data = json.load(f)
+            text = data.get("text", "").strip()
+            return {"text": text, "word_count": len(text.split()) if text else 0}
+    except subprocess.TimeoutExpired:
+        return {"text": "", "word_count": 0, "error": "Local transcription timed out (120s)"}
+    except Exception as e:
+        return {"text": "", "word_count": 0, "error": "Local transcription error: %s" % e}
+
+
 def transcribe_wav(wav_path, language="en"):
-    """Transcribe WAV via platform STT using the parent Go binary."""
+    """Transcribe WAV via platform STT using the parent Go binary, or local mlx_whisper fallback."""
     if not OMI_BINARY:
-        return {"text": "", "word_count": 0, "error": "OMI_BINARY not set (no transcription available)"}
+        return _transcribe_local(wav_path, language)
     try:
         result = subprocess.run(
             [OMI_BINARY, "transcribe", wav_path],
@@ -2056,8 +2084,11 @@ async def main():
     await run.test_ble_audio_stream()
 
     # --- Phase 5: Disconnect + Red LED ---
+    # Boot baseline is red (device disconnected after reset) — use connected blue frame instead
+    led_connected_path = os.path.join(run_dir, "led_connected.jpg")
+    red_baseline = led_connected_path if os.path.exists(led_connected_path) else led_baseline_path
     print("\n[7/12] LED Red (disconnect → solid red)")
-    await run.test_led_red(baseline_path=led_baseline_path)
+    await run.test_led_red(baseline_path=red_baseline)
 
     # --- Phase 6: Offline Recording ---
     print("\n[8/12] Offline Recording (device stores to SD card)")
