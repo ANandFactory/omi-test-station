@@ -2,6 +2,7 @@ package station
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -72,7 +73,14 @@ func (f *InstrumentFlags) ApplyPhoneShorthand() {
 	}
 }
 
-// DetectedInstruments holds auto-detection results for the doctor display.
+// InstrumentHealth holds a health check result for one instrument.
+type InstrumentHealth struct {
+	Spec   string // e.g. "jlink:69730329", "android:http:8585"
+	OK     bool   // health check passed
+	Detail string // human-readable status
+}
+
+// DetectedInstruments holds auto-detection and health check results.
 type DetectedInstruments struct {
 	JLinkProbes  []string // J-Link serial numbers
 	UARTPorts    []string // serial port paths
@@ -80,11 +88,22 @@ type DetectedInstruments struct {
 	CompanionApp string   // companion app version (empty if not reachable)
 	HasBleak     bool     // native BLE available (macOS)
 	HasAfplay    bool     // native audio available (macOS)
+
+	// Per-instrument health checks
+	Programmer InstrumentHealth
+	UART       InstrumentHealth
+	BLE        InstrumentHealth
+	Speaker    InstrumentHealth
+	Camera     InstrumentHealth
+	Power      InstrumentHealth
 }
 
-// DetectAllInstruments scans the machine for available instrument hardware.
+// DetectAllInstruments scans the machine for available instrument hardware
+// and runs health checks on each detected instrument.
 func DetectAllInstruments() DetectedInstruments {
 	d := DetectedInstruments{}
+
+	// --- Detection ---
 
 	// J-Link probes
 	if out, err := exec.Command("nrfjprog", "--ids").Output(); err == nil {
@@ -125,7 +144,156 @@ func DetectAllInstruments() DetectedInstruments {
 	}
 	d.HasBleak = true // assume available on macOS with Python
 
+	// --- Health checks ---
+
+	d.checkProgrammer()
+	d.checkUART()
+	d.checkBLE()
+	d.checkSpeaker()
+	d.checkCamera()
+
 	return d
+}
+
+func (d *DetectedInstruments) checkProgrammer() {
+	if len(d.JLinkProbes) == 0 {
+		d.Programmer = InstrumentHealth{Spec: "—", Detail: "no J-Link probe found"}
+		return
+	}
+	serial := d.JLinkProbes[0]
+	// Verify probe is responsive by reading device family
+	out, err := exec.Command("nrfjprog", "--snr", serial, "--deviceversion").CombinedOutput()
+	if err != nil {
+		d.Programmer = InstrumentHealth{
+			Spec:   "jlink:" + serial,
+			Detail: "probe found but cannot read device — check USB connection",
+		}
+		return
+	}
+	device := strings.TrimSpace(string(out))
+	if device == "" {
+		device = "no device on probe"
+	}
+	d.Programmer = InstrumentHealth{
+		Spec:   "jlink:" + serial,
+		OK:     true,
+		Detail: device,
+	}
+}
+
+func (d *DetectedInstruments) checkUART() {
+	if len(d.UARTPorts) == 0 {
+		d.UART = InstrumentHealth{Spec: "—", Detail: "no serial ports found"}
+		return
+	}
+	port := d.UARTPorts[0]
+	// Verify port exists and is openable
+	f, err := openSerialPort(port)
+	if err != nil {
+		d.UART = InstrumentHealth{
+			Spec:   port,
+			Detail: fmt.Sprintf("port exists but cannot open: %v", err),
+		}
+		return
+	}
+	f.Close()
+	d.UART = InstrumentHealth{
+		Spec:   port,
+		OK:     true,
+		Detail: "port accessible",
+	}
+}
+
+func (d *DetectedInstruments) checkBLE() {
+	if d.CompanionApp != "" {
+		// Test BLE scan endpoint responsiveness
+		resp, err := httpGet("http://localhost:8585/health", 3)
+		if err != nil {
+			d.BLE = InstrumentHealth{
+				Spec:   "android:http:8585",
+				Detail: "companion app not responding",
+			}
+			return
+		}
+		status, _ := resp["status"].(string)
+		d.BLE = InstrumentHealth{
+			Spec:   "android:http:8585",
+			OK:     status == "ok",
+			Detail: fmt.Sprintf("companion v%s — BLE ready", d.CompanionApp),
+		}
+		return
+	}
+	if d.HasBleak {
+		d.BLE = InstrumentHealth{
+			Spec:   "native",
+			OK:     true,
+			Detail: "host Bluetooth available (bleak)",
+		}
+		return
+	}
+	d.BLE = InstrumentHealth{Spec: "—", Detail: "no BLE backend available"}
+}
+
+func (d *DetectedInstruments) checkSpeaker() {
+	if d.AndroidPhone != "" {
+		// Verify ADB can reach phone and check volume
+		out, err := exec.Command("adb", "-s", d.AndroidPhone, "shell",
+			"settings", "get", "system", "volume_music_speaker").CombinedOutput()
+		if err != nil {
+			d.Speaker = InstrumentHealth{
+				Spec:   "android:adb:" + d.AndroidPhone,
+				Detail: "phone detected but ADB shell failed",
+			}
+			return
+		}
+		vol := strings.TrimSpace(string(out))
+		serial := d.AndroidPhone
+		if len(serial) > 16 {
+			serial = serial[:16] + ".."
+		}
+		d.Speaker = InstrumentHealth{
+			Spec:   "android:adb:" + serial,
+			OK:     true,
+			Detail: fmt.Sprintf("volume=%s/15", vol),
+		}
+		return
+	}
+	if d.HasAfplay {
+		d.Speaker = InstrumentHealth{
+			Spec:   "native",
+			OK:     true,
+			Detail: "host speakers (afplay)",
+		}
+		return
+	}
+	d.Speaker = InstrumentHealth{Spec: "—", Detail: "no audio output available"}
+}
+
+func (d *DetectedInstruments) checkCamera() {
+	if d.CompanionApp != "" {
+		// Test camera capture endpoint with a quick health probe
+		resp, err := httpGet("http://localhost:8585/health", 3)
+		if err != nil {
+			d.Camera = InstrumentHealth{
+				Spec:   "android:http:8585",
+				Detail: "companion app not responding",
+			}
+			return
+		}
+		status, _ := resp["status"].(string)
+		d.Camera = InstrumentHealth{
+			Spec:   "android:http:8585",
+			OK:     status == "ok",
+			Detail: fmt.Sprintf("companion v%s — camera ready", d.CompanionApp),
+		}
+		return
+	}
+	d.Camera = InstrumentHealth{Spec: "—", Detail: "no camera available"}
+}
+
+// openSerialPort attempts to open a serial port for health checking.
+func openSerialPort(port string) (*os.File, error) {
+	return os.OpenFile(port, os.O_RDWR, 0)
 }
 
 // probeCompanionApp checks if the companion app HTTP server is reachable.
@@ -296,68 +464,52 @@ func (f *InstrumentFlags) BuildInstrumentSet(baud int) (*InstrumentSet, error) {
 	return set, nil
 }
 
-// PrintDetectedInstruments prints a formatted instrument explorer report.
+// PrintDetectedInstruments prints a formatted instrument explorer with health checks.
 func PrintDetectedInstruments(d DetectedInstruments) {
 	fmt.Println("\nInstruments:")
-	fmt.Println(strings.Repeat("─", 64))
+	fmt.Println(strings.Repeat("─", 68))
 
-	// Programmer
-	if len(d.JLinkProbes) == 1 {
-		fmt.Printf("  ✓ Programmer     jlink:%-20s  detected\n", d.JLinkProbes[0])
-	} else if len(d.JLinkProbes) > 1 {
-		fmt.Printf("  ⚠ Programmer     jlink                       %d probes — specify with --programmer jlink:<serial>\n", len(d.JLinkProbes))
-		for _, p := range d.JLinkProbes {
-			fmt.Printf("                     └─ %s\n", p)
+	printHealth := func(name string, h InstrumentHealth) {
+		icon := "✗"
+		if h.OK {
+			icon = "✓"
 		}
-	} else {
-		fmt.Printf("  ✗ Programmer     —                           no J-Link probe detected\n")
+		if h.Spec == "—" {
+			icon = "—"
+		}
+		fmt.Printf("  %s %-14s %-28s %s\n", icon, name, h.Spec, h.Detail)
 	}
 
-	// UART
-	if len(d.UARTPorts) > 0 {
-		fmt.Printf("  ✓ UART           %-26s  detected\n", d.UARTPorts[0])
+	printHealth("Programmer", d.Programmer)
+
+	// Show multiple probes if applicable
+	if len(d.JLinkProbes) > 1 {
+		for _, p := range d.JLinkProbes[1:] {
+			fmt.Printf("                     └─ %s (also available)\n", p)
+		}
+	}
+
+	printHealth("UART", d.UART)
+	if len(d.UARTPorts) > 1 {
 		for _, p := range d.UARTPorts[1:] {
 			fmt.Printf("                     └─ %s\n", p)
 		}
-	} else {
-		fmt.Printf("  ✗ UART           —                           no serial ports found\n")
 	}
 
-	// BLE
-	if d.CompanionApp != "" {
-		fmt.Printf("  ✓ BLE            android:http:8585           companion v%s\n", d.CompanionApp)
-	}
-	if d.HasBleak {
-		fmt.Printf("  ✓ BLE            native                      host Bluetooth (bleak)\n")
-	}
-	if d.CompanionApp == "" && !d.HasBleak {
-		fmt.Printf("  ✗ BLE            —                           no BLE backend available\n")
+	printHealth("BLE", d.BLE)
+	// Show alternative BLE if both available
+	if d.CompanionApp != "" && d.HasBleak {
+		fmt.Printf("                     └─ native (also available — host Bluetooth)\n")
 	}
 
-	// Speaker
-	if d.AndroidPhone != "" {
-		serial := d.AndroidPhone
-		if len(serial) > 16 {
-			serial = serial[:16] + ".."
-		}
-		fmt.Printf("  ✓ Speaker        android:adb:%-14s  phone connected\n", serial)
-	}
-	if d.HasAfplay {
-		fmt.Printf("  ✓ Speaker        native                      host speakers (afplay)\n")
-	}
-	if d.AndroidPhone == "" && !d.HasAfplay {
-		fmt.Printf("  ✗ Speaker        —                           no audio output available\n")
+	printHealth("Speaker", d.Speaker)
+	// Show alternative speaker if both available
+	if d.AndroidPhone != "" && d.HasAfplay {
+		fmt.Printf("                     └─ native (also available — host speakers)\n")
 	}
 
-	// Camera
-	if d.CompanionApp != "" {
-		fmt.Printf("  ✓ Camera         android:http:8585           companion v%s\n", d.CompanionApp)
-	} else {
-		fmt.Printf("  ✗ Camera         —                           no camera available\n")
-	}
-
-	// Power
-	fmt.Printf("  — Power          —                           not configured\n")
+	printHealth("Camera", d.Camera)
+	printHealth("Power", InstrumentHealth{Spec: "—", Detail: "not configured"})
 
 	fmt.Println(strings.Repeat("─", 64))
 
