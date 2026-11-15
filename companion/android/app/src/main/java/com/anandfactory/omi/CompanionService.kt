@@ -14,6 +14,7 @@ class CompanionService : Service() {
     private var httpServer: HttpServer? = null
     private var bleManager: BleManager? = null
     private var cameraCapture: CameraCapture? = null
+    private var audioPlayer: AudioPlayer? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -21,7 +22,8 @@ class CompanionService : Service() {
 
         bleManager = BleManager(this)
         cameraCapture = CameraCapture(this).also { it.start() }
-        httpServer = HttpServer(PORT, bleManager!!, cameraCapture!!).also { it.start() }
+        audioPlayer = AudioPlayer()
+        httpServer = HttpServer(PORT, bleManager!!, cameraCapture!!, audioPlayer!!).also { it.start() }
 
         val notification = buildNotification()
         startForeground(NOTIFICATION_ID, notification)
@@ -30,6 +32,7 @@ class CompanionService : Service() {
 
     override fun onDestroy() {
         httpServer?.stop()
+        audioPlayer?.stop()
         cameraCapture?.stop()
         bleManager?.closeAll()
         Log.i(TAG, "Companion service stopped")

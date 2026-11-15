@@ -14,7 +14,8 @@ import java.util.concurrent.Executors
 class HttpServer(
     private val port: Int,
     private val bleManager: BleManager,
-    private val cameraCapture: CameraCapture
+    private val cameraCapture: CameraCapture,
+    private val audioPlayer: AudioPlayer
 ) {
     private var serverSocket: ServerSocket? = null
     private val executor = Executors.newCachedThreadPool()
@@ -290,6 +291,23 @@ class HttpServer(
                     cameraCapture.captureToFile(internalPath, crop)
                     val jpegBytes = java.io.File(internalPath).readBytes()
                     BinaryResponse(200, "image/jpeg", jpegBytes)
+                }
+
+                method == "POST" && path == "/audio/play" -> {
+                    val json = JSONObject(body)
+                    val filePath = json.getString("path")
+                    val loop = json.optBoolean("loop", false)
+                    audioPlayer.play(filePath, loop)
+                    Response(200, JSONObject().put("ok", true).put("path", filePath).toString())
+                }
+
+                method == "POST" && path == "/audio/stop" -> {
+                    audioPlayer.stop()
+                    Response(200, JSONObject().put("ok", true).toString())
+                }
+
+                method == "GET" && path == "/audio/status" -> {
+                    Response(200, JSONObject().put("playing", audioPlayer.isPlaying()).toString())
                 }
 
                 else -> Response(404, """{"error":"not found","path":"$path"}""")

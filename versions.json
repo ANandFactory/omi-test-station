@@ -9,7 +9,7 @@
     "flash-golden": "3.0.1",
     "mfg": "3.0.1"
   },
-  "companion": "1.1.0",
+  "companion": "1.2.0",
   "ai": {
     "stt_provider": "1c3b89df-deaf-4a1e-afee-de5aac28d22c"
   }

@@ -78,13 +78,19 @@ func (a *AndroidAudioOutput) PlayFile(path string) error {
 
 	a.adb("shell", "settings", "put", "system", "volume_music_speaker", "15").Run()
 
-	out, err := a.adb("shell", "am", "start",
-		"-a", "android.intent.action.VIEW",
-		"-d", "file://"+remotePath,
-		"-t", "audio/wav",
-	).CombinedOutput()
+	body := fmt.Sprintf(`{"path":"%s","loop":true}`, remotePath)
+	resp, err := http.Post(
+		fmt.Sprintf("http://localhost:%d/audio/play", androidBLEAPIPort),
+		"application/json",
+		strings.NewReader(body),
+	)
 	if err != nil {
-		return fmt.Errorf("am start audio: %w\n%s", err, out)
+		return fmt.Errorf("companion audio play: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		respBody, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("companion audio play HTTP %d: %s", resp.StatusCode, respBody)
 	}
 	return nil
 }
@@ -105,9 +111,14 @@ func (a *AndroidAudioOutput) PlayTone(freqHz int, durationMs int) error {
 }
 
 func (a *AndroidAudioOutput) Stop() error {
-	a.adb("shell", "input", "keyevent", "KEYCODE_MEDIA_STOP").Run()
-	a.adb("shell", "am", "force-stop", "com.google.android.apps.nbu.files").Run()
-	a.adb("shell", "am", "force-stop", "com.google.android.music").Run()
+	resp, err := http.Post(
+		fmt.Sprintf("http://localhost:%d/audio/stop", androidBLEAPIPort),
+		"application/json",
+		strings.NewReader("{}"),
+	)
+	if err == nil {
+		resp.Body.Close()
+	}
 	return nil
 }
 

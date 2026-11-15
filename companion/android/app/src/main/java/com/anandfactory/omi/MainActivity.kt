@@ -76,7 +76,10 @@ class MainActivity : Activity() {
             "  POST /ble/read\n" +
             "  POST /ble/write\n" +
             "  POST /ble/notify\n" +
-            "  GET  /camera/capture"
+            "  GET  /camera/capture\n" +
+            "  POST /audio/play\n" +
+            "  POST /audio/stop\n" +
+            "  GET  /audio/status"
         toggleButton.text = "Stop Server"
     }
 
