@@ -664,13 +664,15 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 	serialNumber := ""
 
 	// Collect device identity from phase results.
-	// device_id = persistent hardware ID (platform device UUID or chip UID)
-	// serial_number = human-readable label from provisioning (e.g. OMI-FSWDW4HCRYZV)
+	// Provision's chip_uid is authoritative — it matches the platform's persistent_id.
+	// UART autotest's device_id (FICR DEVICEID) differs from chip_uid on nRF5340.
 	for _, r := range runs {
 		if r.Result == nil {
 			continue
 		}
-		if id, ok := r.Result.Meta["device_id"]; ok && id != "" {
+		if uid, ok := r.Result.Meta["chip_uid"]; ok && uid != "" {
+			deviceID = uid
+		} else if id, ok := r.Result.Meta["device_id"]; ok && id != "" && deviceID == ctx.DutID {
 			deviceID = id
 		}
 		if sn, ok := r.Result.Meta["provision_serial"]; ok && sn != "" {
@@ -844,7 +846,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 			return
 		}
 		os.RemoveAll(runDir)
-		if err := UploadFile(agePath, ANFBaseURL+"/api/v1/upload", ANFToken); err != nil {
+		if err := UploadFile(agePath, EffectiveBaseURL()+"/api/v1/upload", ANFToken); err != nil {
 			fmt.Fprintf(os.Stderr, "  WARNING: upload failed: %v\n", err)
 		}
 	}
@@ -886,7 +888,7 @@ func multiInfoV2(binaryName string, phases []Phase) {
 		fmt.Println("  Encryption: (no age key)")
 	}
 	if IsPlatformMode() {
-		fmt.Printf("  Platform:   %s\n", ANFBaseURL)
+		fmt.Printf("  Platform:   %s\n", EffectiveBaseURL())
 	}
 }
 

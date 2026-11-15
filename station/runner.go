@@ -651,7 +651,7 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
 	}
 	os.RemoveAll(runDir)
 
-	if err := UploadFile(agePath, ANFBaseURL+"/api/v1/upload", ANFToken); err != nil {
+	if err := UploadFile(agePath, EffectiveBaseURL()+"/api/v1/upload", ANFToken); err != nil {
 		fmt.Fprintf(os.Stderr, "error-report: upload: %v\n", err)
 		return
 	}

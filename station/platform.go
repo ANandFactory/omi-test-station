@@ -41,6 +41,16 @@ func ValidatePlatformVars() {
 	}
 }
 
+func EffectiveBaseURL() string {
+	if ANFBaseURL != "" {
+		return ANFBaseURL
+	}
+	if v := os.Getenv("ANF_BASE_URL"); v != "" {
+		return v
+	}
+	return anf.DefaultBaseURL
+}
+
 func Platform() *anf.Client {
 	platformOnce.Do(func() {
 		token := ANFToken

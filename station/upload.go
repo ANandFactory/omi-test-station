@@ -39,12 +39,7 @@ func CmdUpload(args []string) error {
 
 	url := *server
 	if url == "" {
-		if ANFBaseURL != "" {
-			url = ANFBaseURL + "/api/v1/upload"
-		}
-	}
-	if url == "" {
-		return fmt.Errorf("no upload server URL — build with ANF_BASE_URL=... or use --server")
+		url = EffectiveBaseURL() + "/api/v1/upload"
 	}
 
 	tok := *token

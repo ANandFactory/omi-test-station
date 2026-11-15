@@ -47,7 +47,7 @@ func PrintInfo() {
 		fmt.Println("  Encryption: (no age key — results will NOT be encrypted)")
 	}
 	if IsPlatformMode() {
-		fmt.Printf("  Platform:   %s\n", ANFBaseURL)
+		fmt.Printf("  Platform:   %s\n", EffectiveBaseURL())
 		fmt.Printf("  Auth token: %s...%s\n", ANFToken[:8], ANFToken[len(ANFToken)-4:])
 	}
 

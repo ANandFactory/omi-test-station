@@ -58,9 +58,9 @@ func GenerateSystemConfig(path string) error {
 	fmt.Fprintf(&b, "operator = %q\n", StationOperator)
 	b.WriteString("company_logo = \"omi-logo.jpg\"\n")
 
-	if ANFBaseURL != "" {
+	if IsPlatformMode() {
 		b.WriteString("\n[upload]\n")
-		fmt.Fprintf(&b, "url = %q\n", ANFBaseURL+"/api/v1/upload")
+		fmt.Fprintf(&b, "url = %q\n", EffectiveBaseURL()+"/api/v1/upload")
 	}
 	if ANFPublicKey != "" {
 		b.WriteString("\n[encryption]\n")
@@ -128,7 +128,7 @@ func SystemStationEnv(runsDir, fwDir string, ctx ...*RunContext) []string {
 	}
 	platformEnv := map[string]string{
 		"ANF_TOKEN":        ANFToken,
-		"ANF_BASE_URL":     ANFBaseURL,
+		"ANF_BASE_URL":     EffectiveBaseURL(),
 		"ANF_STT_PROVIDER": ANFSTTProvider,
 		"ANF_PROGRAM_ID":   ANFProgramID,
 	}
