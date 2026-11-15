@@ -82,6 +82,16 @@ func RunSingle(phase Phase) {
 			fmt.Fprintf(os.Stderr, "transcribe: %v\n", err)
 			os.Exit(1)
 		}
+	case "play-audio":
+		if err := CmdPlayAudio(args); err != nil {
+			fmt.Fprintf(os.Stderr, "play-audio: %v\n", err)
+			os.Exit(1)
+		}
+	case "stop-audio":
+		if err := CmdStopAudio(); err != nil {
+			fmt.Fprintf(os.Stderr, "stop-audio: %v\n", err)
+			os.Exit(1)
+		}
 	case "ports":
 		if err := CmdPorts(); err != nil {
 			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
@@ -228,6 +238,16 @@ func RunMultiV2(binaryName string, phases []Phase) {
 	case "transcribe":
 		if err := CmdTranscribe(args); err != nil {
 			fmt.Fprintf(os.Stderr, "transcribe: %v\n", err)
+			os.Exit(1)
+		}
+	case "play-audio":
+		if err := CmdPlayAudio(args); err != nil {
+			fmt.Fprintf(os.Stderr, "play-audio: %v\n", err)
+			os.Exit(1)
+		}
+	case "stop-audio":
+		if err := CmdStopAudio(); err != nil {
+			fmt.Fprintf(os.Stderr, "stop-audio: %v\n", err)
 			os.Exit(1)
 		}
 	case "ports":

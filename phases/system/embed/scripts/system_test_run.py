@@ -91,6 +91,32 @@ OMI_FEATURE_OFFLINE_STORAGE = (1 << 6)
 REFERENCE_KEYWORDS = ["goal", "personal computers", "proud", "family", "friends", "ship"]
 
 OMI_BINARY = os.environ.get("OMI_BINARY", "")
+AUDIO_BACKEND = os.environ.get("AUDIO_BACKEND", "")
+
+
+def _start_audio_playback(wav_path):
+    """Start audio playback. Uses Go binary on Android, afplay on Mac."""
+    if AUDIO_BACKEND == "android" and OMI_BINARY:
+        return subprocess.Popen(
+            [OMI_BINARY, "play-audio", wav_path],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    return subprocess.Popen(
+        ["afplay", wav_path],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
+def _stop_audio_playback(proc):
+    """Stop audio playback process."""
+    if proc:
+        proc.terminate()
+        proc.wait()
+        if AUDIO_BACKEND == "android" and OMI_BINARY:
+            subprocess.run(
+                [OMI_BINARY, "stop-audio"],
+                capture_output=True, timeout=5,
+            )
 
 
 def decode_opus_frames_to_wav(frames_data, output_path):
@@ -760,15 +786,11 @@ class SystemTestRun:
             print(f"  Playing speech + capturing {collect_s}s (wall-time)...")
             tone_proc = None
             if os.path.exists(SPEECH_WAV):
-                tone_proc = subprocess.Popen(
-                    ["afplay", SPEECH_WAV],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                )
+                tone_proc = _start_audio_playback(SPEECH_WAV)
 
             await asyncio.sleep(collect_s)
 
-            if tone_proc:
-                tone_proc.terminate(); tone_proc.wait()
+            _stop_audio_playback(tone_proc)
 
             await asyncio.sleep(0.5)
             capture.stop()
@@ -1036,13 +1058,9 @@ class SystemTestRun:
             print(f"  [OFFLINE] Playing speech for {record_s}s (offline recording)...")
             tone_proc = None
             if os.path.exists(SPEECH_WAV):
-                tone_proc = subprocess.Popen(
-                    ["afplay", SPEECH_WAV],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                )
+                tone_proc = _start_audio_playback(SPEECH_WAV)
             await asyncio.sleep(record_s)
-            if tone_proc:
-                tone_proc.terminate(); tone_proc.wait()
+            _stop_audio_playback(tone_proc)
             await asyncio.sleep(1)
 
             # Phase 4: Reconnect and sync stored audio

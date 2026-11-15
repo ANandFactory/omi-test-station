@@ -119,6 +119,13 @@ func SystemStationEnv(runsDir, fwDir string, ctx ...*RunContext) []string {
 			}
 		}
 	}
+	if len(ctx) > 0 && ctx[0] != nil && ctx[0].Instruments.Audio != nil {
+		if _, ok := ctx[0].Instruments.Audio.(*AndroidAudioOutput); ok {
+			if !existing["AUDIO_BACKEND"] {
+				env = append(env, "AUDIO_BACKEND=android")
+			}
+		}
+	}
 	platformEnv := map[string]string{
 		"ANF_TOKEN":        ANFToken,
 		"ANF_BASE_URL":     ANFBaseURL,
