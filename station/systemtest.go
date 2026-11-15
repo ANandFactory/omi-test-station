@@ -109,6 +109,16 @@ func SystemStationEnv(runsDir, fwDir string, ctx ...*RunContext) []string {
 	if exe, err := os.Executable(); err == nil && !existing["OMI_BINARY"] {
 		env = append(env, "OMI_BINARY="+exe)
 	}
+	if len(ctx) > 0 && ctx[0] != nil && ctx[0].Instruments.BLE != nil {
+		if _, ok := ctx[0].Instruments.BLE.(*AndroidBLEHost); ok {
+			if !existing["BLE_BACKEND"] {
+				env = append(env, "BLE_BACKEND=http")
+			}
+			if !existing["BLE_HTTP_PORT"] {
+				env = append(env, "BLE_HTTP_PORT=8585")
+			}
+		}
+	}
 	return env
 }
 

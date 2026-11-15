@@ -202,7 +202,7 @@ def flash_version(version):
 
 async def ble_find_device(timeout=BLE_SCAN_TIMEOUT):
     """Scan BLE for Omi device. Prefers production names over FCT/test names."""
-    from bleak import BleakScanner
+    from ble_compat import BleakScanner
     candidates = []
 
     def cb(device, ad):
@@ -243,6 +243,23 @@ def _ble_peer_name():
             return "Omi"
     except Exception:
         pass
+    if os.environ.get("BLE_BACKEND") == "http":
+        try:
+            port = os.environ.get("BLE_HTTP_PORT", "8585")
+            import urllib.request, json as _json
+            resp = urllib.request.urlopen(f"http://localhost:{port}/ble/scan?timeout=8", timeout=15)
+            devices = _json.loads(resp.read()).get("devices", [])
+            for d in devices:
+                n = d.get("name", "")
+                if n == "Omi" or n == "Omi CV1":
+                    return n
+            for d in devices:
+                n = d.get("name", "")
+                if n and "Omi" in n:
+                    return n
+            return "Omi"
+        except Exception:
+            return "Omi"
     try:
         r = subprocess.run(
             ["python3", "-c",

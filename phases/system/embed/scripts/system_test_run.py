@@ -389,7 +389,7 @@ class SystemTestRun:
 
     async def _refresh_address(self):
         """Re-scan BLE to get a fresh CoreBluetooth UUID (macOS drops cached UUIDs after disconnect)."""
-        from bleak import BleakScanner
+        from ble_compat import BleakScanner
         candidates = {}
         def cb(device, ad):
             adv_name = getattr(ad, 'local_name', None)
@@ -421,7 +421,7 @@ class SystemTestRun:
         discovery completes (bleak 3.0.2 race). We verify services are populated
         and retry up to 3 times with BLE address refresh between attempts.
         """
-        from bleak import BleakClient
+        from ble_compat import BleakClient
         for attempt in range(3):
             try:
                 client = BleakClient(self.device_address, timeout=timeout)
@@ -518,7 +518,7 @@ class SystemTestRun:
         self.add_result(r)
 
     async def test_ble_advertising(self):
-        from bleak import BleakScanner
+        from ble_compat import BleakScanner
         r = TestResult(name="ble_advertising")
         t0 = time.time()
         candidates = {}
@@ -576,7 +576,7 @@ class SystemTestRun:
                 "upper_limit": 0,
                 "address": found.address, "name": found.name, "rssi": rssi,
             }
-            from bleak import BleakClient
+            from ble_compat import BleakClient
             try:
                 for _attempt in range(3):
                     self.client = BleakClient(found, timeout=30)
@@ -597,7 +597,7 @@ class SystemTestRun:
                     await self._refresh_address()
                     found = None
                     # Re-scan to get fresh BLEDevice
-                    from bleak import BleakScanner as _BS
+                    from ble_compat import BleakScanner as _BS
                     _cands = {}
                     def _rcb(dev, ad):
                         n = getattr(ad, 'local_name', None) or dev.name

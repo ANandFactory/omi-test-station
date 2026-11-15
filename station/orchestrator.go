@@ -497,6 +497,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 
 		if i > 0 {
 			cleanupJLinkProcesses()
+			ctx.Instruments.PhaseTeardown(bgCtx())
 		}
 
 		if len(info.AppHex) > 0 {

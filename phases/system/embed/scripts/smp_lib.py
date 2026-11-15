@@ -17,7 +17,7 @@ import zipfile
 from dataclasses import dataclass
 
 import cbor2
-from bleak import BleakClient, BleakScanner
+from ble_compat import BleakClient, BleakScanner
 
 SMP_CHAR = "da2e7828-fbce-4e01-ae9e-261174997c48"
 
