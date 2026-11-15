@@ -266,9 +266,24 @@ func RunMultiV2(binaryName string, phases []Phase) {
 
 func parseRunFlags(args []string) *RunContext {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
-	uart := fs.String("uart", "", "UART device path")
-	jlink := fs.String("jlink", "", "J-Link serial number")
+
+	// Legacy flags (still work, lower priority than instrument flags)
+	uart := fs.String("uart", "", "UART device path (legacy — prefer --programmer)")
+	jlink := fs.String("jlink", "", "J-Link serial number (legacy — prefer --programmer)")
 	baud := fs.Int("baud", 230400, "UART baud rate")
+
+	// Instrument flags: --<instrument> backend[:transport[:address]]
+	programmer := fs.String("programmer", "", "Programmer — jlink, jlink:<serial>")
+	ble := fs.String("ble", "", "BLE host — native, android:http, android:http:<port>")
+	speaker := fs.String("speaker", "", "Speaker — native, android:adb, android:adb:<serial>")
+	camera := fs.String("camera", "", "Camera — android:http, android:http:<port>")
+	power := fs.String("power", "", "Power supply — ppk2, ppk2:<serial>, none")
+	phone := fs.Bool("phone", false, "Shorthand: --ble android:http --speaker android:adb --camera android:http")
+
+	// Station config (JSON persistence layer)
+	stationCfg := fs.String("station-config", "", "Station config JSON file (persistent instrument config)")
+
+	// Run options
 	dutID := fs.String("dut-id", "DUT001", "Device under test ID")
 	board := fs.String("board", "Omi CV1", "Board name")
 	outputDir := fs.String("output", "runs", "Output directory")
@@ -280,7 +295,6 @@ func parseRunFlags(args []string) *RunContext {
 	serverURL := fs.String("server", "", "Override upload server URL")
 	fwVersion := fs.String("fw-version", "", "Override firmware version string")
 	verbose := fs.Bool("verbose", true, "Show measured values")
-	stationCfg := fs.String("station-config", "", "Station config JSON (enables instrument abstraction)")
 	fs.Parse(args)
 
 	ctx := &RunContext{
@@ -301,7 +315,36 @@ func parseRunFlags(args []string) *RunContext {
 		Meta:         map[string]string{},
 	}
 
-	if *stationCfg != "" {
+	// Priority: instrument flags > station-config JSON > legacy flags > auto-detect
+	hasInstrumentFlags := *programmer != "" || *ble != "" || *speaker != "" || *camera != "" || *power != "" || *phone
+
+	if hasInstrumentFlags {
+		flags := InstrumentFlags{
+			Programmer: ParseInstrumentSpec(*programmer),
+			BLE:        ParseInstrumentSpec(*ble),
+			Speaker:    ParseInstrumentSpec(*speaker),
+			Camera:     ParseInstrumentSpec(*camera),
+			Power:      ParseInstrumentSpec(*power),
+			Phone:      *phone,
+		}
+
+		// Bridge legacy --jlink flag
+		if flags.Programmer.IsEmpty() && *jlink != "" {
+			flags.Programmer = InstrumentSpec{Backend: "jlink", Address: *jlink}
+		}
+
+		flags.ApplyPhoneShorthand()
+
+		detected := DetectAllInstruments()
+		flags.AutoDetect(detected)
+
+		set, err := flags.BuildInstrumentSet(*baud)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
+			os.Exit(1)
+		}
+		ctx.Instruments = set
+	} else if *stationCfg != "" {
 		cfg, err := LoadStationConfig(*stationCfg)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "station-config: %v\n", err)
@@ -854,6 +897,7 @@ func printSingleUsage(info PhaseInfo) {
 	if sid == "" {
 		sid = "(NOT SET)"
 	}
+	bin := info.BinaryName
 	fmt.Printf(`%s — Omi CV1 %s
 Station: %s
 
@@ -865,22 +909,41 @@ Commands:
   run         Full pipeline: flash → test → encrypt → upload
   upload      Upload encrypted .age run to server
   describe    Show embedded firmware details
-  doctor      Check prerequisites
+  doctor      Check prerequisites + scan instruments
   ports       List available serial ports
   info        Show station identity
   version     Print version
   help        Print this help
 
-Options (run):
-  --jlink <serial>    J-Link serial number (auto-detected)
-  --uart <port>       UART device path (auto-detected)
-  --dut-id <id>       Device identifier (default: DUT001)
-  --output <dir>      Output directory (default: ./runs)
-  --no-flash          Skip flash step
-  --no-upload         Skip upload step
-  --no-encrypt        Skip encryption
-  --preserve-uicr     Preserve UICR during flash
-`, info.BinaryName, info.FullName, sid, info.BinaryName)
+Instruments (run):
+  --programmer <spec>   jlink, jlink:<serial>
+  --ble <spec>          native, android:http, android:http:<port>
+  --speaker <spec>      native, android:adb, android:adb:<serial>
+  --camera <spec>       android:http, android:http:<port>
+  --power <spec>        ppk2, ppk2:<serial>, none
+  --phone               Shorthand for --ble android:http --speaker android:adb --camera android:http
+
+Run options:
+  --baud <rate>         UART baud rate (default: 230400)
+  --dut-id <id>         Device identifier (default: DUT001)
+  --output <dir>        Output directory (default: ./runs)
+  --no-flash            Skip flash step
+  --no-upload           Skip upload step
+  --no-encrypt          Skip encryption
+  --preserve-uicr       Preserve UICR during flash
+  --station-config <f>  Station config JSON (persistent instrument config)
+
+`, bin, info.FullName, sid, bin)
+
+	fmt.Printf(`Examples:
+  %s run                                 # auto-detect all instruments
+  %s run --phone                         # use Android phone for BLE + speaker + camera
+  %s run --programmer jlink:69730329     # specific J-Link probe
+  %s run --ble native --speaker native   # Mac-only (host BLE + speakers)
+  %s run --phone --ble native            # phone speaker + camera, host BLE
+  %s run --no-flash                      # skip flash, test only
+  %s doctor                              # scan all instruments
+`, bin, bin, bin, bin, bin, bin, bin)
 }
 
 func printMultiUsageV2(binaryName string, phases []Phase) {
@@ -917,12 +980,22 @@ Phases:
 	}
 
 	fmt.Printf(`
+Instruments:
+  --programmer <spec>   jlink, jlink:<serial>
+  --ble <spec>          native, android:http, android:http:<port>
+  --speaker <spec>      native, android:adb, android:adb:<serial>
+  --camera <spec>       android:http, android:http:<port>
+  --power <spec>        ppk2, ppk2:<serial>, none
+  --phone               Shorthand for --ble android:http --speaker android:adb --camera android:http
+
 Examples:
-  %s pipeline                      # Full manufacturing run
-  %s provision run                 # Just provision a device
-  %s fct run                       # FCT flash + test + upload
-  %s doctor                        # Check everything is ready
-`, binaryName, binaryName, binaryName, binaryName)
+  %[1]s pipeline                           # Full manufacturing run
+  %[1]s pipeline --phone                   # Full run with Android phone instruments
+  %[1]s provision run                      # Just provision a device
+  %[1]s fct run --programmer jlink:69730329  # FCT with specific J-Link
+  %[1]s system run --phone --ble native    # System test: phone speaker + camera, host BLE
+  %[1]s doctor                             # Scan all prerequisites + instruments
+`, binaryName)
 }
 
 func cleanupJLinkProcesses() {

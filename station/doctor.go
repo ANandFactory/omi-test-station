@@ -206,4 +206,8 @@ func CmdDoctor() {
 	} else {
 		fmt.Println("\n  All checks passed — ready to test!")
 	}
+
+	// Instrument explorer
+	detected := DetectAllInstruments()
+	PrintDetectedInstruments(detected)
 }

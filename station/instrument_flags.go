@@ -1,0 +1,375 @@
+package station
+
+import (
+	"fmt"
+	"os/exec"
+	"strings"
+)
+
+// InstrumentSpec describes one instrument parsed from a CLI flag value.
+// Format: backend[:transport[:address]]
+// Examples: jlink, jlink:69730329, android:http, android:http:8585, android:adb:SERIAL
+type InstrumentSpec struct {
+	Backend   string // "jlink", "native", "android", "esp32", "ppk2", "none", "auto"
+	Transport string // "http", "adb", "" — how the backend connects
+	Address   string // serial number, port, host:port — backend-specific address
+}
+
+func (s InstrumentSpec) String() string {
+	if s.Transport == "" && s.Address == "" {
+		return s.Backend
+	}
+	if s.Address == "" {
+		return s.Backend + ":" + s.Transport
+	}
+	return s.Backend + ":" + s.Transport + ":" + s.Address
+}
+
+func (s InstrumentSpec) IsEmpty() bool {
+	return s.Backend == ""
+}
+
+// ParseInstrumentSpec parses "backend:transport:address" into an InstrumentSpec.
+func ParseInstrumentSpec(s string) InstrumentSpec {
+	if s == "" {
+		return InstrumentSpec{}
+	}
+	parts := strings.SplitN(s, ":", 3)
+	spec := InstrumentSpec{Backend: parts[0]}
+	if len(parts) > 1 {
+		spec.Transport = parts[1]
+	}
+	if len(parts) > 2 {
+		spec.Address = parts[2]
+	}
+	return spec
+}
+
+// InstrumentFlags holds parsed CLI instrument flags.
+type InstrumentFlags struct {
+	Programmer InstrumentSpec
+	UART       InstrumentSpec
+	BLE        InstrumentSpec
+	Speaker    InstrumentSpec
+	Camera     InstrumentSpec
+	Power      InstrumentSpec
+	Phone      bool // shorthand: --phone sets BLE+Speaker+Camera to android
+}
+
+// ApplyPhoneShorthand expands --phone into instrument specs.
+func (f *InstrumentFlags) ApplyPhoneShorthand() {
+	if !f.Phone {
+		return
+	}
+	if f.BLE.IsEmpty() {
+		f.BLE = InstrumentSpec{Backend: "android", Transport: "http"}
+	}
+	if f.Speaker.IsEmpty() {
+		f.Speaker = InstrumentSpec{Backend: "android", Transport: "adb"}
+	}
+	if f.Camera.IsEmpty() {
+		f.Camera = InstrumentSpec{Backend: "android", Transport: "http"}
+	}
+}
+
+// DetectedInstruments holds auto-detection results for the doctor display.
+type DetectedInstruments struct {
+	JLinkProbes  []string // J-Link serial numbers
+	UARTPorts    []string // serial port paths
+	AndroidPhone string   // ADB device serial (empty if none)
+	CompanionApp string   // companion app version (empty if not reachable)
+	HasBleak     bool     // native BLE available (macOS)
+	HasAfplay    bool     // native audio available (macOS)
+}
+
+// DetectAllInstruments scans the machine for available instrument hardware.
+func DetectAllInstruments() DetectedInstruments {
+	d := DetectedInstruments{}
+
+	// J-Link probes
+	if out, err := exec.Command("nrfjprog", "--ids").Output(); err == nil {
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" {
+				d.JLinkProbes = append(d.JLinkProbes, line)
+			}
+		}
+	}
+
+	// UART ports
+	d.UARTPorts, _ = ListSerialPorts()
+
+	// Android phone via ADB
+	if out, err := exec.Command("adb", "devices").Output(); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "List") || strings.HasPrefix(line, "*") {
+				continue
+			}
+			parts := strings.Fields(line)
+			if len(parts) >= 2 && parts[1] == "device" {
+				d.AndroidPhone = parts[0]
+				break
+			}
+		}
+	}
+
+	// Companion app
+	if d.AndroidPhone != "" {
+		d.CompanionApp = probeCompanionApp()
+	}
+
+	// Native tools
+	if _, err := exec.LookPath("afplay"); err == nil {
+		d.HasAfplay = true
+	}
+	d.HasBleak = true // assume available on macOS with Python
+
+	return d
+}
+
+// probeCompanionApp checks if the companion app HTTP server is reachable.
+func probeCompanionApp() string {
+	// Set up ADB port forward
+	exec.Command("adb", "forward", "tcp:8585", "tcp:8585").Run()
+
+	resp, err := httpGet("http://localhost:8585/health", 3)
+	if err != nil {
+		return ""
+	}
+	version, _ := resp["version"].(string)
+	if version == "" {
+		return "unknown"
+	}
+	return version
+}
+
+// httpGet is a minimal JSON GET for health checks.
+func httpGet(url string, timeoutSec int) (map[string]interface{}, error) {
+	import_free_get := exec.Command("curl", "-s", "-m", fmt.Sprintf("%d", timeoutSec), url)
+	out, err := import_free_get.Output()
+	if err != nil {
+		return nil, err
+	}
+	// Parse JSON manually to avoid import cycle
+	result := map[string]interface{}{}
+	s := strings.TrimSpace(string(out))
+	if !strings.HasPrefix(s, "{") {
+		return nil, fmt.Errorf("not JSON")
+	}
+	// Simple key-value extraction for health endpoint
+	s = strings.Trim(s, "{}")
+	for _, pair := range strings.Split(s, ",") {
+		kv := strings.SplitN(pair, ":", 2)
+		if len(kv) == 2 {
+			k := strings.Trim(strings.TrimSpace(kv[0]), `"`)
+			v := strings.Trim(strings.TrimSpace(kv[1]), `"`)
+			result[k] = v
+		}
+	}
+	return result, nil
+}
+
+// AutoDetectFlags fills in unset instrument flags from hardware detection.
+func (f *InstrumentFlags) AutoDetect(detected DetectedInstruments) {
+	if f.Programmer.IsEmpty() {
+		if len(detected.JLinkProbes) == 1 {
+			f.Programmer = InstrumentSpec{Backend: "jlink", Address: detected.JLinkProbes[0]}
+		} else if len(detected.JLinkProbes) > 0 {
+			f.Programmer = InstrumentSpec{Backend: "jlink"}
+		}
+	}
+
+	if f.UART.IsEmpty() {
+		if len(detected.UARTPorts) > 0 {
+			f.UART = InstrumentSpec{Backend: "auto"}
+		}
+	}
+
+	if f.BLE.IsEmpty() {
+		if detected.CompanionApp != "" {
+			f.BLE = InstrumentSpec{Backend: "android", Transport: "http"}
+		} else if detected.HasBleak {
+			f.BLE = InstrumentSpec{Backend: "native"}
+		}
+	}
+
+	if f.Speaker.IsEmpty() {
+		if detected.AndroidPhone != "" {
+			f.Speaker = InstrumentSpec{Backend: "android", Transport: "adb", Address: detected.AndroidPhone}
+		} else if detected.HasAfplay {
+			f.Speaker = InstrumentSpec{Backend: "native"}
+		}
+	}
+
+	if f.Camera.IsEmpty() {
+		if detected.CompanionApp != "" {
+			f.Camera = InstrumentSpec{Backend: "android", Transport: "http"}
+		}
+	}
+}
+
+// BuildInstrumentSet creates an InstrumentSet from resolved flags.
+func (f *InstrumentFlags) BuildInstrumentSet(baud int) (*InstrumentSet, error) {
+	set := &InstrumentSet{}
+	if baud == 0 {
+		baud = 230400
+	}
+
+	// Programmer + DUTIdentifier + UART (all tied to J-Link)
+	jlinkSerial := ""
+	switch f.Programmer.Backend {
+	case "jlink", "auto", "":
+		jlinkSerial = f.Programmer.Address
+		if jlinkSerial == "" && f.Programmer.Transport != "" {
+			jlinkSerial = f.Programmer.Transport
+		}
+		set.Programmer = NewJLinkProgrammer(jlinkSerial)
+		set.DUTIdentifier = NewJLinkDUTIdentifier(jlinkSerial)
+	default:
+		return nil, fmt.Errorf("unknown programmer backend: %q", f.Programmer.Backend)
+	}
+
+	// UART
+	switch f.UART.Backend {
+	case "auto", "":
+		set.UART = NewJLinkUART(jlinkSerial, baud)
+	default:
+		// Treat backend as port path for explicit UART
+		port := f.UART.Backend
+		if f.UART.Transport != "" {
+			port = f.UART.Backend + ":" + f.UART.Transport
+		}
+		uart := NewJLinkUART(jlinkSerial, baud)
+		uart.port = port
+		set.UART = uart
+	}
+
+	// Phone serial for android instruments
+	phoneSerial := ""
+	if f.Speaker.Backend == "android" && f.Speaker.Address != "" {
+		phoneSerial = f.Speaker.Address
+	}
+	if f.BLE.Backend == "android" && f.BLE.Address != "" {
+		phoneSerial = f.BLE.Address
+	}
+
+	// BLE
+	switch f.BLE.Backend {
+	case "native":
+		set.BLE = NewMacBLEHost()
+	case "android":
+		set.BLE = NewAndroidBLEHost(phoneSerial)
+	case "none", "":
+		// no BLE
+	default:
+		return nil, fmt.Errorf("unknown BLE backend: %q — use native or android:http", f.BLE.Backend)
+	}
+
+	// Speaker (Audio)
+	switch f.Speaker.Backend {
+	case "native":
+		set.Audio = NewMacAudioOutput()
+	case "android":
+		set.Audio = NewAndroidAudioOutput(phoneSerial)
+	case "none", "":
+		// no audio
+	default:
+		return nil, fmt.Errorf("unknown speaker backend: %q — use native or android:adb", f.Speaker.Backend)
+	}
+
+	// Camera
+	switch f.Camera.Backend {
+	case "android":
+		set.Camera = NewAndroidCamera(phoneSerial)
+	case "native", "mac":
+		set.Camera = NewMacCamera("")
+	case "none", "":
+		// no camera
+	default:
+		return nil, fmt.Errorf("unknown camera backend: %q — use android:http", f.Camera.Backend)
+	}
+
+	// Actuator (always human for now)
+	set.Actuator = NewHumanActuator()
+
+	return set, nil
+}
+
+// PrintDetectedInstruments prints a formatted instrument explorer report.
+func PrintDetectedInstruments(d DetectedInstruments) {
+	fmt.Println("\nInstruments:")
+	fmt.Println(strings.Repeat("─", 64))
+
+	// Programmer
+	if len(d.JLinkProbes) == 1 {
+		fmt.Printf("  ✓ Programmer     jlink:%-20s  detected\n", d.JLinkProbes[0])
+	} else if len(d.JLinkProbes) > 1 {
+		fmt.Printf("  ⚠ Programmer     jlink                       %d probes — specify with --programmer jlink:<serial>\n", len(d.JLinkProbes))
+		for _, p := range d.JLinkProbes {
+			fmt.Printf("                     └─ %s\n", p)
+		}
+	} else {
+		fmt.Printf("  ✗ Programmer     —                           no J-Link probe detected\n")
+	}
+
+	// UART
+	if len(d.UARTPorts) > 0 {
+		fmt.Printf("  ✓ UART           %-26s  detected\n", d.UARTPorts[0])
+		for _, p := range d.UARTPorts[1:] {
+			fmt.Printf("                     └─ %s\n", p)
+		}
+	} else {
+		fmt.Printf("  ✗ UART           —                           no serial ports found\n")
+	}
+
+	// BLE
+	if d.CompanionApp != "" {
+		fmt.Printf("  ✓ BLE            android:http:8585           companion v%s\n", d.CompanionApp)
+	}
+	if d.HasBleak {
+		fmt.Printf("  ✓ BLE            native                      host Bluetooth (bleak)\n")
+	}
+	if d.CompanionApp == "" && !d.HasBleak {
+		fmt.Printf("  ✗ BLE            —                           no BLE backend available\n")
+	}
+
+	// Speaker
+	if d.AndroidPhone != "" {
+		serial := d.AndroidPhone
+		if len(serial) > 16 {
+			serial = serial[:16] + ".."
+		}
+		fmt.Printf("  ✓ Speaker        android:adb:%-14s  phone connected\n", serial)
+	}
+	if d.HasAfplay {
+		fmt.Printf("  ✓ Speaker        native                      host speakers (afplay)\n")
+	}
+	if d.AndroidPhone == "" && !d.HasAfplay {
+		fmt.Printf("  ✗ Speaker        —                           no audio output available\n")
+	}
+
+	// Camera
+	if d.CompanionApp != "" {
+		fmt.Printf("  ✓ Camera         android:http:8585           companion v%s\n", d.CompanionApp)
+	} else {
+		fmt.Printf("  ✗ Camera         —                           no camera available\n")
+	}
+
+	// Power
+	fmt.Printf("  — Power          —                           not configured\n")
+
+	fmt.Println(strings.Repeat("─", 64))
+
+	// Suggest command
+	fmt.Println("\nQuick start:")
+	if d.CompanionApp != "" {
+		fmt.Println("  omi-system run --phone                 # use detected phone for BLE + speaker + camera")
+		fmt.Println("  omi-system run --phone --ble native    # phone speaker + camera, host BLE")
+	} else if d.HasBleak {
+		fmt.Println("  omi-system run                         # auto-detect (host BLE + speakers)")
+	}
+	if len(d.JLinkProbes) == 1 {
+		fmt.Printf("  omi-fct run                            # auto-detect J-Link %s\n", d.JLinkProbes[0])
+	}
+}
