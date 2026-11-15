@@ -21,8 +21,25 @@ class BleManager(private val context: Context) {
 
     data class ScanDevice(val address: String, val name: String, val rssi: Int)
     data class BleService(val uuid: String, val characteristics: List<BleCharacteristic>)
-    data class BleCharacteristic(val uuid: String, val properties: Int)
+    data class BleCharacteristic(val uuid: String, val properties: List<String>)
     data class ConnectResult(val handle: String, val mtu: Int)
+
+    companion object {
+        private const val TAG = "OmiBleManager"
+
+        fun decodeProperties(props: Int): List<String> {
+            val names = mutableListOf<String>()
+            if (props and 0x01 != 0) names.add("broadcast")
+            if (props and 0x02 != 0) names.add("read")
+            if (props and 0x04 != 0) names.add("write_no_response")
+            if (props and 0x08 != 0) names.add("write")
+            if (props and 0x10 != 0) names.add("notify")
+            if (props and 0x20 != 0) names.add("indicate")
+            if (props and 0x40 != 0) names.add("signed_write")
+            if (props and 0x80 != 0) names.add("extended")
+            return names
+        }
+    }
 
     fun scan(timeoutSeconds: Int): List<ScanDevice> {
         val scanner = adapter.bluetoothLeScanner
@@ -97,7 +114,7 @@ class BleManager(private val context: Context) {
             BleService(
                 uuid = svc.uuid.toString(),
                 characteristics = svc.characteristics.map { c ->
-                    BleCharacteristic(uuid = c.uuid.toString(), properties = c.properties)
+                    BleCharacteristic(uuid = c.uuid.toString(), properties = decodeProperties(c.properties))
                 }
             )
         }
@@ -217,7 +234,4 @@ class BleManager(private val context: Context) {
         }
     }
 
-    companion object {
-        private const val TAG = "OmiBleManager"
-    }
 }

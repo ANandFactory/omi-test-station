@@ -129,9 +129,11 @@ class HttpServer(
                     for (svc in services) {
                         val chars = JSONArray()
                         for (c in svc.characteristics) {
+                            val propsArr = JSONArray()
+                            for (p in c.properties) propsArr.put(p)
                             chars.put(JSONObject()
                                 .put("uuid", c.uuid)
-                                .put("properties", c.properties))
+                                .put("properties", propsArr))
                         }
                         arr.put(JSONObject().put("uuid", svc.uuid).put("characteristics", chars))
                     }
