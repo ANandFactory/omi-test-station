@@ -330,7 +330,149 @@ class SystemTestRun:
         self.reference_transcription = None
         self.ref_online = None
         self.ref_offline = None
+        self._offline_ready = False
+        self._offline_record_s = 10
         os.makedirs(run_dir, exist_ok=True)
+
+    def _analyze_led_frame(self, baseline_path, frame_path):
+        """Compare baseline vs frame using 8x6 grid search. Returns analysis dict or None."""
+        try:
+            from PIL import Image
+            import math
+        except ImportError:
+            return None
+
+        baseline_img = Image.open(baseline_path).convert("RGB")
+        frame_img = Image.open(frame_path).convert("RGB")
+        bw, bh = baseline_img.size
+        fw, fh = frame_img.size
+        w, h = min(bw, fw), min(bh, fh)
+
+        cols, rows_g = 8, 6
+        cw, ch = w // cols, h // rows_g
+        best_delta = 0.0
+        best_dr, best_dg, best_db = 0.0, 0.0, 0.0
+
+        for row in range(rows_g):
+            for col in range(cols):
+                x0, y0 = col * cw, row * ch
+                br, bg, bb, fr, fg, fb = 0, 0, 0, 0, 0, 0
+                n = 0
+                for y in range(y0, y0 + ch, 4):
+                    for x in range(x0, x0 + cw, 4):
+                        bp = baseline_img.getpixel((x, y))
+                        fp = frame_img.getpixel((x, y))
+                        br += bp[0]; bg += bp[1]; bb += bp[2]
+                        fr += fp[0]; fg += fp[1]; fb += fp[2]
+                        n += 1
+                if n == 0:
+                    continue
+                dr = fr / n - br / n
+                dg = fg / n - bg / n
+                db = fb / n - bb / n
+                delta = math.sqrt(dr * dr + dg * dg + db * db)
+                if delta > best_delta:
+                    best_delta = delta
+                    best_dr, best_dg, best_db = dr, dg, db
+
+        dominant = "R" if best_dr >= best_dg and best_dr >= best_db else (
+            "G" if best_dg >= best_db else "B")
+        return {
+            "brightness": best_delta,
+            "dominant": dominant,
+            "delta_r": best_dr,
+            "delta_g": best_dg,
+            "delta_b": best_db,
+        }
+
+    async def _prepare_offline_storage(self):
+        """Check offline storage feature, probe SD, clear ring buffer. Must be called while connected."""
+        if not self.client or not self.client.is_connected:
+            return
+
+        try:
+            feat_data = await self.client.read_gatt_char(FEATURES_CHAR_UUID)
+            feat_mask = struct.unpack("<H", feat_data[:2])[0] if len(feat_data) >= 2 else 0
+            if not (feat_mask & OMI_FEATURE_OFFLINE_STORAGE):
+                print("  [OFFLINE] Storage not supported (features=0x{:04x})".format(feat_mask))
+                return
+
+            write_char = None
+            read_char = None
+            for svc in self.client.services:
+                if svc.uuid.lower() == STORAGE_SERVICE_UUID:
+                    for ch in svc.characteristics:
+                        if ch.uuid.lower() == STORAGE_WRITE_UUID:
+                            write_char = ch
+                        elif ch.uuid.lower() == STORAGE_READ_UUID:
+                            read_char = ch
+
+            if not write_char or not read_char:
+                print("  [OFFLINE] Storage characteristics not found")
+                return
+
+            ack_event = asyncio.Event()
+            ring_info_result = [None]
+
+            def storage_notify_handler(sender, data):
+                if not data:
+                    return
+                cmd = data[0]
+                if cmd == NOTIFY_ACK:
+                    ack_event.set()
+                elif cmd == NOTIFY_INFO:
+                    ring_info_result[0] = data
+                    ack_event.set()
+
+            await self.client.start_notify(write_char, storage_notify_handler)
+            await asyncio.sleep(0.5)
+
+            ack_event.clear()
+            await self.client.write_gatt_char(write_char, bytes([CMD_STOP_SYNC]))
+            await asyncio.sleep(0.5)
+
+            status_data = await self.client.read_gatt_char(read_char)
+            ring_status = parse_ring_status(status_data) if status_data else None
+            if ring_status:
+                print(f"  [OFFLINE] Status: unread={ring_status['unread_packets']}, "
+                      f"used={ring_status['used_bytes']}, free={ring_status['free_bytes']}")
+
+            probe_info = None
+            for attempt in range(5):
+                ring_info_result[0] = None
+                ack_event.clear()
+                await self.client.write_gatt_char(write_char, bytes([CMD_RING_INFO]))
+                try:
+                    await asyncio.wait_for(ack_event.wait(), timeout=8)
+                except asyncio.TimeoutError:
+                    pass
+                probe_info = parse_ring_info(ring_info_result[0]) if ring_info_result[0] else None
+                if probe_info:
+                    break
+                if attempt < 4:
+                    print(f"  [OFFLINE] Ring info attempt {attempt+1} failed, retrying...")
+                    await asyncio.sleep(2)
+
+            if not probe_info:
+                print("  [OFFLINE] SD card not available (ring info probe failed)")
+                await self.client.stop_notify(write_char)
+                return
+
+            print(f"  [OFFLINE] SD ready (ring: read={probe_info['read_seq']} write={probe_info['write_seq']})")
+
+            ack_event.clear()
+            await self.client.write_gatt_char(write_char, bytes([CMD_RING_CLEAR]))
+            try:
+                await asyncio.wait_for(ack_event.wait(), timeout=5)
+            except asyncio.TimeoutError:
+                pass
+            print("  [OFFLINE] Storage cleared")
+
+            await self.client.stop_notify(write_char)
+            self._offline_ready = True
+
+        except Exception as e:
+            print(f"  [OFFLINE] Prepare failed: {e}")
 
     def transcribe_reference(self):
         """Transcribe duration-matched reference clips for fair WER comparison.
@@ -937,9 +1079,16 @@ class SystemTestRun:
             self.add_result(kr)
 
     async def test_offline_audio_sync(self):
-        """Record audio offline (BLE disconnected), reconnect, sync from SD card, decode+transcribe."""
+        """Sync stored audio from SD card after reconnect, decode+transcribe."""
         r = TestResult(name="offline_audio_sync")
         t0 = time.time()
+
+        if not self._offline_ready:
+            r.verdict = "SKIP"; r.details = "Offline storage not prepared (SD not available or feature disabled)"
+            r.metrics = {"group": "Audio Path — Offline"}
+            r.duration_ms = int((time.time() - t0) * 1000)
+            self.add_result(r); return
+
         if not await self._ensure_connected():
             r.verdict = "SKIP"; r.details = "No connection"
             r.metrics = {"group": "Audio Path — Offline"}
@@ -947,17 +1096,6 @@ class SystemTestRun:
             self.add_result(r); return
 
         try:
-            # Phase 1: Check offline storage feature bit
-            feat_data = await self.client.read_gatt_char(FEATURES_CHAR_UUID)
-            feat_mask = struct.unpack("<H", feat_data[:2])[0] if len(feat_data) >= 2 else 0
-            if not (feat_mask & OMI_FEATURE_OFFLINE_STORAGE):
-                r.verdict = "SKIP"; r.details = f"Offline storage not supported (features=0x{feat_mask:04x})"
-                r.metrics = {"group": "Audio Path — Offline"}
-                r.duration_ms = int((time.time() - t0) * 1000)
-                self.add_result(r); return
-
-            # Phase 2: Clear existing storage
-            print("  [OFFLINE] Clearing storage ring buffer...")
             write_char = None
             read_char = None
             for svc in self.client.services:
@@ -969,7 +1107,7 @@ class SystemTestRun:
                             read_char = ch
 
             if not write_char or not read_char:
-                r.verdict = "FAIL"; r.details = "Storage service characteristics not found"
+                r.verdict = "FAIL"; r.details = "Storage service not found after reconnect"
                 r.metrics = {"group": "Audio Path — Offline"}
                 r.duration_ms = int((time.time() - t0) * 1000)
                 self.add_result(r); return
@@ -1001,23 +1139,11 @@ class SystemTestRun:
             await self.client.start_notify(write_char, storage_notify_handler)
             await asyncio.sleep(0.5)
 
-            # Phase 2a: Stop any stale transfer (app does this before every sync)
             ack_event.clear()
             await self.client.write_gatt_char(write_char, bytes([CMD_STOP_SYNC]))
             await asyncio.sleep(0.5)
 
-            # Phase 2b: Probe — read status characteristic first (fast, no SD dependency)
-            status_data = await self.client.read_gatt_char(read_char)
-            ring_status = parse_ring_status(status_data) if status_data else None
-            if ring_status:
-                print(f"  [OFFLINE] Status read: unread={ring_status['unread_packets']}, "
-                      f"used={ring_status['used_bytes']}, free={ring_status['free_bytes']}")
-
-            # Then get detailed ring info via CMD_INFO (requires SD to be ready)
-            # Retry up to 5 times — firmware waits up to 5s per attempt for SD mount,
-            # and the mobile app has the same timeout. SD mount can take 10-15s after
-            # BLE connect triggers sd_request_power(true).
-            probe_info = None
+            info = None
             for attempt in range(5):
                 ring_info_result[0] = None
                 ack_event.clear()
@@ -1026,129 +1152,21 @@ class SystemTestRun:
                     await asyncio.wait_for(ack_event.wait(), timeout=8)
                 except asyncio.TimeoutError:
                     pass
-                probe_info = parse_ring_info(ring_info_result[0]) if ring_info_result[0] else None
-                if probe_info:
-                    break
-                if attempt < 4:
-                    print(f"  [OFFLINE] Ring info attempt {attempt+1} failed (SD still mounting?), retrying in 2s...")
-                    await asyncio.sleep(2)
-            if not probe_info:
-                r.verdict = "SKIP"
-                r.details = "SD card not available (ring info probe failed after 5 attempts)"
-                r.metrics = {"group": "Audio Path — Offline"}
-                r.duration_ms = int((time.time() - t0) * 1000)
-                await self.client.stop_notify(write_char)
-                self.add_result(r); return
-            print(f"  [OFFLINE] SD card ready (ring: read={probe_info['read_seq']} write={probe_info['write_seq']})")
-
-            # Send RING_CLEAR
-            ack_event.clear()
-            await self.client.write_gatt_char(write_char, bytes([CMD_RING_CLEAR]))
-            try:
-                await asyncio.wait_for(ack_event.wait(), timeout=5)
-            except asyncio.TimeoutError:
-                pass
-            print("  [OFFLINE] Storage cleared")
-
-            # Phase 3: Disconnect, play speech so device records to SD card
-            device_addr = self.device_address
-            await self.client.disconnect()
-            self.client = None
-            print("  [OFFLINE] Disconnected — device will record to SD card")
-            await asyncio.sleep(2)
-
-            record_s = 15
-            print(f"  [OFFLINE] Playing speech for {record_s}s (offline recording)...")
-            tone_proc = None
-            if os.path.exists(SPEECH_WAV):
-                tone_proc = _start_audio_playback(SPEECH_WAV)
-                if AUDIO_BACKEND == "android":
-                    await asyncio.sleep(4)
-            await asyncio.sleep(record_s)
-            _stop_audio_playback(tone_proc)
-            await asyncio.sleep(1)
-
-            # Phase 4: Reconnect and sync stored audio
-            # NO debug reset — hard reset kills unflushed SD batch buffers.
-            # The mobile app just disconnects and reconnects; the device keeps
-            # advertising after disconnect. BT toggle clears CoreBluetooth cache.
-            print("  [OFFLINE] Waiting for SD flush before reconnect...")
-            await asyncio.sleep(8)
-            if os.environ.get("BLE_BACKEND") == "http":
-                print("  [OFFLINE] Re-establishing ADB forward for reconnection...")
-                subprocess.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
-                await asyncio.sleep(2)
-            else:
-                print("  [OFFLINE] BT toggle for reconnection (no device reset)...")
-                subprocess.run(["blueutil", "--power", "0"], capture_output=True)
-                await asyncio.sleep(2)
-                subprocess.run(["blueutil", "--power", "1"], capture_output=True)
-                for _bt_wait in range(10):
-                    await asyncio.sleep(1)
-                    _bt_check = subprocess.run(["blueutil", "--power"], capture_output=True, text=True)
-                    if _bt_check.stdout.strip() == "1":
-                        break
-            print("  [OFFLINE] Reconnecting...")
-            await self._refresh_address()
-            self.client = await self._connect(timeout=30)
-            print(f"  [OFFLINE] Reconnected (MTU={self.client.mtu_size})")
-
-            # Re-discover characteristics on new connection
-            write_char = None
-            read_char = None
-            for svc in self.client.services:
-                if svc.uuid.lower() == STORAGE_SERVICE_UUID:
-                    for ch in svc.characteristics:
-                        if ch.uuid.lower() == STORAGE_WRITE_UUID:
-                            write_char = ch
-                        elif ch.uuid.lower() == STORAGE_READ_UUID:
-                            read_char = ch
-
-            if not write_char or not read_char:
-                r.verdict = "FAIL"; r.details = "Storage service not found after reconnect"
-                r.metrics = {"group": "Audio Path — Offline"}
-                r.duration_ms = int((time.time() - t0) * 1000)
-                self.add_result(r); return
-
-            notify_buffer.clear()
-            ack_event.clear()
-            sync_done_event.clear()
-            read_begin_event.clear()
-            done_result[0] = None
-            await self.client.start_notify(write_char, storage_notify_handler)
-            await asyncio.sleep(0.5)
-
-            # Stop any stale transfer before reading ring info
-            ack_event.clear()
-            await self.client.write_gatt_char(write_char, bytes([CMD_STOP_SYNC]))
-            await asyncio.sleep(0.5)
-
-            # Get ring info (retry — SD may still be mounting after reset)
-            info = None
-            for attempt in range(3):
-                ring_info_result[0] = None
-                ack_event.clear()
-                await self.client.write_gatt_char(write_char, bytes([CMD_RING_INFO]))
-                try:
-                    await asyncio.wait_for(ack_event.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    pass
                 info = parse_ring_info(ring_info_result[0]) if ring_info_result[0] else None
                 if info:
                     break
-                if attempt < 2:
-                    print(f"  [OFFLINE] Ring info attempt {attempt+1} failed, retrying in 2s...")
+                if attempt < 4:
+                    print(f"  [SYNC] Ring info attempt {attempt+1} failed, retrying...")
                     await asyncio.sleep(2)
 
-            if info:
-                pending = info["write_seq"] - info["read_seq"]
-                print(f"  [OFFLINE] Ring: {pending} packets pending (capacity={info['capacity_packets']}, pkt_size={info['packet_size']})")
-            else:
-                print("  [OFFLINE] Ring info unavailable after 3 attempts")
+            if not info:
                 r.verdict = "FAIL"; r.details = "Storage service not responding (SD may not be ready)"
                 r.metrics = {"group": "Audio Path — Offline"}
                 r.duration_ms = int((time.time() - t0) * 1000)
                 self.add_result(r); return
+
+            pending = info["write_seq"] - info["read_seq"]
+            print(f"  [SYNC] Ring: {pending} packets pending (capacity={info['capacity_packets']}, pkt_size={info['packet_size']})")
 
             if info["write_seq"] == info["read_seq"]:
                 r.verdict = "FAIL"; r.details = "No data recorded to SD card (ring empty after offline recording)"
@@ -1156,7 +1174,6 @@ class SystemTestRun:
                 r.duration_ms = int((time.time() - t0) * 1000)
                 self.add_result(r); return
 
-            # Send RING_READ with start_seq (firmware requires 9 bytes: 1 cmd + 8 BE64 start_seq)
             start_seq = info["read_seq"]
             read_begin_event.clear()
             sync_done_event.clear()
@@ -1164,7 +1181,6 @@ class SystemTestRun:
             ring_read_cmd = struct.pack(">BQ", CMD_RING_READ, start_seq)
             await self.client.write_gatt_char(write_char, ring_read_cmd)
 
-            # Wait for data transfer to complete
             try:
                 await asyncio.wait_for(sync_done_event.wait(), timeout=60)
             except asyncio.TimeoutError:
@@ -1175,13 +1191,12 @@ class SystemTestRun:
                     self.add_result(r); return
 
             raw_bytes = bytes(notify_buffer)
-            print(f"  [OFFLINE] Synced {len(raw_bytes):,} bytes from SD card")
+            print(f"  [SYNC] Synced {len(raw_bytes):,} bytes from SD card")
 
-            # Advance read pointer using next_seq from NOTIFY_DONE (not info snapshot)
             done = done_result[0]
             if done and done["status"] == 0 and done["next_seq"] > 0:
                 advance_seq = done["next_seq"]
-                print(f"  [OFFLINE] DONE ok, advancing to seq={advance_seq}")
+                print(f"  [SYNC] DONE ok, advancing to seq={advance_seq}")
                 ack_event.clear()
                 await self.client.write_gatt_char(write_char, struct.pack(">BQ", CMD_RING_ADVANCE, advance_seq))
                 try:
@@ -1189,15 +1204,14 @@ class SystemTestRun:
                 except asyncio.TimeoutError:
                     pass
             elif done:
-                print(f"  [OFFLINE] DONE status={done['status']} — not advancing (ring untouched)")
+                print(f"  [SYNC] DONE status={done['status']} — not advancing")
             else:
-                print(f"  [OFFLINE] No DONE received — not advancing (ring untouched)")
+                print(f"  [SYNC] No DONE received — not advancing")
 
             await self.client.stop_notify(write_char)
 
-            # Phase 5: Decode and transcribe
             frames = parse_ring_data(raw_bytes)
-            print(f"  [OFFLINE] Extracted {len(frames)} Opus frames from ring data")
+            print(f"  [SYNC] Extracted {len(frames)} Opus frames from ring data")
 
             if not frames:
                 r.verdict = "FAIL"; r.details = f"Synced {len(raw_bytes)} bytes but no Opus frames extracted"
@@ -1208,7 +1222,8 @@ class SystemTestRun:
             wav_path = os.path.join(self.run_dir, "offline_audio.wav")
             dec_result = decode_opus_frames_to_wav(frames, wav_path)
             self.artifacts.append("offline_audio.wav")
-            print(f"  [OFFLINE] Decoded: {dec_result['decoded']} frames → {dec_result.get('duration_s', 0)}s")
+            record_s = self._offline_record_s
+            print(f"  [SYNC] Decoded: {dec_result['decoded']} frames → {dec_result.get('duration_s', 0)}s")
 
             txn = {"text": "", "word_count": 0}
             txn_valid = False
@@ -1218,7 +1233,7 @@ class SystemTestRun:
             captured_text = ""
             ref_text_offline = ""
             if dec_result.get("duration_s", 0) >= 1.0:
-                print("  [OFFLINE] Transcribing offline audio...")
+                print("  [SYNC] Transcribing offline audio...")
                 txn = transcribe_wav(wav_path)
                 txn_valid, txn_detail = validate_transcription(txn, min_words=3, keywords=REFERENCE_KEYWORDS)
                 kw_detail = keyword_breakdown(txn.get("text", ""), REFERENCE_KEYWORDS)
@@ -1331,17 +1346,20 @@ class SystemTestRun:
         r.duration_ms = int((time.time() - t0) * 1000)
         self.add_result(r)
 
-    async def test_led_visual(self, baseline_path=None):
-        """Verify LED is blue during BLE connection via camera capture.
+    def _capture_camera_frame(self, output_path):
+        """Capture a frame from companion camera. Returns bytes or raises."""
+        import urllib.request
+        camera_url = "http://localhost:8585/camera/capture?crop=30"
+        req = urllib.request.urlopen(camera_url, timeout=10)
+        frame_data = req.read()
+        with open(output_path, "wb") as f:
+            f.write(frame_data)
+        return frame_data
 
-        Uses the companion app HTTP API for camera capture. Requires BLE
-        connected (LED turns solid blue only when connected).
-        """
+    async def test_led_blue(self, baseline_path=None):
+        """Verify LED is blue during BLE connection via camera capture."""
         r = TestResult(name="led_visual_blue")
         t0 = time.time()
-
-        camera_port = 8585
-        camera_url = f"http://localhost:{camera_port}/camera/capture?crop=30"
 
         if not self.client or not self.client.is_connected:
             r.verdict = "SKIP"
@@ -1352,95 +1370,223 @@ class SystemTestRun:
             return
 
         try:
-            import urllib.request
-            # Capture frame during BLE connected state (LED should be solid blue)
             connected_path = os.path.join(self.run_dir, "led_connected.jpg")
-            req = urllib.request.urlopen(camera_url, timeout=10)
-            frame_data = req.read()
-            with open(connected_path, "wb") as f:
-                f.write(frame_data)
+            frame_data = self._capture_camera_frame(connected_path)
 
             if baseline_path and os.path.exists(baseline_path):
-                from PIL import Image
-                import math
-                baseline_img = Image.open(baseline_path).convert("RGB")
-                frame_img = Image.open(connected_path).convert("RGB")
-
-                bw, bh = baseline_img.size
-                fw, fh = frame_img.size
-                w, h = min(bw, fw), min(bh, fh)
-
-                # 8x6 grid search for brightest ROI delta
-                cols, rows_g = 8, 6
-                cw, ch = w // cols, h // rows_g
-                best_delta = 0.0
-                best_dr, best_dg, best_db = 0.0, 0.0, 0.0
-
-                for row in range(rows_g):
-                    for col in range(cols):
-                        x0, y0 = col * cw, row * ch
-                        br, bg, bb, fr, fg, fb = 0, 0, 0, 0, 0, 0
-                        n = 0
-                        for y in range(y0, y0 + ch, 4):
-                            for x in range(x0, x0 + cw, 4):
-                                bp = baseline_img.getpixel((x, y))
-                                fp = frame_img.getpixel((x, y))
-                                br += bp[0]; bg += bp[1]; bb += bp[2]
-                                fr += fp[0]; fg += fp[1]; fb += fp[2]
-                                n += 1
-                        if n == 0:
-                            continue
-                        dr = fr / n - br / n
-                        dg = fg / n - bg / n
-                        db = fb / n - bb / n
-                        delta = math.sqrt(dr * dr + dg * dg + db * db)
-                        if delta > best_delta:
-                            best_delta = delta
-                            best_dr, best_dg, best_db = dr, dg, db
-
-                brightness = best_delta
-                dominant = "B" if best_db >= best_dr and best_db >= best_dg else (
-                    "R" if best_dr >= best_dg else "G")
-
-                r.metrics = {
-                    "group": "LED Visual",
-                    "measured": round(brightness, 1),
-                    "units": "delta",
-                    "lower_limit": 30,
-                    "upper_limit": "",
-                    "dominant": dominant,
-                    "delta_r": round(best_dr, 1),
-                    "delta_g": round(best_dg, 1),
-                    "delta_b": round(best_db, 1),
-                }
-
-                if brightness < 30:
-                    r.verdict = "FAIL"
-                    r.details = f"LED not detected (brightness={brightness:.0f}, threshold=30)"
-                elif dominant != "B":
-                    r.verdict = "FAIL"
-                    r.details = f"Expected blue-dominant, got {dominant} (dR={best_dr:.0f} dG={best_dg:.0f} dB={best_db:.0f})"
+                analysis = self._analyze_led_frame(baseline_path, connected_path)
+                if analysis is None:
+                    r.verdict = "SKIP"
+                    r.details = "PIL not installed — LED analysis requires Pillow"
+                    r.metrics = {"group": "LED Visual"}
                 else:
-                    r.verdict = "PASS"
-                    r.details = f"Blue LED detected (brightness={brightness:.0f}, dominant={dominant})"
+                    brightness = analysis["brightness"]
+                    dominant = analysis["dominant"]
+                    r.metrics = {
+                        "group": "LED Visual",
+                        "measured": round(brightness, 1),
+                        "units": "delta",
+                        "lower_limit": 30,
+                        "dominant": dominant,
+                        "delta_r": round(analysis["delta_r"], 1),
+                        "delta_g": round(analysis["delta_g"], 1),
+                        "delta_b": round(analysis["delta_b"], 1),
+                    }
+                    # Accept blue or blue+green (charging alternates blue/green)
+                    if brightness < 30:
+                        r.verdict = "FAIL"
+                        r.details = f"LED not detected (brightness={brightness:.0f}, threshold=30)"
+                    elif dominant not in ("B", "G"):
+                        r.verdict = "FAIL"
+                        r.details = f"Expected blue-dominant when connected, got {dominant}"
+                    else:
+                        r.verdict = "PASS"
+                        r.details = f"Blue LED detected (brightness={brightness:.0f}, dominant={dominant})"
             else:
-                # No baseline — just verify camera capture works
                 r.verdict = "PASS"
                 r.details = f"Camera capture OK ({len(frame_data)} bytes), no baseline for delta analysis"
                 r.metrics = {"group": "LED Visual"}
 
-        except urllib.error.URLError:
-            r.verdict = "SKIP"
-            r.details = "Camera not available (companion app not running)"
+        except Exception as e:
+            err_name = type(e).__name__
+            if "URLError" in err_name or "ConnectionRefused" in str(e):
+                r.verdict = "SKIP"
+                r.details = "Camera not available (companion app not running)"
+            else:
+                r.verdict = "FAIL"
+                r.details = f"LED capture failed: {e}"
             r.metrics = {"group": "LED Visual"}
-        except ImportError:
+
+        r.duration_ms = int((time.time() - t0) * 1000)
+        self.add_result(r)
+
+    async def test_led_red(self, baseline_path=None):
+        """Disconnect BLE, verify LED turns red. Also prepares offline storage before disconnecting."""
+        r = TestResult(name="led_visual_red")
+        t0 = time.time()
+
+        if not self.client or not self.client.is_connected:
             r.verdict = "SKIP"
-            r.details = "PIL not installed — LED analysis requires Pillow"
+            r.details = "BLE not connected — cannot test disconnect LED state"
             r.metrics = {"group": "LED Visual"}
+            r.duration_ms = int((time.time() - t0) * 1000)
+            self.add_result(r)
+            return
+
+        try:
+            print("  Preparing offline storage before disconnect...")
+            await self._prepare_offline_storage()
+
+            print("  Disconnecting BLE...")
+            await self.client.disconnect()
+            self.client = None
+
+            # Wait for firmware main loop to update LED state (runs every 1s)
+            await asyncio.sleep(3)
+
+            disconnected_path = os.path.join(self.run_dir, "led_disconnected.jpg")
+            frame_data = self._capture_camera_frame(disconnected_path)
+
+            if baseline_path and os.path.exists(baseline_path):
+                analysis = self._analyze_led_frame(baseline_path, disconnected_path)
+                if analysis is None:
+                    r.verdict = "SKIP"
+                    r.details = "PIL not installed — LED analysis requires Pillow"
+                    r.metrics = {"group": "LED Visual"}
+                else:
+                    brightness = analysis["brightness"]
+                    dominant = analysis["dominant"]
+                    r.metrics = {
+                        "group": "LED Visual",
+                        "measured": round(brightness, 1),
+                        "units": "delta",
+                        "lower_limit": 30,
+                        "dominant": dominant,
+                        "delta_r": round(analysis["delta_r"], 1),
+                        "delta_g": round(analysis["delta_g"], 1),
+                        "delta_b": round(analysis["delta_b"], 1),
+                    }
+                    # Accept red or green (charging alternates red/green when disconnected)
+                    if brightness < 30:
+                        r.verdict = "FAIL"
+                        r.details = f"LED not detected (brightness={brightness:.0f}, threshold=30)"
+                    elif dominant == "B":
+                        r.verdict = "FAIL"
+                        r.details = f"LED still blue after disconnect — expected red (dR={analysis['delta_r']:.0f} dG={analysis['delta_g']:.0f} dB={analysis['delta_b']:.0f})"
+                    else:
+                        r.verdict = "PASS"
+                        r.details = f"Red LED detected (brightness={brightness:.0f}, dominant={dominant})"
+            else:
+                r.verdict = "PASS"
+                r.details = f"Camera capture OK ({len(frame_data)} bytes), no baseline for delta analysis"
+                r.metrics = {"group": "LED Visual"}
+
+        except Exception as e:
+            # Always ensure disconnected even if camera fails
+            if self.client and self.client.is_connected:
+                try:
+                    await self.client.disconnect()
+                except Exception:
+                    pass
+                self.client = None
+            err_name = type(e).__name__
+            if "URLError" in err_name or "ConnectionRefused" in str(e):
+                r.verdict = "SKIP"
+                r.details = "Camera not available — BLE disconnected for offline recording"
+            else:
+                r.verdict = "FAIL"
+                r.details = f"LED capture failed: {e}"
+            r.metrics = {"group": "LED Visual"}
+
+        r.duration_ms = int((time.time() - t0) * 1000)
+        self.add_result(r)
+
+    async def test_offline_recording(self):
+        """Play audio while BLE disconnected so device records to SD card."""
+        r = TestResult(name="offline_recording")
+        t0 = time.time()
+
+        if not self._offline_ready:
+            r.verdict = "SKIP"
+            r.details = "Offline storage not available (SD card not ready or feature disabled)"
+            r.metrics = {"group": "Audio Path — Offline"}
+            r.duration_ms = int((time.time() - t0) * 1000)
+            self.add_result(r)
+            return
+
+        try:
+            record_s = self._offline_record_s
+            wav_path = SPEECH_WAV_10s if os.path.exists(SPEECH_WAV_10s) else SPEECH_WAV
+            print(f"  Playing speech for {record_s}s (device recording to SD card)...")
+            tone_proc = None
+            if os.path.exists(wav_path):
+                tone_proc = _start_audio_playback(wav_path)
+                if AUDIO_BACKEND == "android":
+                    await asyncio.sleep(4)
+            await asyncio.sleep(record_s)
+            _stop_audio_playback(tone_proc)
+            await asyncio.sleep(1)
+            r.verdict = "PASS"
+            r.details = f"Audio played for {record_s}s while BLE disconnected"
+            r.metrics = {"group": "Audio Path — Offline", "record_s": record_s}
         except Exception as e:
             r.verdict = "FAIL"
-            r.details = f"LED capture failed: {e}"
-            r.metrics = {"group": "LED Visual"}
+            r.details = f"Playback failed: {e}"
+            r.metrics = {"group": "Audio Path — Offline"}
+
+        r.duration_ms = int((time.time() - t0) * 1000)
+        self.add_result(r)
+
+    async def test_ble_reconnect(self):
+        """Reconnect BLE after offline recording period."""
+        r = TestResult(name="ble_reconnect")
+        t0 = time.time()
+
+        try:
+            # Wait for SD flush before reconnect
+            print("  Waiting for SD flush (8s)...")
+            await asyncio.sleep(8)
+
+            if os.environ.get("BLE_BACKEND") == "http":
+                print("  Re-establishing ADB forward...")
+                subprocess.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
+                await asyncio.sleep(2)
+            else:
+                print("  BT toggle for reconnection...")
+                subprocess.run(["blueutil", "--power", "0"], capture_output=True)
+                await asyncio.sleep(2)
+                subprocess.run(["blueutil", "--power", "1"], capture_output=True)
+                for _bt_wait in range(10):
+                    await asyncio.sleep(1)
+                    _bt_check = subprocess.run(["blueutil", "--power"], capture_output=True, text=True)
+                    if _bt_check.stdout.strip() == "1":
+                        break
+
+            print("  Scanning for device...")
+            await self._refresh_address()
+            if not self.device_address:
+                r.verdict = "FAIL"
+                r.details = "Device not found after offline recording"
+                r.metrics = {"group": "BLE Connectivity"}
+                r.duration_ms = int((time.time() - t0) * 1000)
+                self.add_result(r)
+                return
+
+            self.client = await self._connect(timeout=30)
+            if self.client and self.client.is_connected:
+                r.verdict = "PASS"
+                r.details = f"Reconnected (MTU={self.client.mtu_size})"
+                r.metrics = {"group": "BLE Connectivity", "mtu": self.client.mtu_size}
+            else:
+                r.verdict = "FAIL"
+                r.details = "Connection failed after scan"
+                r.metrics = {"group": "BLE Connectivity"}
+                self.client = None
+        except Exception as e:
+            r.verdict = "FAIL"
+            r.details = f"Reconnect failed: {e}"
+            r.metrics = {"group": "BLE Connectivity"}
+            self.client = None
 
         r.duration_ms = int((time.time() - t0) * 1000)
         self.add_result(r)
@@ -1582,7 +1728,7 @@ class SystemTestRun:
             "run_id": self.run_id,
             "timestamp": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
             "stage": "system",
-            "purpose": "Production firmware system tests — BLE services, audio stream, offline SD sync, time sync, battery",
+            "purpose": "Production firmware lifecycle test — connect, LED blue, online audio, disconnect, LED red, offline recording, reconnect, SD sync, time sync, battery",
             "serial": serial_num,
             "device_id": dev_id,
             "hardware_ids": hw_ids,
@@ -1789,7 +1935,8 @@ decoded {dec.get('decoded',0)} Opus frames.</p>
 <p><strong>Board:</strong> {BOARD_NAME} (device_id={manifest.get('device_id', 'unknown')})<br>
 <strong>Date:</strong> {ts}<br>
 <strong>FW:</strong> Production v{self.fw_version} (NCS 2.9.0, Opus 1.2.1, MCUboot)<br>
-<strong>Host:</strong> Mac Mini M4, Python 3 + bleak (BLE)</p>
+<strong>Host:</strong> Mac Mini M4, Python 3 + bleak (BLE)<br>
+<strong>Flow:</strong> connect → blue LED → online audio → disconnect → red LED → offline record → reconnect → SD sync → OTA</p>
 
 <div style="text-align:center; margin: 1.5em 0;">
   <span class="verdict-box {vc}">VERDICT: {overall} — {p}P / {f}F / {s}S</span>
@@ -1799,7 +1946,7 @@ decoded {dec.get('decoded',0)} Opus frames.</p>
 <dl>
 <dt>Run ID</dt><dd><code>{self.run_id}</code></dd>
 <dt>Duration</dt><dd>{manifest['elapsed_s']}s</dd>
-<dt>Tests</dt><dd>boot_log, ble_advertising, ble_gatt_discovery, ble_dis, ble_audio_stream, offline_audio_sync, ble_time_sync, ble_battery</dd>
+<dt>Tests</dt><dd>boot_log, ble_advertising, ble_gatt_discovery, ble_dis, led_visual_blue, ble_audio_stream, led_visual_red, offline_recording, ble_reconnect, offline_audio_sync, ble_time_sync, ble_battery</dd>
 </dl>
 </div>
 
@@ -1842,13 +1989,15 @@ async def main():
 
     print("=" * 60)
     print(f"System Test Run — {run_id}")
+    print(f"Lifecycle: connect → blue → audio → disconnect → red → record → reconnect → sync → OTA")
     print(f"Date: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}")
     print(f"Output: {run_dir}")
     print("=" * 60)
 
     run = SystemTestRun(run_dir, fw_version=args.fw_version)
 
-    print("\n[1/8] Boot Log")
+    # --- Phase 1: Boot ---
+    print("\n[1/12] Boot Log")
     run.test_boot_log()
 
     import subprocess as _sp
@@ -1871,7 +2020,7 @@ async def main():
     _sp.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
     await asyncio.sleep(5)
 
-    # Capture LED baseline (LEDs off during early boot) for visual test later
+    # Capture LED baseline (LEDs off during early boot) for visual tests
     led_baseline_path = os.path.join(run_dir, "led_baseline.jpg")
     try:
         import urllib.request
@@ -1884,33 +2033,49 @@ async def main():
         print(f"  LED baseline capture skipped: {e}")
         led_baseline_path = None
 
-    print("\n[2/9] BLE Advertising")
+    # --- Phase 2: BLE Connect ---
+    print("\n[2/12] BLE Advertising + Connect")
     await run.test_ble_advertising()
 
-    print("\n[3/9] GATT Service Discovery")
+    print("\n[3/12] GATT Service Discovery")
     await run.test_ble_gatt_discovery()
 
-    print("\n[4/9] Device Information Service")
+    print("\n[4/12] Device Information Service")
     await run.test_ble_dis()
 
-    print("\n[5/9] LED Visual (connected = solid blue)")
-    await run.test_led_visual(baseline_path=led_baseline_path)
+    # --- Phase 3: Connected LED ---
+    print("\n[5/12] LED Blue (connected = solid blue)")
+    await run.test_led_blue(baseline_path=led_baseline_path)
 
+    # --- Phase 4: Online Audio ---
     subprocess.run(["SwitchAudioSource", "-s", "Mac mini Speakers"], capture_output=True)
     subprocess.run(["osascript", "-e", "set volume output volume 70"], capture_output=True)
-
     run.transcribe_reference()
 
-    print("\n[6/9] BLE Audio Stream (with speech + transcription)")
+    print("\n[6/12] Online Audio Stream (BLE)")
     await run.test_ble_audio_stream()
 
-    print("\n[7/9] Offline Audio Sync (SD card → BLE)")
+    # --- Phase 5: Disconnect + Red LED ---
+    print("\n[7/12] LED Red (disconnect → solid red)")
+    await run.test_led_red(baseline_path=led_baseline_path)
+
+    # --- Phase 6: Offline Recording ---
+    print("\n[8/12] Offline Recording (device stores to SD card)")
+    await run.test_offline_recording()
+
+    # --- Phase 7: Reconnect ---
+    print("\n[9/12] BLE Reconnect")
+    await run.test_ble_reconnect()
+
+    # --- Phase 8: Offline Sync ---
+    print("\n[10/12] Offline Audio Sync (SD card → BLE)")
     await run.test_offline_audio_sync()
 
-    print("\n[8/9] Time Sync")
+    # --- Phase 9: System Services ---
+    print("\n[11/12] Time Sync")
     await run.test_ble_time_sync()
 
-    print("\n[9/9] Battery Level")
+    print("\n[12/12] Battery Level")
     await run.test_ble_battery()
 
     manifest = run.save_manifest()
