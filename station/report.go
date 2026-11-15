@@ -397,10 +397,10 @@ function toggle(el){
 	return b.String()
 }
 
-func GenerateWATSReport(runDir string) {
+func GenerateANFReport(runDir string) {
 	anfCLI, err := exec.LookPath("anandfactory")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "  WATS report: anandfactory CLI not found (skipped)\n")
+		fmt.Fprintf(os.Stderr, "  ANF report: anandfactory CLI not found (skipped)\n")
 		return
 	}
 
@@ -408,7 +408,7 @@ func GenerateWATSReport(runDir string) {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "  WARNING: WATS render failed: %v\n", err)
+		fmt.Fprintf(os.Stderr, "  WARNING: ANF render failed: %v\n", err)
 		return
 	}
 
@@ -417,12 +417,12 @@ func GenerateWATSReport(runDir string) {
 		return
 	}
 
-	if err := nestWATSReport(reportPath); err != nil {
-		fmt.Fprintf(os.Stderr, "  WARNING: WATS nesting: %v\n", err)
+	if err := nestANFReport(reportPath); err != nil {
+		fmt.Fprintf(os.Stderr, "  WARNING: ANF nesting: %v\n", err)
 	}
 }
 
-func nestWATSReport(reportPath string) error {
+func nestANFReport(reportPath string) error {
 	data, err := os.ReadFile(reportPath)
 	if err != nil {
 		return err
@@ -505,7 +505,7 @@ func nestWATSReport(reportPath string) error {
 			continue
 		}
 
-		sg["steps"] = nestWATSSteps(stepsRaw)
+		sg["steps"] = nestANFSteps(stepsRaw)
 		modified = true
 	}
 
@@ -522,7 +522,7 @@ func nestWATSReport(reportPath string) error {
 	return os.WriteFile(reportPath, []byte(newHTML), 0644)
 }
 
-func nestWATSSteps(steps []interface{}) []interface{} {
+func nestANFSteps(steps []interface{}) []interface{} {
 	phaseOrder := []string{"Setup", "Provision", "FCT", "System", "Flash Golden", "Teardown"}
 	phaseAliases := map[string]string{
 		"Pipeline > Setup":    "Setup",

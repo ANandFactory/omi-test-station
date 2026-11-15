@@ -9,8 +9,8 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, "Usage: wats-report <run-dir>\n")
+		fmt.Fprintf(os.Stderr, "Usage: anf-report <run-dir>\n")
 		os.Exit(1)
 	}
-	station.GenerateWATSReport(os.Args[1])
+	station.GenerateANFReport(os.Args[1])
 }

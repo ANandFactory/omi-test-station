@@ -651,7 +651,7 @@ report-preview:
 			echo "  (linked $$(basename $$RF) → system_results.json)"; \
 		fi; \
 	fi; \
-	go run ./cmd/wats-report "$$RD"
+	go run ./cmd/anf-report "$$RD"
 
 platform-anf-upload:
 	@RD="$(or $(RUN_DIR),$(shell ls -dt runs/*/ 2>/dev/null | head -1))"; \
