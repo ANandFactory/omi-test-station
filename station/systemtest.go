@@ -605,7 +605,7 @@ func RunSystemTest(ctx *RunContext, scriptsFS embed.FS, scriptsPrefix string, fi
 	}
 	fmt.Println()
 
-	fmt.Println("--- [2/4] Production Feature Tests (on golden-base) ---")
+	fmt.Println("--- [2/3] Production Feature Tests + LED Visual (on golden-base) ---")
 	bleArgs := []string{
 		"--run-id", ctx.RunID,
 		"--fw-version", ver,
@@ -623,14 +623,7 @@ func RunSystemTest(ctx *RunContext, scriptsFS embed.FS, scriptsPrefix string, fi
 		}
 	}
 
-	fmt.Println("--- [3/4] LED Visual Verification ---")
-	ledResults := RunLEDSystemTest(ctx, goldenFlashErr == nil)
-	for _, r := range ledResults {
-		WritePhaseResult(runDir, "_led_"+r.TestID+"_results.json", r)
-	}
-	fmt.Println()
-
-	fmt.Println("--- [4/4] OTA Test (golden-base → mock) ---")
+	fmt.Println("--- [3/3] OTA Test (golden-base → mock) ---")
 	otaArgs := []string{
 		"--from", "golden-base",
 		"--to", "mock",

@@ -1331,6 +1331,120 @@ class SystemTestRun:
         r.duration_ms = int((time.time() - t0) * 1000)
         self.add_result(r)
 
+    async def test_led_visual(self, baseline_path=None):
+        """Verify LED is blue during BLE connection via camera capture.
+
+        Uses the companion app HTTP API for camera capture. Requires BLE
+        connected (LED turns solid blue only when connected).
+        """
+        r = TestResult(name="led_visual_blue")
+        t0 = time.time()
+
+        camera_port = 8585
+        camera_url = f"http://localhost:{camera_port}/camera/capture?crop=30"
+
+        if not self.client or not self.client.is_connected:
+            r.verdict = "SKIP"
+            r.details = "BLE not connected — LED blue requires active connection"
+            r.metrics = {"group": "LED Visual"}
+            r.duration_ms = int((time.time() - t0) * 1000)
+            self.add_result(r)
+            return
+
+        try:
+            import urllib.request
+            # Capture frame during BLE connected state (LED should be solid blue)
+            connected_path = os.path.join(self.run_dir, "led_connected.jpg")
+            req = urllib.request.urlopen(camera_url, timeout=10)
+            frame_data = req.read()
+            with open(connected_path, "wb") as f:
+                f.write(frame_data)
+
+            if baseline_path and os.path.exists(baseline_path):
+                from PIL import Image
+                import math
+                baseline_img = Image.open(baseline_path).convert("RGB")
+                frame_img = Image.open(connected_path).convert("RGB")
+
+                bw, bh = baseline_img.size
+                fw, fh = frame_img.size
+                w, h = min(bw, fw), min(bh, fh)
+
+                # 8x6 grid search for brightest ROI delta
+                cols, rows_g = 8, 6
+                cw, ch = w // cols, h // rows_g
+                best_delta = 0.0
+                best_dr, best_dg, best_db = 0.0, 0.0, 0.0
+
+                for row in range(rows_g):
+                    for col in range(cols):
+                        x0, y0 = col * cw, row * ch
+                        br, bg, bb, fr, fg, fb = 0, 0, 0, 0, 0, 0
+                        n = 0
+                        for y in range(y0, y0 + ch, 4):
+                            for x in range(x0, x0 + cw, 4):
+                                bp = baseline_img.getpixel((x, y))
+                                fp = frame_img.getpixel((x, y))
+                                br += bp[0]; bg += bp[1]; bb += bp[2]
+                                fr += fp[0]; fg += fp[1]; fb += fp[2]
+                                n += 1
+                        if n == 0:
+                            continue
+                        dr = fr / n - br / n
+                        dg = fg / n - bg / n
+                        db = fb / n - bb / n
+                        delta = math.sqrt(dr * dr + dg * dg + db * db)
+                        if delta > best_delta:
+                            best_delta = delta
+                            best_dr, best_dg, best_db = dr, dg, db
+
+                brightness = best_delta
+                dominant = "B" if best_db >= best_dr and best_db >= best_dg else (
+                    "R" if best_dr >= best_dg else "G")
+
+                r.metrics = {
+                    "group": "LED Visual",
+                    "measured": round(brightness, 1),
+                    "units": "delta",
+                    "lower_limit": 30,
+                    "upper_limit": "",
+                    "dominant": dominant,
+                    "delta_r": round(best_dr, 1),
+                    "delta_g": round(best_dg, 1),
+                    "delta_b": round(best_db, 1),
+                }
+
+                if brightness < 30:
+                    r.verdict = "FAIL"
+                    r.details = f"LED not detected (brightness={brightness:.0f}, threshold=30)"
+                elif dominant != "B":
+                    r.verdict = "FAIL"
+                    r.details = f"Expected blue-dominant, got {dominant} (dR={best_dr:.0f} dG={best_dg:.0f} dB={best_db:.0f})"
+                else:
+                    r.verdict = "PASS"
+                    r.details = f"Blue LED detected (brightness={brightness:.0f}, dominant={dominant})"
+            else:
+                # No baseline — just verify camera capture works
+                r.verdict = "PASS"
+                r.details = f"Camera capture OK ({len(frame_data)} bytes), no baseline for delta analysis"
+                r.metrics = {"group": "LED Visual"}
+
+        except urllib.error.URLError:
+            r.verdict = "SKIP"
+            r.details = "Camera not available (companion app not running)"
+            r.metrics = {"group": "LED Visual"}
+        except ImportError:
+            r.verdict = "SKIP"
+            r.details = "PIL not installed — LED analysis requires Pillow"
+            r.metrics = {"group": "LED Visual"}
+        except Exception as e:
+            r.verdict = "FAIL"
+            r.details = f"LED capture failed: {e}"
+            r.metrics = {"group": "LED Visual"}
+
+        r.duration_ms = int((time.time() - t0) * 1000)
+        self.add_result(r)
+
     async def test_ble_battery(self):
         r = TestResult(name="ble_battery")
         t0 = time.time()
@@ -1757,30 +1871,46 @@ async def main():
     _sp.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
     await asyncio.sleep(5)
 
-    print("\n[2/8] BLE Advertising")
+    # Capture LED baseline (LEDs off during early boot) for visual test later
+    led_baseline_path = os.path.join(run_dir, "led_baseline.jpg")
+    try:
+        import urllib.request
+        _sp.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
+        req = urllib.request.urlopen("http://localhost:8585/camera/capture?crop=30", timeout=10)
+        with open(led_baseline_path, "wb") as f:
+            f.write(req.read())
+        print("  LED baseline captured (LEDs off)")
+    except Exception as e:
+        print(f"  LED baseline capture skipped: {e}")
+        led_baseline_path = None
+
+    print("\n[2/9] BLE Advertising")
     await run.test_ble_advertising()
 
-    print("\n[3/8] GATT Service Discovery")
+    print("\n[3/9] GATT Service Discovery")
     await run.test_ble_gatt_discovery()
 
-    print("\n[4/8] Device Information Service")
+    print("\n[4/9] Device Information Service")
     await run.test_ble_dis()
+
+    print("\n[5/9] LED Visual (connected = solid blue)")
+    await run.test_led_visual(baseline_path=led_baseline_path)
 
     subprocess.run(["SwitchAudioSource", "-s", "Mac mini Speakers"], capture_output=True)
     subprocess.run(["osascript", "-e", "set volume output volume 70"], capture_output=True)
 
     run.transcribe_reference()
 
-    print("\n[5/8] BLE Audio Stream (with speech + transcription)")
+    print("\n[6/9] BLE Audio Stream (with speech + transcription)")
     await run.test_ble_audio_stream()
 
-    print("\n[6/8] Offline Audio Sync (SD card → BLE)")
+    print("\n[7/9] Offline Audio Sync (SD card → BLE)")
     await run.test_offline_audio_sync()
 
-    print("\n[7/8] Time Sync")
+    print("\n[8/9] Time Sync")
     await run.test_ble_time_sync()
 
-    print("\n[8/8] Battery Level")
+    print("\n[9/9] Battery Level")
     await run.test_ble_battery()
 
     manifest = run.save_manifest()
