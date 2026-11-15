@@ -685,6 +685,8 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		fmt.Fprintf(os.Stderr, "  WARNING: pipeline report: %v\n", err)
 	}
 
+	GenerateWATSReport(runDir)
+
 	if IsPlatformMode() {
 		agePath, err := EncryptRunDir(runDir)
 		if err != nil {

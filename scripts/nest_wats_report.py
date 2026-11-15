@@ -89,20 +89,11 @@ def nest_steps(steps):
     nested = []
     for ph in ordered:
         children = phases[ph]
-        if len(children) == 1 and phase_of(children[0]["name"]) == ph:
-            child = children[0]
-            if sub_name(child["name"]) == child["name"]:
-                nested.append(child)
-                continue
-            parent = {
-                "name": ph,
-                "type": "SequenceCall",
-                "stepTime": child.get("stepTime", "0.0"),
-                "status": child.get("status", "Done"),
-                "startDateTime": child.get("startDateTime", ""),
-                "children": child.get("children", []),
-            }
-            nested.append(parent)
+        if len(children) == 1:
+            child = dict(children[0])
+            child["name"] = ph
+            nested.append(child)
+            continue
         else:
             worst = "Passed"
             total_time = 0.0
