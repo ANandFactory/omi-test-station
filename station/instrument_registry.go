@@ -29,6 +29,11 @@ type InstrumentConfigs struct {
 	Camera     CameraConfig     `json:"camera"`
 	Audio      AudioConfig      `json:"audio"`
 	Actuator   ActuatorConfig   `json:"actuator"`
+	Phone      PhoneConfig      `json:"phone"`
+}
+
+type PhoneConfig struct {
+	Serial string `json:"serial"`
 }
 
 type ProgrammerConfig struct {
@@ -90,9 +95,13 @@ func (r *Registry) FromConfig(cfg StationConfig) (*InstrumentSet, error) {
 		return nil, fmt.Errorf("unknown programmer type: %q", cfg.Instruments.Programmer.Type)
 	}
 
+	phoneSer := cfg.Instruments.Phone.Serial
+
 	switch cfg.Instruments.BLE.Type {
 	case "bleak", "mac":
 		set.BLE = NewMacBLEHost()
+	case "android":
+		set.BLE = NewAndroidBLEHost(phoneSer)
 	case "none", "":
 		// no BLE
 	default:
@@ -102,6 +111,8 @@ func (r *Registry) FromConfig(cfg StationConfig) (*InstrumentSet, error) {
 	switch cfg.Instruments.Camera.Type {
 	case "mac", "usb":
 		set.Camera = NewMacCamera(cfg.Instruments.Camera.Device)
+	case "android":
+		set.Camera = NewAndroidCamera(phoneSer)
 	case "none", "":
 		// no camera
 	default:
@@ -111,6 +122,8 @@ func (r *Registry) FromConfig(cfg StationConfig) (*InstrumentSet, error) {
 	switch cfg.Instruments.Audio.Type {
 	case "mac", "afplay":
 		set.Audio = NewMacAudioOutput()
+	case "android":
+		set.Audio = NewAndroidAudioOutput(phoneSer)
 	case "none", "":
 		// no audio
 	default:
