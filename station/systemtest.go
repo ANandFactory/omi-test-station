@@ -199,7 +199,15 @@ func FlashGoldenBase(workspace, runDir string, ctx *RunContext) error {
 	prog := ctx.Instruments.Programmer
 	fmt.Printf("Flashing golden-base %s via %s...\n", ver, prog.Name())
 	t0 := time.Now()
-	if err := prog.Flash(appHexPath, netHexPath, FlashOpts{Recover: true}); err != nil {
+	// Try --sectorerase first to preserve NVS (BLE bonds, activation state).
+	// Fall back to --recover only if APPROTECT blocks sectorerase.
+	err = prog.Flash(appHexPath, netHexPath, FlashOpts{PreserveUICR: true})
+	if err != nil {
+		fmt.Printf("  --sectorerase failed: %v\n", err)
+		fmt.Println("  Falling back to --recover (will wipe NVS bonds/activation)")
+		err = prog.Flash(appHexPath, netHexPath, FlashOpts{Recover: true})
+	}
+	if err != nil {
 		dur := int(time.Since(t0).Milliseconds())
 		WriteFlashResult(runDir, "golden_base", ver, "FAIL", err.Error(), dur)
 		return err
