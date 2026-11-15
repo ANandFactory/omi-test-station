@@ -177,27 +177,21 @@ def _transcribe_local(wav_path, language="en"):
 
 
 def transcribe_wav(wav_path, language="en"):
-    """Transcribe WAV via platform STT using the parent Go binary, or local mlx_whisper fallback."""
-    if not OMI_BINARY:
-        return _transcribe_local(wav_path, language)
-    try:
-        result = subprocess.run(
-            [OMI_BINARY, "transcribe", wav_path],
-            capture_output=True, text=True, timeout=60
-        )
-        if result.returncode == 0:
-            data = json.loads(result.stdout)
-            text = data.get("text", "").strip()
-            return {"text": text, "word_count": len(text.split()) if text else 0}
-        return {"text": "", "word_count": 0, "error": f"Transcribe failed: {result.stderr[:200]}"}
-    except subprocess.TimeoutExpired:
-        return {"text": "", "word_count": 0, "error": "Transcribe timed out (60s)"}
-    except FileNotFoundError:
-        return {"text": "", "word_count": 0, "error": f"Binary not found: {OMI_BINARY}"}
-    except json.JSONDecodeError:
-        return {"text": "", "word_count": 0, "error": "Transcribe returned invalid JSON"}
-    except Exception as e:
-        return {"text": "", "word_count": 0, "error": str(e)}
+    """Transcribe WAV via platform STT, falling back to local mlx_whisper."""
+    if OMI_BINARY:
+        try:
+            result = subprocess.run(
+                [OMI_BINARY, "transcribe", wav_path],
+                capture_output=True, text=True, timeout=60
+            )
+            if result.returncode == 0:
+                data = json.loads(result.stdout)
+                text = data.get("text", "").strip()
+                if text:
+                    return {"text": text, "word_count": len(text.split())}
+        except Exception:
+            pass
+    return _transcribe_local(wav_path, language)
 
 
 def validate_transcription(transcription, min_words=5, keywords=None):
