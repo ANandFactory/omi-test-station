@@ -1663,7 +1663,7 @@ class SystemTestRun:
                     atts.append({"type": "image/jpeg", "name": label, "data": b64})
         elif r.name == "led_visual_red":
             for fname, label in [
-                ("led_connected.jpg", "LED Connected (baseline)"),
+                ("led_baseline.jpg", "LED Baseline (boot)"),
                 ("led_disconnected.jpg", "LED Disconnected (red)"),
             ]:
                 b64 = self._file_to_base64(fname)
@@ -2056,9 +2056,9 @@ async def main():
              "--coprocessor", "CP_APPLICATION"], capture_output=True)
     _sp.run(["pkill", "-9", "-f", "nrfjprog"], capture_output=True)
     _sp.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
-    await asyncio.sleep(5)
+    await asyncio.sleep(1)
 
-    # Capture LED baseline (LEDs off during early boot) for visual tests
+    # Capture LED baseline during early boot — LEDs are off for ~1s after reset
     led_baseline_path = os.path.join(run_dir, "led_baseline.jpg")
     try:
         import urllib.request
@@ -2066,10 +2066,12 @@ async def main():
         req = urllib.request.urlopen("http://localhost:8585/camera/capture?crop=30", timeout=10)
         with open(led_baseline_path, "wb") as f:
             f.write(req.read())
-        print("  LED baseline captured (LEDs off)")
+        print("  LED baseline captured (LEDs off during early boot)")
     except Exception as e:
         print(f"  LED baseline capture skipped: {e}")
         led_baseline_path = None
+
+    await asyncio.sleep(10)
 
     # --- Phase 2: BLE Connect ---
     print("\n[2/12] BLE Advertising + Connect")
@@ -2094,11 +2096,8 @@ async def main():
     await run.test_ble_audio_stream()
 
     # --- Phase 5: Disconnect + Red LED ---
-    # Boot baseline is red (device disconnected after reset) — use connected blue frame instead
-    led_connected_path = os.path.join(run_dir, "led_connected.jpg")
-    red_baseline = led_connected_path if os.path.exists(led_connected_path) else led_baseline_path
     print("\n[7/12] LED Red (disconnect → solid red)")
-    await run.test_led_red(baseline_path=red_baseline)
+    await run.test_led_red(baseline_path=led_baseline_path)
 
     # --- Phase 6: Offline Recording ---
     print("\n[8/12] Offline Recording (device stores to SD card)")

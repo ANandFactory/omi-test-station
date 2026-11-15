@@ -146,6 +146,11 @@ class CameraCapture(val context: Context) {
     }
 
     fun captureToFile(outputPath: String, cropPercent: Int = 0) {
+        if (cameraDevice == null) {
+            Log.w(TAG, "Camera disconnected — reopening")
+            openCameraAndStartPreview()
+            Thread.sleep(500)
+        }
         val camera = cameraDevice ?: throw RuntimeException("Camera not open")
         val session = captureSession ?: throw RuntimeException("No capture session")
         val reader = imageReader ?: throw RuntimeException("No image reader")
