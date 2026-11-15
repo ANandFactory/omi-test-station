@@ -681,6 +681,10 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 
 	fmt.Printf("\n  Merged report: %s (%d tests from %d phases)\n", runDir, len(allTests), len(runs))
 
+	if err := GeneratePipelineReport(runDir); err != nil {
+		fmt.Fprintf(os.Stderr, "  WARNING: pipeline report: %v\n", err)
+	}
+
 	if IsPlatformMode() {
 		agePath, err := EncryptRunDir(runDir)
 		if err != nil {
