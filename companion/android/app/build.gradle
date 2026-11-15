@@ -1,6 +1,15 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
+}
+
+def versionsFile = new File(rootProject.projectDir, "../../versions.json")
+def companionVersion = "1.1.0"
+if (versionsFile.exists()) {
+    def versions = new JsonSlurper().parse(versionsFile)
+    companionVersion = versions.companion ?: companionVersion
 }
 
 android {
@@ -11,8 +20,8 @@ android {
         applicationId "com.omi.companion"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0.0"
+        versionCode companionVersion.replace('.', '').toInteger()
+        versionName companionVersion
     }
 
     buildTypes {

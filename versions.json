@@ -8,5 +8,6 @@
     "system": "3.0.1",
     "flash-golden": "3.0.1",
     "mfg": "3.0.1"
-  }
+  },
+  "companion": "1.1.0"
 }

@@ -215,7 +215,7 @@ class HttpServer(
     private fun route(method: String, path: String, query: Map<String, String>, body: String): HttpResponse {
         return try {
             when {
-                path == "/health" -> Response(200, JSONObject().put("status", "ok").put("version", "1.1.0").toString())
+                path == "/health" -> Response(200, JSONObject().put("status", "ok").put("version", BuildConfig.VERSION_NAME).toString())
 
                 method == "GET" && path == "/ble/scan" -> {
                     val timeout = query["timeout"]?.toIntOrNull() ?: 5

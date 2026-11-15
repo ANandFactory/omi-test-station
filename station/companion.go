@@ -1,0 +1,133 @@
+package station
+
+import (
+	"embed"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+//go:embed embed/companion/omi-companion.apk
+var companionAPK []byte
+
+var (
+	CompanionVersion string // set via ldflags from versions.json
+	CompanionAPKHash string // set via ldflags (sha256 of embedded APK)
+)
+
+const (
+	companionPackage  = "com.omi.companion"
+	companionActivity = companionPackage + "/.MainActivity"
+	companionPort     = 8585
+)
+
+// EnsureCompanionApp makes sure the companion app is installed, running,
+// and reachable on the Android phone. Returns nil when /health responds OK.
+func EnsureCompanionApp(phoneSerial string) error {
+	if len(companionAPK) == 0 {
+		return fmt.Errorf("companion APK not embedded in this binary")
+	}
+
+	adb := adbCmd(phoneSerial)
+
+	// 1. Check if app is installed and get version
+	installedVersion := getInstalledVersion(adb)
+
+	// 2. Install or upgrade if needed
+	if installedVersion == "" {
+		fmt.Println("  [companion] Not installed — installing...")
+		if err := installAPK(adb); err != nil {
+			return fmt.Errorf("install companion APK: %w", err)
+		}
+		fmt.Println("  [companion] Installed companion app")
+	} else if CompanionVersion != "" && installedVersion != CompanionVersion {
+		fmt.Printf("  [companion] Upgrading %s → %s...\n", installedVersion, CompanionVersion)
+		if err := installAPK(adb); err != nil {
+			return fmt.Errorf("upgrade companion APK: %w", err)
+		}
+		fmt.Printf("  [companion] Upgraded to %s\n", CompanionVersion)
+	} else {
+		fmt.Printf("  [companion] Already installed (v%s)\n", installedVersion)
+	}
+
+	// 3. Start the app
+	out, err := adb("shell", "am", "start", "-n", companionActivity).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("start companion app: %w\n%s", err, out)
+	}
+
+	// 4. Set up ADB port forward
+	out, err = adb("forward", fmt.Sprintf("tcp:%d", companionPort), fmt.Sprintf("tcp:%d", companionPort)).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("adb forward: %w\n%s", err, out)
+	}
+
+	// 5. Wait for /health to respond
+	fmt.Print("  [companion] Waiting for HTTP server...")
+	for i := 0; i < 15; i++ {
+		time.Sleep(time.Second)
+		resp, err := httpGet(fmt.Sprintf("http://localhost:%d/health", companionPort), 2)
+		if err == nil {
+			version, _ := resp["version"].(string)
+			fmt.Printf(" ready (v%s)\n", version)
+			return nil
+		}
+		fmt.Print(".")
+	}
+	fmt.Println(" timeout")
+	return fmt.Errorf("companion app did not respond within 15 seconds")
+}
+
+func adbCmd(serial string) func(args ...string) *exec.Cmd {
+	return func(args ...string) *exec.Cmd {
+		if serial != "" {
+			return exec.Command("adb", append([]string{"-s", serial}, args...)...)
+		}
+		return exec.Command("adb", args...)
+	}
+}
+
+func getInstalledVersion(adb func(...string) *exec.Cmd) string {
+	out, err := adb("shell", "dumpsys", "package", companionPackage).CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "versionName=") {
+			return strings.TrimPrefix(line, "versionName=")
+		}
+	}
+	return ""
+}
+
+func installAPK(adb func(...string) *exec.Cmd) error {
+	tmpFile, err := os.CreateTemp("", "omi-companion-*.apk")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmpFile.Name())
+
+	if _, err := tmpFile.Write(companionAPK); err != nil {
+		tmpFile.Close()
+		return err
+	}
+	tmpFile.Close()
+
+	// -r = replace existing, -g = grant all runtime permissions
+	out, err := adb("install", "-r", "-g", tmpFile.Name()).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w\n%s", err, out)
+	}
+	return nil
+}
+
+// CompanionAPKSize returns the size of the embedded APK.
+func CompanionAPKSize() int {
+	return len(companionAPK)
+}
+
+// suppress unused embed import
+var _ embed.FS

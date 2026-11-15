@@ -47,6 +47,18 @@ func CmdDescribe() {
 		fmt.Println("  NET hex:  (not embedded)")
 	}
 
+	if CompanionAPKSize() > 0 {
+		fmt.Println("\nCompanion App:")
+		fmt.Printf("  Package:  %s\n", companionPackage)
+		if CompanionVersion != "" {
+			fmt.Printf("  Version:  %s\n", CompanionVersion)
+		}
+		fmt.Printf("  APK size: %.1f KB\n", float64(CompanionAPKSize())/1024)
+		if CompanionAPKHash != "" {
+			fmt.Printf("  SHA256:   %s\n", CompanionAPKHash)
+		}
+	}
+
 	if gv := GoldenFirmwareVersion(); gv != "" {
 		fmt.Println("\nGolden Firmware:")
 		fmt.Printf("  Version:  v%s\n", gv)

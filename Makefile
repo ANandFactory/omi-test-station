@@ -18,6 +18,11 @@ GOARCH       ?=
 # Read per-phase version: $(call phase_ver,<phase>)
 phase_ver = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['phases'].get('$(1)','dev'))" 2>/dev/null || echo "dev")
 
+# Companion app version + hash
+COMPANION_VERSION := $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)')).get('companion','dev'))" 2>/dev/null || echo "dev")
+COMPANION_APK     := station/embed/companion/omi-companion.apk
+COMPANION_HASH    := $(shell shasum -a 256 $(COMPANION_APK) 2>/dev/null | cut -d' ' -f1)
+
 # Read per-phase program ID: $(call program_id,<phase>)
 program_id = $(shell python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['programs'].get('$(1)',''))" 2>/dev/null)
 
@@ -60,7 +65,9 @@ BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.ANFPublicKey=$(ANF_PUBLIC_KEY)' \
   -X '$(GOMOD)/station.ANFProductID=$(ANF_PRODUCT_ID)' \
   -X '$(GOMOD)/station.ANFRevisionID=$(ANF_REVISION_ID)' \
-  -X '$(GOMOD)/station.ANFSTTProvider=$(ANF_STT_PROVIDER)'
+  -X '$(GOMOD)/station.ANFSTTProvider=$(ANF_STT_PROVIDER)' \
+  -X '$(GOMOD)/station.CompanionVersion=$(COMPANION_VERSION)' \
+  -X '$(GOMOD)/station.CompanionAPKHash=$(COMPANION_HASH)'
 
 ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.ANFProgramID=$(if $(ANF_PROGRAM_ID),$(ANF_PROGRAM_ID),$(call program_id,$(1)))' \
@@ -68,6 +75,7 @@ ldflags_for = $(BASE_LDFLAGS) \
 
 
 .PHONY: help clean setup doctor mode \
+        companion-build companion-embed \
         local-build local-run local-build-all local-run-all local-doctor \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-omi-1 build-all \
@@ -127,6 +135,12 @@ help:
 	@echo "  make firmware-build-all             Build all 4 test firmwares"
 	@echo "  make update-golden-fw VERSION=3.0.18"
 	@echo ""
+	@echo "─── Companion App ───"
+	@echo ""
+	@echo "  make companion-build                Build companion APK (requires VPS)"
+	@echo "  make companion-embed                Copy APK to embed directory"
+	@echo "  make companion-version              Show companion version + hash"
+	@echo ""
 	@echo "  make mode                           Show current build mode + vars"
 	@echo "  make setup / make clean"
 
@@ -150,6 +164,40 @@ mode:
 		echo "  Encrypt:  skipped"; \
 		echo "  Upload:   skipped"; \
 	fi
+
+# ============================================================================
+#  Companion App — Android companion for phone-based instruments
+# ============================================================================
+
+COMPANION_SRC := companion/android
+
+companion-version:
+	@echo "Companion app: v$(COMPANION_VERSION)"
+	@echo "APK: $(COMPANION_APK)"
+	@if [ -f "$(COMPANION_APK)" ]; then \
+		echo "Size: $$(du -h $(COMPANION_APK) | cut -f1)"; \
+		echo "Hash: $(COMPANION_HASH)"; \
+	else \
+		echo "APK not found — run 'make companion-build'"; \
+	fi
+
+companion-build:
+	@echo "Building companion APK on VPS..."
+	ssh vps "cd /home/claude/git/omi-test-station.git && \
+		git archive HEAD companion/android | tar -xf - -C /tmp/companion-build-$$$$ && \
+		cd /tmp/companion-build-$$$$/companion/android && \
+		ANDROID_HOME=~/Android/Sdk JAVA_HOME=~/tools/jdk-21.0.6+7 ./gradlew assembleDebug && \
+		cat app/build/outputs/apk/debug/app-debug.apk" > /tmp/omi-companion-new.apk
+	@mv /tmp/omi-companion-new.apk $(COMPANION_SRC)/omi-companion-debug.apk
+	@echo "Built: $(COMPANION_SRC)/omi-companion-debug.apk ($$(du -h $(COMPANION_SRC)/omi-companion-debug.apk | cut -f1))"
+	$(MAKE) companion-embed
+
+companion-embed:
+	@mkdir -p station/embed/companion
+	@cp $(COMPANION_SRC)/omi-companion-debug.apk $(COMPANION_APK)
+	@echo "Embedded: $(COMPANION_APK)"
+	@echo "  Version: $(COMPANION_VERSION)"
+	@echo "  Hash:    $$(shasum -a 256 $(COMPANION_APK) | cut -d' ' -f1)"
 
 # ============================================================================
 #  local-* — dev mode aliases (PHASE= parameter)

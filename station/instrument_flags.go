@@ -422,6 +422,15 @@ func (f *InstrumentFlags) BuildInstrumentSet(baud int) (*InstrumentSet, error) {
 		phoneSerial = f.BLE.Address
 	}
 
+	// Bootstrap companion app if any android:http instrument is requested
+	needsCompanion := (f.BLE.Backend == "android" && f.BLE.Transport == "http") ||
+		(f.Camera.Backend == "android" && f.Camera.Transport == "http")
+	if needsCompanion {
+		if err := EnsureCompanionApp(phoneSerial); err != nil {
+			return nil, fmt.Errorf("companion app setup failed: %w", err)
+		}
+	}
+
 	// BLE
 	switch f.BLE.Backend {
 	case "native":
