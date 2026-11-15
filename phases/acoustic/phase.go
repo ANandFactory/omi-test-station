@@ -32,9 +32,10 @@ func (p *acousticPhase) Info() station.PhaseInfo {
 		Purpose:    "Acoustic — Microphone Quality Validation",
 		BinaryName: "omi-acoustic",
 		Capabilities: station.Capabilities{
-			Programmer:  station.Required,
-			UART:        station.Required,
-			AudioOutput: station.Required,
+			Programmer:    station.Required,
+			DUTIdentifier: station.Required,
+			UART:          station.Required,
+			AudioOutput:   station.Required,
 		},
 		AppHex: appHex,
 		NetHex: netHex,

@@ -157,6 +157,10 @@ func RunMultiV2(binaryName string, phases []Phase) {
 				os.Exit(1)
 			}
 			defer ctx.Instruments.CloseAll()
+			if err := ctx.Instruments.CheckCapabilities(info.Capabilities); err != nil {
+				fmt.Fprintf(os.Stderr, "%v\n", err)
+				os.Exit(1)
+			}
 			result, err := p.Run(ctx)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "run: %v\n", err)
@@ -483,6 +487,14 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 				ID: info.ID, Name: info.Name, FullName: info.FullName,
 				Stage: info.Stage, BinaryName: binaryName,
 			}, info.AppHex, info.NetHex)
+		}
+
+		if err := ctx.Instruments.CheckCapabilities(info.Capabilities); err != nil {
+			fmt.Fprintf(os.Stderr, "  %s: %v — stopping pipeline.\n\n", info.Name, err)
+			allPass = false
+			failedAt = i
+			runs = append(runs, phaseRunResult{Info: info, Error: err})
+			break
 		}
 
 		phaseStart := time.Now()

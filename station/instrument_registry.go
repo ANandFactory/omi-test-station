@@ -158,7 +158,9 @@ func (r *Registry) FromRunContext(ctx *RunContext) *InstrumentSet {
 	}
 
 	if ctx.UARTPort != "" {
-		set.UART.(*JLinkUART).port = ctx.UARTPort
+		if ju, ok := set.UART.(*JLinkUART); ok {
+			ju.port = ctx.UARTPort
+		}
 	}
 
 	return set

@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -91,16 +90,7 @@ type Gate struct {
 	Verdict string `json:"verdict"`
 }
 
-// RunUARTTest dispatches to pyUART on macOS or direct serial on other platforms.
-func RunUARTTest(port string, baud, timeoutSecs int, cfg UARTConfig, audio AudioOutput) ([]string, []TestResult, map[string]string, error) {
-	if runtime.GOOS == "darwin" {
-		if len(cfg.Commands) > 1 && len(cfg.AudioMap) > 0 {
-			return runPhaseTestPyUARTMulti(port, baud, timeoutSecs, cfg, audio)
-		}
-		return runPhaseTestPyUART(port, baud, timeoutSecs, cfg)
-	}
-	return runPhaseTestDirect(port, baud, timeoutSecs, cfg, audio)
-}
+
 
 func runPhaseTestPyUART(port string, baud, timeoutSecs int, cfg UARTConfig) ([]string, []TestResult, map[string]string, error) {
 	if len(cfg.Commands) == 0 {

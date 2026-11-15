@@ -28,7 +28,8 @@ func (p *provisionPhase) Info() station.PhaseInfo {
 		Purpose:    "Provision — Device Identity + Serial Number Assignment",
 		BinaryName: "omi-provision",
 		Capabilities: station.Capabilities{
-			Programmer: station.Required,
+			Programmer:    station.Required,
+			DUTIdentifier: station.Required,
 		},
 	}
 }

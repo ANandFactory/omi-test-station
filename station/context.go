@@ -52,6 +52,12 @@ func (ctx *RunContext) DetectJLinkIfNeeded() {
 
 func (ctx *RunContext) Preflight() (TestResult, error) {
 	t0 := time.Now()
+
+	if ctx.Instruments.DUTIdentifier == nil {
+		ms := int(time.Since(t0).Milliseconds())
+		err := fmt.Errorf("no DUTIdentifier instrument — cannot verify provisioning")
+		return SetupResult("preflight", "FAIL", err.Error(), ms), err
+	}
 	id := ctx.Instruments.DUTIdentifier
 
 	if !id.IsProvisioned() {
@@ -75,6 +81,10 @@ func (ctx *RunContext) Flash(app, net []byte) (TestResult, error) {
 }
 
 func (ctx *RunContext) flashWithInstruments(app, net []byte) (TestResult, error) {
+	if ctx.Instruments.Programmer == nil {
+		return SetupResult("flash", "FAIL", "no Programmer instrument", 0),
+			fmt.Errorf("no Programmer instrument — cannot flash")
+	}
 	fmt.Printf("Flashing firmware via %s...\n", ctx.Instruments.Programmer.Name())
 
 	opts := FlashOpts{

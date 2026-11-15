@@ -165,6 +165,9 @@ func FlashGoldenBase(workspace, runDir string, ctx *RunContext) error {
 		return fmt.Errorf("no APP hex in %s", verDir)
 	}
 
+	if ctx.Instruments.Programmer == nil {
+		return fmt.Errorf("no Programmer instrument — cannot flash golden-base")
+	}
 	prog := ctx.Instruments.Programmer
 	fmt.Printf("Flashing golden-base %s via %s...\n", ver, prog.Name())
 	t0 := time.Now()

@@ -152,13 +152,14 @@ type InstrumentSet struct {
 
 // Capabilities describes what instruments a phase needs.
 type Capabilities struct {
-	Programmer  Requirement
-	UART        Requirement
-	BLE         Requirement
-	Camera      Requirement
-	AudioOutput Requirement
-	Actuator    Requirement
-	Power       Requirement
+	Programmer    Requirement
+	DUTIdentifier Requirement
+	UART          Requirement
+	BLE           Requirement
+	Camera        Requirement
+	AudioOutput   Requirement
+	Actuator      Requirement
+	Power         Requirement
 }
 
 type Requirement int
@@ -218,6 +219,7 @@ func (s *InstrumentSet) CheckCapabilities(caps Capabilities) error {
 		have bool
 	}{
 		{"Programmer", caps.Programmer, s.Programmer != nil},
+		{"DUTIdentifier", caps.DUTIdentifier, s.DUTIdentifier != nil},
 		{"UART", caps.UART, s.UART != nil},
 		{"BLE", caps.BLE, s.BLE != nil},
 		{"Camera", caps.Camera, s.Camera != nil},
