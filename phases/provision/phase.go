@@ -96,6 +96,12 @@ func runProvision(ctx *station.RunContext, scriptsDir string) ([]station.TestRes
 	pyArgs := []string{"-I", scriptPath}
 
 	env := os.Environ()
+	existing := map[string]bool{}
+	for _, e := range env {
+		if i := strings.IndexByte(e, '='); i > 0 {
+			existing[e[:i]] = true
+		}
+	}
 	envVars := map[string]string{
 		"OMI_STATION_ID":       station.StationID,
 		"OMI_STATION_LOCATION": station.StationLocation,
@@ -112,7 +118,7 @@ func runProvision(ctx *station.RunContext, scriptsDir string) ([]station.TestRes
 		"OMI_RUNS_DIR":         pyRunsDir,
 	}
 	for k, v := range envVars {
-		if v != "" {
+		if v != "" && !existing[k] {
 			env = append(env, k+"="+v)
 		}
 	}

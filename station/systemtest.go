@@ -73,23 +73,34 @@ func GenerateSystemConfig(path string) error {
 func SystemStationEnv(runsDir, fwDir string) []string {
 	jlink, _ := DetectJLink()
 	env := os.Environ()
-	env = append(env,
-		"OMI_STATION_ID="+StationID,
-		"OMI_STATION_LOCATION="+StationLocation,
-		"OMI_OPERATOR="+StationOperator,
-		"OMI_HOST="+StationID,
-		"OMI_PROGRAM_VERSION="+ProgramVersionString(),
-		"OMI_RELEASE_VERSION="+ReleaseVersionString(),
-		"OMI_STATION_VERSION="+StationVersionString(),
-		"OMI_DEVICE_JLINK="+jlink,
-	)
-	if runsDir != "" {
+	existing := map[string]bool{}
+	for _, e := range env {
+		if i := strings.IndexByte(e, '='); i > 0 {
+			existing[e[:i]] = true
+		}
+	}
+	defaults := map[string]string{
+		"OMI_STATION_ID":       StationID,
+		"OMI_STATION_LOCATION": StationLocation,
+		"OMI_OPERATOR":         StationOperator,
+		"OMI_HOST":             StationID,
+		"OMI_PROGRAM_VERSION":  ProgramVersionString(),
+		"OMI_RELEASE_VERSION":  ReleaseVersionString(),
+		"OMI_STATION_VERSION":  StationVersionString(),
+		"OMI_DEVICE_JLINK":     jlink,
+	}
+	for k, v := range defaults {
+		if v != "" && !existing[k] {
+			env = append(env, k+"="+v)
+		}
+	}
+	if runsDir != "" && !existing["OMI_RUNS_DIR"] {
 		env = append(env, "OMI_RUNS_DIR="+runsDir)
 	}
-	if fwDir != "" {
+	if fwDir != "" && !existing["OMI_FW_DIR"] {
 		env = append(env, "OMI_FW_DIR="+fwDir)
 	}
-	if exe, err := os.Executable(); err == nil {
+	if exe, err := os.Executable(); err == nil && !existing["OMI_BINARY"] {
 		env = append(env, "OMI_BINARY="+exe)
 	}
 	return env
