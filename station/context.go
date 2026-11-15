@@ -22,9 +22,10 @@ type RunContext struct {
 	NoFlash      bool
 	NoUpload     bool
 	NoEncrypt    bool
-	PreserveUICR bool
-	FWVersion    string
-	Pipeline     bool
+	PreserveUICR   bool
+	ContinueOnFail bool
+	FWVersion      string
+	Pipeline       bool
 	Verbose      bool
 	ServerURL    string
 

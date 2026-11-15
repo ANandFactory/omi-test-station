@@ -291,6 +291,7 @@ func parseRunFlags(args []string) *RunContext {
 	noFlash := fs.Bool("no-flash", false, "Skip flash step")
 	preserveUICR := fs.Bool("preserve-uicr", false, "Preserve UICR during flash")
 	noUpload := fs.Bool("no-upload", false, "Skip upload step")
+	continueOnFail := fs.Bool("continue-on-fail", false, "Continue pipeline even if a phase fails")
 	serverURL := fs.String("server", "", "Override upload server URL")
 	fwVersion := fs.String("fw-version", "", "Override firmware version string")
 	verbose := fs.Bool("verbose", true, "Show measured values")
@@ -304,10 +305,11 @@ func parseRunFlags(args []string) *RunContext {
 		DutID:        *dutID,
 		Board:        *board,
 		OutputDir:    *outputDir,
-		NoFlash:      *noFlash,
-		NoUpload:     *noUpload,
-		NoEncrypt:    *noEncrypt,
-		PreserveUICR: *preserveUICR,
+		NoFlash:        *noFlash,
+		NoUpload:       *noUpload,
+		NoEncrypt:      *noEncrypt,
+		PreserveUICR:   *preserveUICR,
+		ContinueOnFail: *continueOnFail,
 		FWVersion:    *fwVersion,
 		ServerURL:    *serverURL,
 		Verbose:      *verbose,
@@ -602,15 +604,21 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 
 		if err != nil || (result != nil && result.Verdict() == "FAIL") {
 			allPass = false
-			failedAt = i
-			fmt.Printf("  %s FAILED — stopping pipeline.\n\n", info.Name)
-			break
+			if failedAt < 0 {
+				failedAt = i
+			}
+			if ctx.ContinueOnFail {
+				fmt.Printf("  %s FAILED — continuing (--continue-on-fail).\n\n", info.Name)
+			} else {
+				fmt.Printf("  %s FAILED — stopping pipeline.\n\n", info.Name)
+				break
+			}
 		}
 		fmt.Println()
 	}
 
-	// Add SKIP entries for remaining phases
-	if failedAt >= 0 {
+	// Add SKIP entries for remaining phases (only those not already run)
+	if failedAt >= 0 && !ctx.ContinueOnFail {
 		failedName := phases[failedAt].Info().Name
 		for j := failedAt + 1; j < len(phases); j++ {
 			runs = append(runs, phaseRunResult{
