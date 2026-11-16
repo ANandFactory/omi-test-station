@@ -100,5 +100,5 @@ build:
     slt: "3.0.6"
     system: "3.0.7"
     flash-golden: "3.0.6"
-    mfg: "3.0.7"
+    mfg: "3.0.8"
   companion_version: "1.2.0"
