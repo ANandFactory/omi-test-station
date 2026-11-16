@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -242,19 +243,31 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 		return
 	}
 
-	devices, err := st.ble.Scan(context.Background(), 30)
-	if err != nil {
-		r.Verdict = "FAIL"
-		r.Detail = fmt.Sprintf("BLE scan failed: %v", err)
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		return
-	}
+	// Disconnect companion's auto-connection before scanning so device enters advertising
+	disconnectCompanionBLE()
 
 	var found *BLEDevice
-	for i, d := range devices {
-		if productionBLENames[d.Name] {
-			found = &devices[i]
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			fmt.Printf("  Scan retry %d...\n", attempt+1)
+			disconnectCompanionBLE()
+			time.Sleep(3 * time.Second)
+		}
+		devices, err := st.ble.Scan(context.Background(), 15)
+		if err != nil {
+			r.Verdict = "FAIL"
+			r.Detail = fmt.Sprintf("BLE scan failed: %v", err)
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+			st.addResult(r)
+			return
+		}
+		for i, d := range devices {
+			if productionBLENames[d.Name] {
+				found = &devices[i]
+				break
+			}
+		}
+		if found != nil {
 			break
 		}
 	}
@@ -547,13 +560,49 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 }
 
 func (st *NativeSystemTest) testLEDRed(baselinePath string) {
+	// Disable Android BLE first — companion auto-reconnects keeping LED blue
+	fmt.Println("  Disabling Android BLE (prevent companion auto-reconnect)...")
+	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "disable").Run()
+
 	if st.conn != nil {
 		fmt.Println("  Disconnecting BLE...")
 		st.conn.Disconnect()
 		st.conn = nil
 	}
-	time.Sleep(3 * time.Second)
+
+	// Disable macOS BLE too so nothing reconnects
+	if runtime.GOOS == "darwin" {
+		if blueutil, err := exec.LookPath("blueutil"); err == nil {
+			exec.Command(blueutil, "--power", "0").Run()
+		}
+	}
+
+	// Wait for advertising window to expire (20-30s)
+	fmt.Println("  Waiting 30s for advertising window to expire...")
+	time.Sleep(30 * time.Second)
+
 	st.testLED("led_visual_red", "R", baselinePath, "led_disconnected.jpg")
+
+	// Check if LED still blue — retry once with longer wait
+	if len(st.results) > 0 {
+		last := st.results[len(st.results)-1]
+		if last.TestID == "led_visual_red" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected R") {
+			fmt.Println("  LED still blue — retrying after 15s...")
+			time.Sleep(15 * time.Second)
+			// Remove the failed result and retry
+			st.results = st.results[:len(st.results)-1]
+			st.testLED("led_visual_red", "R", baselinePath, "led_disconnected_retry.jpg")
+		}
+	}
+
+	// Re-enable BLE radios
+	if runtime.GOOS == "darwin" {
+		if blueutil, err := exec.LookPath("blueutil"); err == nil {
+			exec.Command(blueutil, "--power", "1").Run()
+			time.Sleep(3 * time.Second)
+		}
+	}
+	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
 }
 
 func (st *NativeSystemTest) testBLEAudioStream() {
@@ -692,6 +741,21 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 func (st *NativeSystemTest) testOfflineStoragePrep() {
 	t0 := time.Now()
 	r := TestResult{TestID: "offline_storage_prep", Group: "Audio Path — Offline"}
+
+	// Force fresh BLE reconnect — companion connection often goes stale after audio streaming
+	if st.conn != nil {
+		fmt.Println("  [OFFLINE] Refreshing BLE connection...")
+		st.conn.Disconnect()
+		st.conn = nil
+		time.Sleep(2 * time.Second)
+
+		if st.ble != nil && st.deviceAddr != "" {
+			conn, err := st.ble.Connect(context.Background(), st.deviceAddr)
+			if err == nil {
+				st.conn = conn
+			}
+		}
+	}
 
 	if st.conn == nil {
 		r.Verdict = "FAIL"
@@ -1258,6 +1322,24 @@ func toUint64(v interface{}) uint64 {
 	default:
 		return 0
 	}
+}
+
+// disconnectCompanionBLE forces the Android companion app to drop its BLE connection
+// so the DUT enters advertising mode and becomes visible to scan.
+func disconnectCompanionBLE() {
+	client := &http.Client{Timeout: 5 * time.Second}
+	req, err := http.NewRequest("POST", "http://localhost:8585/ble/disconnect",
+		strings.NewReader(`{"handle":"default"}`))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	resp.Body.Close()
+	time.Sleep(2 * time.Second)
 }
 
 func findSpeechWAV() string {
