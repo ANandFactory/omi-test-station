@@ -10,6 +10,18 @@ import (
 	"time"
 )
 
+func OpenCVInstallGuide() string {
+	return `This binary does not include OpenCV support.
+The 'calibrate' command requires a build with OpenCV enabled.
+
+Contact your build provider for a binary built with GOCV=1,
+or install OpenCV and rebuild from source:
+
+  macOS:   brew install opencv@4
+  Ubuntu:  sudo apt install libopencv-dev
+  Build:   make local-build PHASE=<phase> GOCV=1`
+}
+
 func CmdCalibrate(args []string) error {
 	fs := flag.NewFlagSet("calibrate", flag.ExitOnError)
 	camera := fs.String("camera", "", "Camera instrument (android:http, mac:<device>)")
@@ -63,6 +75,11 @@ func CmdCalibrate(args []string) error {
 	ext := filepath.Ext(capturePath)
 	base := capturePath[:len(capturePath)-len(ext)]
 	annotatedPath := base + "_annotated" + ext
+
+	if !HasOpenCV() {
+		fmt.Printf("\n%s\n", OpenCVInstallGuide())
+		return fmt.Errorf("OpenCV not available")
+	}
 
 	det, err := DetectBoardAnnotatedWithCalibration(capturePath, annotatedPath, cal)
 	if err != nil {

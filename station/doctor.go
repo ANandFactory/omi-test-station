@@ -113,6 +113,13 @@ func CmdDoctor() {
 		return fmt.Sprintf("APP sha256:%s… NET sha256:%s… — verified", AppHash[:16], NetHash[:16]), 0
 	})
 
+	check("OpenCV (vision)", func() (string, int) {
+		if HasOpenCV() {
+			return "available — calibrate command ready", 0
+		}
+		return "not included — need OpenCV build for 'calibrate' command", 1
+	})
+
 	check("nrfjprog", func() (string, int) {
 		path, err := exec.LookPath("nrfjprog")
 		if err != nil {

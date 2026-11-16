@@ -31,6 +31,10 @@ func runLEDVisualTest(ctx *station.RunContext) []station.TestResult {
 
 	fmt.Println("\n--- LED Visual Verification (camera) ---")
 
+	if err := ctx.ReprobeUART(); err != nil {
+		fmt.Printf("  UART re-probe failed: %v\n", err)
+	}
+
 	resp := sendLEDCmdBatch(ctx.UARTPort, ctx.Baud, []string{
 		"led off 0", "led off 1", "led off 2",
 	})

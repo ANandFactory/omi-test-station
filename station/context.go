@@ -165,6 +165,20 @@ func (ctx *RunContext) ResolveUART() (TestResult, error) {
 		ms), nil
 }
 
+func (ctx *RunContext) ReprobeUART() error {
+	old := ctx.UARTPort
+	ctx.UARTPort = ""
+	_, err := ctx.ResolveUART()
+	if err != nil {
+		ctx.UARTPort = old
+		return fmt.Errorf("UART re-probe failed: %w", err)
+	}
+	if ctx.UARTPort != old {
+		fmt.Printf("  UART port changed: %s → %s\n", old, ctx.UARTPort)
+	}
+	return nil
+}
+
 func (ctx *RunContext) RunUARTTest(cfg UARTConfig) ([]string, []TestResult, map[string]string, error) {
 	audio := ctx.Instruments.Audio
 	if runtime.GOOS == "darwin" {

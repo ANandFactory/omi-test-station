@@ -50,7 +50,9 @@ func (d BoardDetection) ToCalibration(cropPercent int) *VisionCalibration {
 	return nil
 }
 
-var errNoGoCV = fmt.Errorf("board detection requires build tag 'gocv' (OpenCV)")
+var errNoGoCV = fmt.Errorf("board detection requires OpenCV (not installed in this build)")
+
+func HasOpenCV() bool { return false }
 
 func DetectBoard(imagePath string) (*BoardDetection, error) {
 	return nil, errNoGoCV

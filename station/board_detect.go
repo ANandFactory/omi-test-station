@@ -11,6 +11,8 @@ import (
 	"gocv.io/x/gocv"
 )
 
+func HasOpenCV() bool { return true }
+
 type BoardDetection struct {
 	CenterX    float64
 	CenterY    float64
