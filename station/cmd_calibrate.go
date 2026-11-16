@@ -14,29 +14,14 @@ func CmdCalibrate(args []string) error {
 	fs := flag.NewFlagSet("calibrate", flag.ExitOnError)
 	camera := fs.String("camera", "", "Camera instrument (android:http, mac:<device>)")
 	phone := fs.String("phone", "", "Phone serial (shorthand for --camera android:http)")
-	stationCfg := fs.String("station-config", "", "Station config JSON (loads camera + calibration)")
 	save := fs.String("save", "", "Save calibration to this station.json")
-	reset := fs.Bool("reset", false, "Ignore saved calibration, re-tune from scratch")
-	local := fs.Bool("local", false, "Use local OpenCV instead of platform API (requires GOCV=1 build)")
 	fs.Parse(args)
 
-	var cal *VisionCalibration
 	var existingCfg *StationConfig
-	cfgPath := *stationCfg
-	if *save != "" && cfgPath == "" {
-		cfgPath = *save
-	}
-	if cfgPath != "" && !*reset {
-		cfg, err := LoadStationConfig(cfgPath)
+	if *save != "" {
+		cfg, err := LoadStationConfig(*save)
 		if err == nil {
 			existingCfg = &cfg
-			cal = cfg.Instruments.Camera.Vision
-			if cal != nil && cal.AccumThreshold > 0 {
-				fmt.Printf("Loaded calibration from %s (canny=%d, accum=%d, radius=%dpx)\n",
-					cfgPath, cal.CannyThreshold, cal.AccumThreshold, cal.BoardRadiusPx)
-			} else {
-				cal = nil
-			}
 		}
 	}
 
@@ -57,21 +42,8 @@ func CmdCalibrate(args []string) error {
 	}
 
 	fmt.Printf("Detecting board ...\n")
-	ext := filepath.Ext(capturePath)
-	base := capturePath[:len(capturePath)-len(ext)]
-	annotatedPath := base + "_annotated" + ext
 
-	var det *BoardDetection
-	var err error
-
-	if *local {
-		if !HasOpenCV() {
-			return fmt.Errorf("--local requires OpenCV build (GOCV=1)")
-		}
-		det, err = DetectBoardAnnotatedWithCalibration(capturePath, annotatedPath, cal)
-	} else {
-		det, err = detectBoardViaAPI(capturePath)
-	}
+	det, err := detectBoardViaAPI(capturePath)
 
 	if err != nil {
 		fmt.Printf("\n  FAIL  board not detected: %v\n", err)
@@ -107,18 +79,8 @@ func CmdCalibrate(args []string) error {
 
 	fmt.Printf("  Confidence: %.0f%%\n", det.Confidence*100)
 
-	usedCal := "auto-tuned"
-	if cal != nil {
-		usedCal = "from station config"
-	}
-	if !*local {
-		usedCal = "via platform API"
-	}
-	fmt.Printf("  Params: canny=%d accum=%d (%s)\n",
-		det.Params.CannyThreshold, det.Params.AccumThreshold, usedCal)
-	if *local {
-		fmt.Printf("  Image: %s\n", annotatedPath)
-	}
+	fmt.Printf("  Params: canny=%d accum=%d (via platform API)\n",
+		det.Params.CannyThreshold, det.Params.AccumThreshold)
 
 	if det.Confidence < 0.4 {
 		fmt.Println("\n  FAIL — reposition camera and retry")
