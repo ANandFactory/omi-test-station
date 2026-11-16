@@ -186,6 +186,9 @@ func SyncVarsFromViper() {
 	StationID = viper.GetString("station.id")
 	StationLocation = viper.GetString("station.location")
 	StationOperator = viper.GetString("station.operator")
+	if v := viper.GetString("station.platform_id"); v != "" {
+		ANFStationUUID = v
+	}
 	GitSHA = viper.GetString("build.git_sha")
 	AppHash = viper.GetString("build.app_hash")
 	NetHash = viper.GetString("build.net_hash")

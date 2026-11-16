@@ -571,8 +571,9 @@ ANF_REF       := $(call platform,repo_ref)
 ANF_VPS_BARE  := /home/claude/git/omi-test-station.git
 ANF_DL_DIR    := $(BUILDDIR)/downloads
 TARGET_OS     ?= darwin-arm64
-STATION       ?= gettop
+STATION       ?= hal
 ANF_STATION   := $(call station_id,$(STATION))
+ANF_ORG       := $(if $(filter hal,$(STATION)),andf,gettop)
 
 # Standard phases (excludes mfg — separate binary)
 ANF_PHASES    := provision fct rf acoustic slt system flash-golden
@@ -647,7 +648,7 @@ platform-anf-build:
 	@pid=$(call program_id,$(PHASE)); \
 	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
 	echo "=== Building $(PHASE) on $(STATION) ($(TARGET_OS)) ==="; \
-	$(ANF_CLI) --org gettop stations build "$(ANF_STATION)" "$(TARGET_OS)" --program "$$pid" \
+	$(ANF_CLI) --org $(ANF_ORG) stations build "$(ANF_STATION)" "$(TARGET_OS)" --program "$$pid" \
 		&& echo "  Done." || { echo "  FAILED"; exit 1; }
 
 platform-anf-download:
@@ -655,7 +656,7 @@ platform-anf-download:
 	@pid=$(call program_id,$(PHASE)); \
 	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
 	echo "=== Downloading $(PHASE) ($(TARGET_OS)) ==="; \
-	$(ANF_CLI) --org gettop stations download "$(ANF_STATION)" "$(TARGET_OS)" --program "$$pid" 2>&1 | tail -1; \
+	$(ANF_CLI) --org $(ANF_ORG) stations download "$(ANF_STATION)" "$(TARGET_OS)" --program "$$pid" 2>&1 | tail -1; \
 	DL=$$(ls -t omi-*.zip station-*.zip 2>/dev/null | head -1); \
 	test -n "$$DL" || { echo "  ERROR: no download — run platform-anf-build first"; exit 1; }; \
 	mv -f "$$DL" $(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip \
