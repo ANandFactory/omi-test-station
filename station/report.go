@@ -47,7 +47,7 @@ func GeneratePipelineReport(runDir string) error {
 		return fmt.Errorf("parse manifest: %w", err)
 	}
 
-	phases := buildPhaseHierarchy(results.Results, results.GroupOrder)
+	phases := buildPhaseHierarchy(results.Results, results.PhaseOrder)
 
 	reportHTML := renderPipelineHTML(phases, manifest, results)
 	outputPath := filepath.Join(runDir, "pipeline_report.html")
@@ -58,44 +58,41 @@ func GeneratePipelineReport(runDir string) error {
 	return nil
 }
 
-func splitGroupPhase(group string, phases []string) (phase, sub string) {
-	for _, p := range phases {
-		if group == p {
-			return p, "Tests"
-		}
-		if strings.HasPrefix(group, p+" ") {
-			return p, group[len(p)+1:]
-		}
-	}
-	return group, "Tests"
-}
-
-func buildPhaseHierarchy(tests []TestResult, groupOrder []string) []reportPhase {
-	phaseOrder := []string{"Setup", "Provision", "FCT", "System", "Flash Golden", "Teardown"}
+func buildPhaseHierarchy(tests []TestResult, order []PhaseOrderEntry) []reportPhase {
 	phaseMap := map[string]*reportPhase{}
+	var phaseNames []string
 
-	for _, name := range phaseOrder {
-		phaseMap[name] = &reportPhase{Name: name}
-	}
-
-	for _, g := range groupOrder {
-		phaseName, subName := splitGroupPhase(g, phaseOrder)
-		p := phaseMap[phaseName]
-		if p == nil {
-			p = &reportPhase{Name: phaseName}
-			phaseMap[phaseName] = p
-			phaseOrder = append(phaseOrder, phaseName)
+	for _, entry := range order {
+		p := &reportPhase{Name: entry.Name}
+		for _, g := range entry.Groups {
+			p.SubGroups = append(p.SubGroups, reportSubGroup{Name: g})
 		}
-		p.SubGroups = append(p.SubGroups, reportSubGroup{Name: subName})
+		phaseMap[entry.Name] = p
+		phaseNames = append(phaseNames, entry.Name)
 	}
 
 	for _, t := range tests {
-		phaseName, subName := splitGroupPhase(t.Group, phaseOrder)
+		phaseName := t.Phase
+		subName := t.Group
+		if phaseName == "" {
+			if parts := strings.SplitN(subName, " > ", 2); len(parts) == 2 {
+				phaseName = parts[0]
+				subName = parts[1]
+			} else {
+				phaseName = "Unknown"
+			}
+		} else if strings.Contains(subName, " > ") {
+			subName = strings.SplitN(subName, " > ", 2)[1]
+		}
+		if subName == "" {
+			subName = "Tests"
+		}
+
 		p := phaseMap[phaseName]
 		if p == nil {
 			p = &reportPhase{Name: phaseName}
 			phaseMap[phaseName] = p
-			phaseOrder = append(phaseOrder, phaseName)
+			phaseNames = append(phaseNames, phaseName)
 		}
 
 		found := false
@@ -111,7 +108,6 @@ func buildPhaseHierarchy(tests []TestResult, groupOrder []string) []reportPhase 
 		}
 	}
 
-	// Compute verdicts
 	for _, p := range phaseMap {
 		pVerdict := "PASS"
 		for i := range p.SubGroups {
@@ -138,12 +134,11 @@ func buildPhaseHierarchy(tests []TestResult, groupOrder []string) []reportPhase 
 	}
 
 	var ordered []reportPhase
-	for _, name := range phaseOrder {
+	for _, name := range phaseNames {
 		p, ok := phaseMap[name]
 		if !ok {
 			continue
 		}
-		// Remove empty sub-groups
 		var nonEmpty []reportSubGroup
 		for _, sg := range p.SubGroups {
 			if len(sg.Tests) > 0 {

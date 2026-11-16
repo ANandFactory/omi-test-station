@@ -24,6 +24,7 @@ type TestResult struct {
 	Units       string       `json:"units"`
 	DurationMs  int          `json:"duration_ms"`
 	Detail      string       `json:"detail"`
+	Phase       string       `json:"phase,omitempty"`
 	Group       string       `json:"group,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 }
@@ -34,12 +35,18 @@ type Attachment struct {
 	Data string `json:"data"`
 }
 
+type PhaseOrderEntry struct {
+	Name   string   `json:"name"`
+	Groups []string `json:"groups"`
+}
+
 type FCTResults struct {
-	Timestamp   string           `json:"timestamp"`
-	Station     *StationMetadata `json:"station,omitempty"`
-	Results     []TestResult     `json:"results"`
-	Summary     FCTSummary       `json:"summary"`
-	GroupOrder  []string         `json:"group_order,omitempty"`
+	Timestamp  string            `json:"timestamp"`
+	Station    *StationMetadata  `json:"station,omitempty"`
+	Results    []TestResult      `json:"results"`
+	Summary    FCTSummary        `json:"summary"`
+	GroupOrder []string          `json:"group_order,omitempty"`
+	PhaseOrder []PhaseOrderEntry `json:"phase_order,omitempty"`
 }
 
 type StationMetadata struct {

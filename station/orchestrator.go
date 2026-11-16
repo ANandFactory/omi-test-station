@@ -755,18 +755,21 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 	os.MkdirAll(phasesDir, 0755)
 
 	var allTests []TestResult
+	var phaseOrder []PhaseOrderEntry
 	var groupOrder []string
 	gates := map[string]Gate{}
 	totalP, totalF, totalS := 0, 0, 0
 	allFWHashes := map[string]string{}
 
-	// Setup group
-	groupOrder = append(groupOrder, "Setup")
+	// Setup phase
 	stationTest := SetupResult("station_validate", "PASS",
 		fmt.Sprintf("Station %s (%s) — %s", StationID, StationLocation, StationOperator), 0)
-	stationTest.Group = "Setup"
+	stationTest.Phase = "Setup"
+	stationTest.Group = "Setup > Setup"
 	allTests = append(allTests, stationTest)
 	totalP++
+	phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: "Setup", Groups: []string{"Setup"}})
+	groupOrder = append(groupOrder, "Setup > Setup")
 
 	// Phase results
 	for _, r := range runs {
@@ -777,42 +780,32 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		gates[r.Info.Stage] = Gate{Verdict: phaseVerdict}
 
 		if r.Result == nil {
-			groupOrder = append(groupOrder, r.Info.Name)
 			allTests = append(allTests, TestResult{
 				TestID: r.Info.ID + "_skipped", Verdict: "SKIP",
-				Group: r.Info.Name, Detail: r.Error.Error(),
+				Phase: r.Info.Name, Group: r.Info.Name + " > Tests", Detail: r.Error.Error(),
 			})
 			totalS++
+			phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: r.Info.Name, Groups: []string{"Tests"}})
+			groupOrder = append(groupOrder, r.Info.Name+" > Tests")
 			continue
 		}
 
-		singleGroup := len(r.Result.GroupOrder) <= 1
 		seen := map[string]bool{}
+		var groups []string
 		for _, g := range r.Result.GroupOrder {
-			var prefixed string
-			if singleGroup {
-				prefixed = r.Info.Name
-			} else {
-				prefixed = r.Info.Name + " " + g
-			}
-			if !seen[prefixed] {
-				groupOrder = append(groupOrder, prefixed)
-				seen[prefixed] = true
+			if !seen[g] {
+				groups = append(groups, g)
+				seen[g] = true
 			}
 		}
 
 		for _, t := range r.Result.Results {
-			if singleGroup {
-				t.Group = r.Info.Name
-			} else {
-				origGroup := t.Group
-				if origGroup == "" {
-					origGroup = "Tests"
-				}
-				t.Group = r.Info.Name + " " + origGroup
+			t.Phase = r.Info.Name
+			if t.Group == "" {
+				t.Group = "Tests"
 			}
 			if !seen[t.Group] {
-				groupOrder = append(groupOrder, t.Group)
+				groups = append(groups, t.Group)
 				seen[t.Group] = true
 			}
 			switch t.Verdict {
@@ -823,7 +816,12 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 			case "SKIP":
 				totalS++
 			}
+			t.Group = r.Info.Name + " > " + t.Group
 			allTests = append(allTests, t)
+		}
+		phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: r.Info.Name, Groups: groups})
+		for _, g := range groups {
+			groupOrder = append(groupOrder, r.Info.Name+" > "+g)
 		}
 
 		// Move phase run dir into pipeline dir
@@ -838,13 +836,15 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		}
 	}
 
-	// Teardown group
-	groupOrder = append(groupOrder, "Teardown")
+	// Teardown phase
 	mergeTest := TeardownResult("results_merge", "PASS",
 		fmt.Sprintf("%d tests from %d phases merged", totalP+totalF+totalS, len(runs)), 0)
-	mergeTest.Group = "Teardown"
+	mergeTest.Phase = "Teardown"
+	mergeTest.Group = "Teardown > Teardown"
 	allTests = append(allTests, mergeTest)
 	totalP++
+	phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: "Teardown", Groups: []string{"Teardown"}})
+	groupOrder = append(groupOrder, "Teardown > Teardown")
 
 	mergedResults := FCTResults{
 		Timestamp: now.Format(time.RFC3339),
@@ -855,12 +855,13 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 			Software:    StationVersionString(),
 			Instruments: ctx.Instruments.Describe(),
 		},
-		Results: allTests,
+		Results:    allTests,
 		Summary: FCTSummary{
 			Pass: totalP, Fail: totalF, Skip: totalS,
 			Total: totalP + totalF + totalS, Verdict: verdict,
 		},
 		GroupOrder: groupOrder,
+		PhaseOrder: phaseOrder,
 	}
 	mergedJSON, _ := json.MarshalIndent(mergedResults, "", "  ")
 	os.WriteFile(filepath.Join(runDir, "manufacturing_results.json"), mergedJSON, 0644)
