@@ -220,8 +220,11 @@ func testPER(conn BLEConnection, uartPort string, baud int, numPackets, pktSize 
 	missing := numPackets - len(seqSet)
 	perPct := float64(missing) / float64(numPackets) * 100
 
-	r.Verdict = "PASS"
-	if perPct >= 10 {
+	if perPct < 1 {
+		r.Verdict = "PASS"
+	} else if perPct < 10 {
+		r.Verdict = "MARGINAL"
+	} else {
 		r.Verdict = "FAIL"
 	}
 	r.Measured = round2(perPct)

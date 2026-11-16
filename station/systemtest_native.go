@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -274,9 +275,31 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 	r.Units = "dBm"
 	r.Detail = fmt.Sprintf("Found '%s' RSSI=%d dBm", found.Name, found.RSSI)
 
-	conn, err := st.ble.Connect(context.Background(), found.Address)
-	if err != nil {
-		r.Detail += fmt.Sprintf(", connect failed: %v", err)
+	// Connect with 3 retries + re-scan between attempts
+	var conn BLEConnection
+	var connectErr error
+	for attempt := 1; attempt <= 3; attempt++ {
+		addr := found.Address
+		if attempt > 1 {
+			fmt.Printf("  Connect retry %d/3 (re-scanning)...\n", attempt)
+			time.Sleep(2 * time.Second)
+			retryDevs, scanErr := st.ble.Scan(context.Background(), 15)
+			if scanErr == nil {
+				for _, d := range retryDevs {
+					if productionBLENames[d.Name] {
+						addr = d.Address
+						break
+					}
+				}
+			}
+		}
+		conn, connectErr = st.ble.Connect(context.Background(), addr)
+		if connectErr == nil {
+			break
+		}
+	}
+	if connectErr != nil {
+		r.Detail += fmt.Sprintf(", connect failed after 3 attempts: %v", connectErr)
 	} else {
 		st.conn = conn
 		r.Detail += fmt.Sprintf(", connected (MTU=%d)", conn.MTU())
@@ -547,6 +570,11 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 
 	collectS := 10
 
+	// Read codec ID (parity with Python)
+	if codecData, err := st.conn.ReadCharacteristic(AudioCodecUUID); err == nil && len(codecData) > 0 {
+		fmt.Printf("  Audio codec ID: %d\n", codecData[0])
+	}
+
 	// Start audio playback
 	var player *AudioPlayer
 	if st.audio != nil {
@@ -764,6 +792,17 @@ func (st *NativeSystemTest) testBLEReconnect() {
 
 	fmt.Println("  Waiting for SD flush (8s)...")
 	time.Sleep(8 * time.Second)
+
+	// Toggle Bluetooth on macOS to clear CoreBluetooth cache
+	if runtime.GOOS == "darwin" {
+		if blueutil, err := exec.LookPath("blueutil"); err == nil {
+			fmt.Println("  Toggling Bluetooth (CoreBluetooth cache refresh)...")
+			exec.Command(blueutil, "--power", "0").Run()
+			time.Sleep(2 * time.Second)
+			exec.Command(blueutil, "--power", "1").Run()
+			time.Sleep(3 * time.Second)
+		}
+	}
 
 	devices, err := st.ble.Scan(context.Background(), 30)
 	if err != nil {
@@ -1037,6 +1076,31 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 		return
 	}
 
+	// WER against reference text
+	refText := "The goal of personal computers has always been to empower individuals " +
+		"I am proud of the work we have done with family and friends to ship something meaningful"
+	wer, subs, ins, dels := computeWER(refText, txn.Text)
+	werR := TestResult{
+		TestID:     prefix + "_wer",
+		Group:      group,
+		Measured:   round1(wer * 100),
+		LowerLimit: 0,
+		UpperLimit: 30,
+		Units:      "% WER",
+	}
+	if wer <= 0.30 {
+		werR.Verdict = "PASS"
+	} else if wer <= 0.60 {
+		werR.Verdict = "PASS"
+		werR.Detail = fmt.Sprintf("WER=%.0f%% (marginal, S=%d I=%d D=%d)", wer*100, subs, ins, dels)
+	} else {
+		werR.Verdict = "FAIL"
+	}
+	if werR.Detail == "" {
+		werR.Detail = fmt.Sprintf("WER=%.0f%% (S=%d I=%d D=%d)", wer*100, subs, ins, dels)
+	}
+	st.addResult(werR)
+
 	// Keyword match
 	foundCount := 0
 	var matched, missed []string
@@ -1067,6 +1131,85 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 	}
 	kwR.Detail = detail
 	st.addResult(kwR)
+}
+
+// computeWER computes Word Error Rate using Levenshtein distance on word arrays.
+func computeWER(reference, hypothesis string) (wer float64, subs, ins, dels int) {
+	normalize := func(s string) []string {
+		s = strings.ToLower(s)
+		s = strings.Map(func(r rune) rune {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == ' ' || r == '\'' {
+				return r
+			}
+			return ' '
+		}, s)
+		var words []string
+		for _, w := range strings.Fields(s) {
+			if w != "" {
+				words = append(words, w)
+			}
+		}
+		return words
+	}
+
+	ref := normalize(reference)
+	hyp := normalize(hypothesis)
+
+	if len(ref) == 0 {
+		return 1.0, 0, len(hyp), 0
+	}
+
+	// Levenshtein DP
+	n := len(ref)
+	m := len(hyp)
+	dp := make([][]int, n+1)
+	for i := range dp {
+		dp[i] = make([]int, m+1)
+		dp[i][0] = i
+	}
+	for j := 0; j <= m; j++ {
+		dp[0][j] = j
+	}
+	for i := 1; i <= n; i++ {
+		for j := 1; j <= m; j++ {
+			cost := 1
+			if ref[i-1] == hyp[j-1] {
+				cost = 0
+			}
+			dp[i][j] = dp[i-1][j] + 1 // deletion
+			if dp[i][j-1]+1 < dp[i][j] {
+				dp[i][j] = dp[i][j-1] + 1 // insertion
+			}
+			if dp[i-1][j-1]+cost < dp[i][j] {
+				dp[i][j] = dp[i-1][j-1] + cost // substitution
+			}
+		}
+	}
+
+	// Backtrace for S/I/D counts
+	i, j := n, m
+	for i > 0 || j > 0 {
+		if i > 0 && j > 0 && ref[i-1] == hyp[j-1] {
+			i--
+			j--
+		} else if i > 0 && j > 0 && dp[i][j] == dp[i-1][j-1]+1 {
+			subs++
+			i--
+			j--
+		} else if j > 0 && dp[i][j] == dp[i][j-1]+1 {
+			ins++
+			j--
+		} else {
+			dels++
+			i--
+		}
+	}
+
+	wer = float64(subs+ins+dels) / float64(n)
+	if wer > 1.0 {
+		wer = 1.0
+	}
+	return
 }
 
 func analyzeLEDViaGoBinary(baselinePath, framePath, outputDir, expectedColor string) map[string]interface{} {

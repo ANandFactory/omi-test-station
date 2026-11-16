@@ -53,7 +53,10 @@ func ParseRingBufferFrames(data []byte) [][]byte {
 		for pos < len(packed) {
 			frameLen := int(packed[pos])
 			pos++
-			if frameLen == 0 || pos+frameLen > len(packed) {
+			if frameLen == 0 {
+				continue
+			}
+			if pos+frameLen >= len(packed) {
 				break
 			}
 			frame := make([]byte, frameLen)
