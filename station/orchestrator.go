@@ -111,6 +111,8 @@ func RunSingle(phase Phase) {
 	case "version":
 		fmt.Printf("Program:  %s\n", ProgramVersionString())
 		fmt.Printf("Station:  %s\n", StationVersionString())
+	case "guide":
+		CmdGuide()
 	case "help", "-h", "--help":
 		printSingleUsage(info)
 	default:
@@ -262,6 +264,8 @@ func RunMultiV2(binaryName string, phases []Phase) {
 			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
 			os.Exit(1)
 		}
+	case "guide":
+		CmdGuide()
 	case "help", "-h", "--help":
 		printMultiUsageV2(binaryName, phases)
 	default:
@@ -981,6 +985,7 @@ Commands:
   upload      Upload encrypted .age run to server
   describe    Show embedded firmware details
   doctor      Check prerequisites + scan instruments
+  guide       Station operator guide (setup, examples, troubleshooting)
   ports       List available serial ports
   info        Show station identity
   version     Print version

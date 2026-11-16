@@ -1,0 +1,175 @@
+STATION GUIDE — Omi CV1 Test Station
+=====================================
+
+QUICK START
+
+  1. Plug J-Link probe into USB
+  2. Connect Android phone via USB
+  3. Place DUT in test jig
+  4. Run:
+
+     omi-fct run
+
+  That's it. The binary auto-detects your J-Link, phone, and UART.
+  Results encrypt and upload automatically (platform builds).
+
+
+HOW IT WORKS
+
+  The binary detects all connected instruments automatically:
+
+    J-Link probe    → detected via nrfjprog
+    UART port       → resolved from J-Link VCOM
+    Android phone   → detected via ADB
+    Companion app   → auto-installed on phone if missing
+    BLE, Speaker    → routed through companion app
+    Camera          → routed through companion app
+
+  No environment variables. No config files. Just plug in and run.
+
+
+CHECK YOUR SETUP
+
+  Before the first run, verify everything is detected:
+
+    omi-fct doctor
+
+  Doctor scans all hardware, checks firmware integrity, and reports:
+    ✓ what's ready
+    ✗ what's missing
+    → recommended command to run
+
+
+TESTING WITH A PHONE (recommended)
+
+  The Android phone provides BLE, speaker, and camera through the
+  companion app. This is the recommended setup for all phases.
+
+  Setup:
+    1. Connect phone via USB cable
+    2. Enable USB debugging on the phone (Settings > Developer Options)
+    3. Accept the USB debugging prompt on the phone
+    4. Run: omi-fct run
+
+  The binary will:
+    • Detect the phone via ADB
+    • Install/upgrade the companion app automatically
+    • Start the companion app and wait for its HTTP server
+    • Route BLE scans, speaker playback, and camera through the phone
+
+  If you have multiple phones connected:
+
+    omi-fct run --speaker android:adb:SERIAL_NUMBER
+
+  Find the serial with: adb devices
+
+
+TESTING WITHOUT A PHONE (Mac host)
+
+  On macOS, BLE and speaker can use the host directly:
+
+    omi-fct run --ble native --speaker native
+
+  Limitations:
+    • Host BLE requires bleak Python package
+    • Host speakers may be far from DUT microphone (affects acoustic tests)
+    • No camera without a phone
+
+
+CAMERA CALIBRATION
+
+  Calibration positions the camera so the board is centered in frame.
+  Detection runs on the platform server — no local setup needed.
+
+  First-time setup:
+    1. Mount phone above the test jig, camera facing down
+    2. Place a DUT (or calibration board) in the jig
+    3. Run:
+
+       omi-fct calibrate --phone
+
+    4. Follow the output:
+
+       Board: (650, 442) r=275px 29.0mm diameter
+       Offset: 47px (2.5mm) from image center
+       Adjust: move camera LEFT (offset: 45, -12 px)
+
+    5. Adjust the phone mount and repeat until "Centered"
+    6. Save the calibration:
+
+       omi-fct calibrate --phone --save station.json
+
+  Using saved calibration:
+
+    omi-fct run --station-config station.json
+
+  Re-calibrate if you move the phone mount or change the jig.
+
+
+MULTIPLE J-LINK PROBES
+
+  If more than one J-Link is connected, specify which one:
+
+    omi-fct run --programmer jlink:69730329
+
+  Find probe serials with: omi-fct doctor
+
+
+PHASE-BY-PHASE TESTING
+
+  Run individual phases instead of the full pipeline:
+
+    omi-fct run                   # FCT (functional component test)
+    omi-system run --phone        # System (BLE + audio + OTA)
+    omi-flash-golden run          # Flash golden firmware
+    omi-provision run             # Provision (assign serial number)
+
+  Or run everything in sequence:
+
+    omi-1 run --phone             # Provision → System → Flash Golden
+
+
+COMMON OPTIONS
+
+    --no-flash        Skip firmware flash (re-test without reflashing)
+    --no-upload       Run tests but don't upload results
+    --dut-id ID       Override device identifier
+    --output DIR      Save results to a specific directory (default: ./runs)
+
+
+TROUBLESHOOTING
+
+  "no J-Link probe detected"
+    → Check USB cable. Try a different port. Run: nrfjprog --ids
+
+  "UART shell not ready"
+    → Device may need a reset. Unplug and replug the J-Link, then retry.
+
+  "companion app not reachable"
+    → Unlock the phone screen. Check USB debugging is enabled.
+    → Run: adb devices (should show your phone serial)
+
+  "no board detected" (calibrate)
+    → Ensure camera sees the board. Check lighting is even.
+    → The silver ring must be visible in the capture.
+
+  "platform client not available"
+    → This binary needs a platform token. Contact your build provider.
+
+  Low confidence on calibrate
+    → Improve lighting (no shadows on board).
+    → Bring camera closer (board should fill ~30% of frame).
+    → Clean the board surface (reflections reduce detection).
+
+  Tests fail after multiple runs
+    → UART can become unresponsive. Reset: nrfjprog --reset
+    → Then retry: omi-fct run --no-flash
+
+
+USEFUL COMMANDS
+
+    omi-fct doctor        Check everything before testing
+    omi-fct describe      Show binary contents (firmware, version, platform)
+    omi-fct info          Station identity and security config
+    omi-fct ports         List available serial ports
+    omi-fct version       Print version

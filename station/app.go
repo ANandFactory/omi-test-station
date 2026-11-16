@@ -1,10 +1,18 @@
 package station
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"strings"
 )
+
+//go:embed embed/STATION_GUIDE.txt
+var stationGuide string
+
+func CmdGuide() {
+	fmt.Print(stationGuide)
+}
 
 func PrintInfo() {
 	phase := ActivePhase()
