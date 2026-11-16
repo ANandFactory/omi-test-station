@@ -43,7 +43,7 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 	info := p.Info()
 	result := &station.PhaseResult{
 		Meta:       map[string]string{},
-		GroupOrder: []string{"Setup", "Verify", "Firmware Flash", "Teardown"},
+		GroupOrder: []string{"Setup", "Verify", "Tests"},
 	}
 
 	ctx.DetectJLinkIfNeeded()

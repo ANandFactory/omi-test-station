@@ -811,6 +811,10 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 				}
 				t.Group = r.Info.Name + " " + origGroup
 			}
+			if !seen[t.Group] {
+				groupOrder = append(groupOrder, t.Group)
+				seen[t.Group] = true
+			}
 			switch t.Verdict {
 			case "PASS":
 				totalP++

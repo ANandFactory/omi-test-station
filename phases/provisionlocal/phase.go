@@ -31,7 +31,7 @@ func (p *localProvisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult
 	info := p.Info()
 	result := &station.PhaseResult{
 		Meta:       map[string]string{},
-		GroupOrder: []string{"Setup", "Provision", "Verify"},
+		GroupOrder: []string{"Setup", "Tests"},
 	}
 
 	ctx.DetectJLinkIfNeeded()

@@ -121,9 +121,9 @@ func (p *fctPhase) Doctor() {
 
 func groupOrder() []string {
 	return []string{
-		"Setup", "Verify",
+		"Setup",
 		"SPI NOR Flash", "SD Card", "IMU Sensor", "Microphone",
-		"Battery", "BLE Radio", "WiFi Radio", "Peripherals", "BOM",
+		"Battery", "BLE Radio", "WiFi Radio", "Peripherals",
 		"Teardown",
 	}
 }
