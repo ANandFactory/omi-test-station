@@ -5,9 +5,9 @@
     "rf": "3.0.6",
     "acoustic": "3.0.6",
     "slt": "3.0.6",
-    "system": "3.0.6",
+    "system": "3.0.7",
     "flash-golden": "3.0.6",
-    "mfg": "3.0.6"
+    "mfg": "3.0.7"
   },
   "companion": "1.2.0",
   "ai": {
