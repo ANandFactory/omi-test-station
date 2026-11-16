@@ -1,8 +1,8 @@
 package station
 
 import (
-	"flag"
 	"fmt"
+	"github.com/spf13/pflag"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +12,7 @@ import (
 )
 
 func CmdFlash(args []string) error {
-	fs := flag.NewFlagSet("flash", flag.ExitOnError)
+	fs := pflag.NewFlagSet("flash", pflag.ExitOnError)
 	jlink := fs.String("jlink", "", "J-Link serial number")
 	noRecover := fs.Bool("no-recover", false, "Skip recover step")
 	preserveUICR := fs.Bool("preserve-uicr", false, "Use --sectorerase instead of --chiperase (preserves UICR serial from provisioning)")

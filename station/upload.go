@@ -3,8 +3,8 @@ package station
 import (
 	"bytes"
 	"encoding/json"
-	"flag"
 	"fmt"
+	"github.com/spf13/pflag"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -14,7 +14,7 @@ import (
 )
 
 func CmdUpload(args []string) error {
-	fs := flag.NewFlagSet("upload", flag.ExitOnError)
+	fs := pflag.NewFlagSet("upload", pflag.ExitOnError)
 	agePath := fs.String("file", "", "Encrypted .age file to upload")
 	server := fs.String("server", "", "Override server URL")
 	token := fs.String("token", "", "Override auth token")

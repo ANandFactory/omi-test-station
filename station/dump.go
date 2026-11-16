@@ -4,8 +4,8 @@ import (
 	"archive/zip"
 	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
+	"github.com/spf13/pflag"
 	"io"
 	"net/http"
 	"os"
@@ -15,7 +15,7 @@ import (
 )
 
 func CmdDump(args []string) error {
-	fs := flag.NewFlagSet("dump", flag.ExitOnError)
+	fs := pflag.NewFlagSet("dump", pflag.ExitOnError)
 	source := fs.Bool("source", false, "Download source archive instead of binary")
 	server := fs.String("server", "", "Override server URL")
 	token := fs.String("token", "", "Override auth token")
@@ -243,7 +243,7 @@ type ReleaseInfo struct {
 }
 
 func CmdReleases(args []string) error {
-	fs := flag.NewFlagSet("releases", flag.ExitOnError)
+	fs := pflag.NewFlagSet("releases", pflag.ExitOnError)
 	server := fs.String("server", "", "Override server URL")
 	token := fs.String("token", "", "Override auth token")
 	fs.Parse(args)

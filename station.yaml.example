@@ -1,0 +1,47 @@
+# Omi Test Station Configuration
+#
+# Priority: station.yaml < OMI_* env vars < CLI flags
+# Copy this file to station.yaml and edit for your station.
+#
+# Env var mapping: section.key -> OMI_SECTION_KEY
+#   e.g. station.id -> OMI_STATION_ID
+#        instruments.programmer -> OMI_PROGRAMMER
+#        calibration.camera_crop -> OMI_CAMERA_CROP
+#        run.timeout -> OMI_TIMEOUT
+
+station:
+  id: DEV-MAC
+  location: local
+  operator: dev
+
+instruments:
+  # Format: backend[:transport[:address]]
+  # Examples: jlink, jlink:69730329, android:http, android:adb:SERIAL
+  programmer: "jlink"
+  ble: "native"
+  camera: ""
+  speaker: "native"
+  phone: ""
+  uart:
+    baud: 230400
+
+calibration:
+  board_center_x: 0
+  board_center_y: 0
+  board_radius_px: 0
+  camera_crop: 0
+  scale_mm_per_px: 0.0
+  canny_threshold: 120
+  accum_threshold: 80
+
+run:
+  timeout: 120
+  output: runs
+  dut_id: DUT001
+  board: "Omi CV1"
+  no_flash: false
+  no_upload: false
+  no_encrypt: false
+  preserve_uicr: false
+  continue_on_fail: false
+  verbose: true

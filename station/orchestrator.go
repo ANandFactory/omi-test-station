@@ -3,13 +3,15 @@ package station
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/spf13/pflag"
+	"github.com/spf13/viper"
 )
 
 func bgCtx() context.Context { return context.Background() }
@@ -17,6 +19,7 @@ func bgCtx() context.Context { return context.Background() }
 func RunSingle(phase Phase) {
 	info := phase.Info()
 	ValidatePlatformVars()
+	InitViper()
 
 	Init(PhaseConfig{
 		ID: info.ID, Name: info.Name, FullName: info.FullName,
@@ -129,6 +132,7 @@ func RunSingle(phase Phase) {
 
 func RunMultiV2(binaryName string, phases []Phase) {
 	ValidatePlatformVars()
+	InitViper()
 
 	// Initialize with first phase
 	if len(phases) > 0 {
@@ -286,144 +290,51 @@ func RunMultiV2(binaryName string, phases []Phase) {
 }
 
 func parseRunFlags(args []string) *RunContext {
-	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	fs := pflag.NewFlagSet("run", pflag.ExitOnError)
 
-	// Legacy flags (still work, lower priority than instrument flags)
-	uart := fs.String("uart", "", "UART device path (legacy — prefer --programmer)")
-	jlink := fs.String("jlink", "", "J-Link serial number (legacy — prefer --programmer)")
-	baud := fs.Int("baud", 230400, "UART baud rate")
-
-	// Instrument flags: --<instrument> backend[:transport[:address]]
-	programmer := fs.String("programmer", "", "Programmer — jlink, jlink:<serial>")
-	ble := fs.String("ble", "", "BLE host — native, android:http, android:http:<port>")
-	speaker := fs.String("speaker", "", "Speaker — native, android:adb, android:adb:<serial>")
-	camera := fs.String("camera", "", "Camera — android:http, android:http:<port>")
-	phone := fs.Bool("phone", false, "Shorthand: --ble android:http --speaker android:adb --camera android:http")
-
-	// Station config (JSON persistence layer)
-	stationCfg := fs.String("station-config", "", "Station config JSON file (persistent instrument config)")
+	// Instrument flags
+	fs.String("programmer", "", "Programmer — jlink, jlink:<serial>")
+	fs.String("ble", "", "BLE host — native, android:http, android:http:<port>")
+	fs.String("speaker", "", "Speaker — native, android:adb, android:adb:<serial>")
+	fs.String("camera", "", "Camera — android:http, android:http:<port>")
 
 	// Run options
-	dutID := fs.String("dut-id", "DUT001", "Device under test ID")
-	board := fs.String("board", "Omi CV1", "Board name")
-	outputDir := fs.String("output", "runs", "Output directory")
-	timeout := fs.Int("timeout", 120, "Test timeout in seconds")
-	noEncrypt := fs.Bool("no-encrypt", false, "Skip encryption")
-	noFlash := fs.Bool("no-flash", false, "Skip flash step")
-	preserveUICR := fs.Bool("preserve-uicr", false, "Preserve UICR during flash")
-	noUpload := fs.Bool("no-upload", false, "Skip upload step")
-	continueOnFail := fs.Bool("continue-on-fail", false, "Continue pipeline even if a phase fails")
-	serverURL := fs.String("server", "", "Override upload server URL")
-	fwVersion := fs.String("fw-version", "", "Override firmware version string")
-	verbose := fs.Bool("verbose", true, "Show measured values")
+	fs.String("dut-id", "", "Device under test ID")
+	fs.String("board", "", "Board name")
+	fs.String("output", "", "Output directory")
+	fs.Int("timeout", 0, "Test timeout in seconds")
+	fs.Int("baud", 0, "UART baud rate")
+	fs.Bool("no-encrypt", false, "Skip encryption")
+	fs.Bool("no-flash", false, "Skip flash step")
+	fs.Bool("preserve-uicr", false, "Preserve UICR during flash")
+	fs.Bool("no-upload", false, "Skip upload step")
+	fs.Bool("continue-on-fail", false, "Continue pipeline even if a phase fails")
+	fs.String("server", "", "Override upload server URL")
+	fs.String("fw-version", "", "Override firmware version string")
+	fs.Bool("verbose", false, "Show measured values")
+
 	fs.Parse(args)
 
-	ctx := &RunContext{
-		JLink:          *jlink,
-		UARTPort:       *uart,
-		Baud:           *baud,
-		Timeout:        *timeout,
-		DutID:          *dutID,
-		Board:          *board,
-		OutputDir:      *outputDir,
-		NoFlash:        *noFlash,
-		NoUpload:       *noUpload,
-		NoEncrypt:      *noEncrypt,
-		PreserveUICR:   *preserveUICR,
-		ContinueOnFail: *continueOnFail,
-		FWVersion:      *fwVersion,
-		ServerURL:      *serverURL,
-		Verbose:        *verbose,
-		Meta:           map[string]string{},
-	}
+	// Bind pflag → viper (CLI flags override env and config file)
+	viper.BindPFlag("instruments.programmer", fs.Lookup("programmer"))
+	viper.BindPFlag("instruments.ble", fs.Lookup("ble"))
+	viper.BindPFlag("instruments.speaker", fs.Lookup("speaker"))
+	viper.BindPFlag("instruments.camera", fs.Lookup("camera"))
+	viper.BindPFlag("instruments.uart.baud", fs.Lookup("baud"))
+	viper.BindPFlag("run.dut_id", fs.Lookup("dut-id"))
+	viper.BindPFlag("run.board", fs.Lookup("board"))
+	viper.BindPFlag("run.output", fs.Lookup("output"))
+	viper.BindPFlag("run.timeout", fs.Lookup("timeout"))
+	viper.BindPFlag("run.no_encrypt", fs.Lookup("no-encrypt"))
+	viper.BindPFlag("run.no_flash", fs.Lookup("no-flash"))
+	viper.BindPFlag("run.preserve_uicr", fs.Lookup("preserve-uicr"))
+	viper.BindPFlag("run.no_upload", fs.Lookup("no-upload"))
+	viper.BindPFlag("run.continue_on_fail", fs.Lookup("continue-on-fail"))
+	viper.BindPFlag("run.server", fs.Lookup("server"))
+	viper.BindPFlag("run.fw_version", fs.Lookup("fw-version"))
+	viper.BindPFlag("run.verbose", fs.Lookup("verbose"))
 
-	// Priority: instrument flags > station-config JSON > legacy flags > auto-detect
-	hasInstrumentFlags := *programmer != "" || *ble != "" || *speaker != "" || *camera != "" || *phone
-
-	if hasInstrumentFlags {
-		flags := InstrumentFlags{
-			Programmer: ParseInstrumentSpec(*programmer),
-			BLE:        ParseInstrumentSpec(*ble),
-			Speaker:    ParseInstrumentSpec(*speaker),
-			Camera:     ParseInstrumentSpec(*camera),
-			Phone:      *phone,
-		}
-
-		// Bridge legacy --jlink flag
-		if flags.Programmer.IsEmpty() && *jlink != "" {
-			flags.Programmer = InstrumentSpec{Backend: "jlink", Address: *jlink}
-		}
-
-		flags.ApplyPhoneShorthand()
-
-		detected := DetectAllInstruments()
-		flags.AutoDetect(detected)
-
-		set, err := flags.BuildInstrumentSet(*baud)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
-			os.Exit(1)
-		}
-		ctx.Instruments = set
-
-		// Load calibration + station identity from config even when instrument flags are used.
-		// Try explicit --station-config first, then auto-detect station.json in CWD.
-		cfgPath := *stationCfg
-		if cfgPath == "" {
-			if _, err := os.Stat("station.json"); err == nil {
-				cfgPath = "station.json"
-			}
-		}
-		if cfgPath != "" {
-			if cfg, err := LoadStationConfig(cfgPath); err == nil {
-				if cfg.Instruments.Camera.Vision != nil {
-					ctx.VisionCalibration = cfg.Instruments.Camera.Vision
-					if cam, ok := set.Camera.(*AndroidCamera); ok && cfg.Instruments.Camera.Vision.CameraCrop > 0 {
-						cam.CropPercent = cfg.Instruments.Camera.Vision.CameraCrop
-					}
-				}
-				if cfg.Station.ID != "" && StationID == "" {
-					StationID = cfg.Station.ID
-				}
-				if cfg.Station.Location != "" && StationLocation == "" {
-					StationLocation = cfg.Station.Location
-				}
-				if cfg.Station.Operator != "" && StationOperator == "" {
-					StationOperator = cfg.Station.Operator
-				}
-			}
-		}
-	} else if *stationCfg != "" {
-		cfg, err := LoadStationConfig(*stationCfg)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "station-config: %v\n", err)
-			os.Exit(1)
-		}
-		reg := NewRegistry()
-		set, err := reg.FromConfig(cfg)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "station-config: %v\n", err)
-			os.Exit(1)
-		}
-		ctx.Instruments = set
-		if cfg.Instruments.Camera.Vision != nil {
-			ctx.VisionCalibration = cfg.Instruments.Camera.Vision
-		}
-		if cfg.Station.ID != "" && StationID == "" {
-			StationID = cfg.Station.ID
-		}
-		if cfg.Station.Location != "" && StationLocation == "" {
-			StationLocation = cfg.Station.Location
-		}
-		if cfg.Station.Operator != "" && StationOperator == "" {
-			StationOperator = cfg.Station.Operator
-		}
-	} else {
-		reg := NewRegistry()
-		ctx.Instruments = reg.FromRunContext(ctx)
-	}
-
-	return ctx
+	return ConfigToRunContext(fs)
 }
 
 func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) {
@@ -625,7 +536,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			fmt.Println(strings.Repeat("-", 40))
 			rpResults, rpErr := ReProvision(ctx.JLink, ctx.PipelineSerial)
 			rpRun := phaseRunResult{
-				Info: PhaseInfo{ID: "reprovision", Name: "Re-Provision", Stage: "reprovision"},
+				Info:   PhaseInfo{ID: "reprovision", Name: "Re-Provision", Stage: "reprovision"},
 				Result: &PhaseResult{Results: rpResults, Meta: map[string]string{}},
 				Error:  rpErr,
 			}
@@ -666,7 +577,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			PreserveUICR:    ctx.PreserveUICR,
 			PipelineChipUID: ctx.PipelineChipUID,
 			PipelineSerial:  ctx.PipelineSerial,
-			FWVersion:    ctx.FWVersion, ServerURL: ctx.ServerURL,
+			FWVersion:       ctx.FWVersion, ServerURL: ctx.ServerURL,
 			Pipeline: true, Verbose: ctx.Verbose,
 			Meta:        map[string]string{},
 			Instruments: ctx.Instruments,
@@ -894,7 +805,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 			Software:    StationVersionString(),
 			Instruments: ctx.Instruments.Describe(),
 		},
-		Results:    allTests,
+		Results: allTests,
 		Summary: FCTSummary{
 			Pass: totalP, Fail: totalF, Skip: totalS,
 			Total: totalP + totalF + totalS, Verdict: verdict,

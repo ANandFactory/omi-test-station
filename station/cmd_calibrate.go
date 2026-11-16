@@ -3,8 +3,8 @@ package station
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
+	"github.com/spf13/pflag"
 	"image"
 	"image/color"
 	"image/draw"
@@ -16,17 +16,16 @@ import (
 )
 
 func CmdCalibrate(args []string) error {
-	fs := flag.NewFlagSet("calibrate", flag.ExitOnError)
+	fs := pflag.NewFlagSet("calibrate", pflag.ExitOnError)
 	camera := fs.String("camera", "", "Camera instrument (android:http, mac:<device>)")
 	phone := fs.String("phone", "", "Phone serial (shorthand for --camera android:http)")
-	save := fs.String("save", "", "Save calibration to this station.json")
+	save := fs.String("save", "", "Save calibration to station.yaml")
 	fs.Parse(args)
 
-	var existingCfg *StationConfig
+	var existingYAML *StationYAML
 	if *save != "" {
-		cfg, err := LoadStationConfig(*save)
-		if err == nil {
-			existingCfg = &cfg
+		if cfg, err := LoadConfigYAML(*save); err == nil {
+			existingYAML = &cfg
 		}
 	}
 
@@ -165,19 +164,29 @@ func CmdCalibrate(args []string) error {
 	fmt.Printf("\n  Calibration:\n  %s\n", string(calJSON))
 
 	if *save != "" && det.Confidence >= 0.7 {
-		cfg := StationConfig{}
-		if existingCfg != nil {
-			cfg = *existingCfg
+		newCalSection := CalibrationSection{
+			BoardCenterX:   newCal.BoardCenterX,
+			BoardCenterY:   newCal.BoardCenterY,
+			BoardRadiusPx:  newCal.BoardRadiusPx,
+			ScaleMMPerPx:   newCal.ScaleMMPerPx,
+			CameraCrop:     newCal.CameraCrop,
+			CannyThreshold: newCal.CannyThreshold,
+			AccumThreshold: newCal.AccumThreshold,
 		}
-		cfg.Instruments.Camera.Vision = newCal
-		if err := SaveStationConfig(*save, cfg); err != nil {
-			return fmt.Errorf("save station config: %w", err)
+
+		ycfg := StationYAML{}
+		if existingYAML != nil {
+			ycfg = *existingYAML
+		}
+		ycfg.Calibration = newCalSection
+		if err := SaveConfigYAML(*save, ycfg); err != nil {
+			return fmt.Errorf("save config: %w", err)
 		}
 		fmt.Printf("\n  Saved to %s\n", *save)
 	} else if *save != "" && det.Confidence < 0.7 {
 		fmt.Println("\n  Not saved — confidence too low. Fix alignment and retry.")
 	} else if *save == "" && det.Confidence >= 0.7 {
-		fmt.Println("\n  To persist: re-run with --save <station.json>")
+		fmt.Println("\n  To persist: re-run with --save <station.yaml>")
 	}
 
 	fmt.Println("\n  Output files:")

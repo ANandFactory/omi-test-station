@@ -1,0 +1,34 @@
+# Omi Test Station — Android Configuration
+#
+# For stations using a phone for BLE, camera, and audio.
+# Copy to station.yaml and set your phone serial + programmer address.
+
+station:
+  id: HAL-01
+  location: shenzhen-gettop
+  operator: hal
+
+instruments:
+  programmer: "jlink:69730329"
+  ble: "android:http"
+  camera: "android:http"
+  speaker: "android:adb"
+  phone: "33041JEHN18287"
+  uart:
+    baud: 230400
+
+calibration:
+  board_center_x: 1708
+  board_center_y: 522
+  board_radius_px: 275
+  camera_crop: 70
+  scale_mm_per_px: 0.053
+  canny_threshold: 120
+  accum_threshold: 80
+
+run:
+  timeout: 120
+  output: runs
+  dut_id: DUT001
+  board: "Omi CV1"
+  verbose: true

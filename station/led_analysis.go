@@ -2,8 +2,9 @@ package station
 
 import (
 	"encoding/json"
-	"flag"
 	"fmt"
+	"github.com/spf13/pflag"
+	"github.com/spf13/viper"
 	"image"
 	"image/color"
 	"image/draw"
@@ -55,8 +56,8 @@ func AnalyzeLEDFrameInBounds(baseline, frame image.Image, roi image.Rectangle) L
 	return LEDAnalysis{
 		Brightness: brightness,
 		DeltaR:     dr, DeltaG: dg, DeltaB: db,
-		Dominant:   dominant,
-		PeakX:      peak.x, PeakY: peak.y,
+		Dominant: dominant,
+		PeakX:    peak.x, PeakY: peak.y,
 	}
 }
 
@@ -118,7 +119,7 @@ type ledAnalyzeOutput struct {
 }
 
 func CmdLEDAnalyze(args []string) error {
-	fs := flag.NewFlagSet("led-analyze", flag.ExitOnError)
+	fs := pflag.NewFlagSet("led-analyze", pflag.ExitOnError)
 	baselinePath := fs.String("baseline", "", "Baseline image (LED off)")
 	framePath := fs.String("frame", "", "Frame image (LED on)")
 	outputDir := fs.String("output-dir", ".", "Output directory for annotated image")
@@ -126,7 +127,6 @@ func CmdLEDAnalyze(args []string) error {
 	boardCX := fs.Int("board-cx", 0, "Board center X (pixels)")
 	boardCY := fs.Int("board-cy", 0, "Board center Y (pixels)")
 	boardRadius := fs.Int("board-radius", 0, "Board radius (pixels)")
-	stationConfig := fs.String("station-config", "", "Station config file (fallback for board position)")
 	fs.Parse(args)
 
 	if *baselinePath == "" || *framePath == "" {
@@ -144,10 +144,13 @@ func CmdLEDAnalyze(args []string) error {
 
 	cx, cy, radius := *boardCX, *boardCY, *boardRadius
 
-	if cx == 0 && cy == 0 && radius == 0 && *stationConfig != "" {
-		if cfg, err := LoadStationConfig(*stationConfig); err == nil && cfg.Instruments.Camera.Vision != nil {
-			v := cfg.Instruments.Camera.Vision
-			cx, cy, radius = v.BoardCenterX, v.BoardCenterY, v.BoardRadiusPx
+	// Read calibration from viper (station.yaml / env) if not passed via flags
+	if cx == 0 && cy == 0 && radius == 0 {
+		vcx := viper.GetInt("calibration.board_center_x")
+		vcy := viper.GetInt("calibration.board_center_y")
+		vr := viper.GetInt("calibration.board_radius_px")
+		if vcx > 0 && vcy > 0 && vr > 0 {
+			cx, cy, radius = vcx, vcy, vr
 		}
 	}
 
