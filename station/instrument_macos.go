@@ -158,66 +158,12 @@ func (a *MacAudioOutput) Stop() error {
 	return nil
 }
 
-// MacBLEHost implements BLEHost using bleak (Python) on macOS.
-type MacBLEHost struct {
-	open bool
-}
+// MacBLEHost implements BLEHost using the bleak HTTP bridge on macOS.
+// Delegates to BleakBridgeBLEHost which manages the Python bridge process.
+type MacBLEHost = BleakBridgeBLEHost
 
 func NewMacBLEHost() *MacBLEHost {
-	return &MacBLEHost{}
-}
-
-func (b *MacBLEHost) Name() string { return "mac-ble:bleak" }
-
-func (b *MacBLEHost) Open(ctx context.Context) error {
-	if b.open {
-		return nil
-	}
-	out, err := exec.Command("python3", "-c", "import bleak").CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("bleak not available: %w\n%s\nInstall: pip3 install bleak", err, out)
-	}
-	b.open = true
-	return nil
-}
-
-func (b *MacBLEHost) Close() error {
-	b.open = false
-	return nil
-}
-
-func (b *MacBLEHost) IsOpen() bool { return b.open }
-
-func (b *MacBLEHost) Scan(ctx context.Context, timeout int) ([]BLEDevice, error) {
-	script := fmt.Sprintf(`
-import asyncio, json
-from bleak import BleakScanner
-async def scan():
-    devs = await BleakScanner.discover(timeout=%d)
-    return [{"address": d.address, "name": d.name or "", "rssi": d.rssi} for d in devs]
-print(json.dumps(asyncio.run(scan())))
-`, timeout)
-	out, err := exec.CommandContext(ctx, "python3", "-I", "-c", script).CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("BLE scan: %w\n%s", err, out)
-	}
-	var raw []struct {
-		Address string `json:"address"`
-		Name    string `json:"name"`
-		RSSI    int    `json:"rssi"`
-	}
-	if err := jsonUnmarshal(out, &raw); err != nil {
-		return nil, fmt.Errorf("parse scan results: %w", err)
-	}
-	devices := make([]BLEDevice, len(raw))
-	for i, r := range raw {
-		devices[i] = BLEDevice{Address: r.Address, Name: r.Name, RSSI: r.RSSI}
-	}
-	return devices, nil
-}
-
-func (b *MacBLEHost) Connect(ctx context.Context, addr string) (BLEConnection, error) {
-	return nil, fmt.Errorf("MacBLEHost.Connect: use system test Python scripts for GATT operations")
+	return NewBleakBridgeBLEHost()
 }
 
 // NewMacInstrumentSet creates a full instrument set for Config A (Mac Mini + J-Link).
