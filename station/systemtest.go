@@ -141,6 +141,12 @@ func SystemStationEnv(runsDir, fwDir string, ctx ...*RunContext) []string {
 			env = append(env, fmt.Sprintf("OMI_CAMERA_CROP=%d", v.CameraCrop))
 		}
 	}
+	// Pass camera crop from instrument even without VisionCalibration
+	if !existing["OMI_CAMERA_CROP"] && len(ctx) > 0 && ctx[0] != nil && ctx[0].Instruments.Camera != nil {
+		if cam, ok := ctx[0].Instruments.Camera.(*AndroidCamera); ok && cam.CropPercent > 0 {
+			env = append(env, fmt.Sprintf("OMI_CAMERA_CROP=%d", cam.CropPercent))
+		}
+	}
 	platformEnv := map[string]string{
 		"ANF_TOKEN":        ANFToken,
 		"ANF_BASE_URL":     EffectiveBaseURL(),

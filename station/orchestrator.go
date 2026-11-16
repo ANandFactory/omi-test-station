@@ -366,9 +366,16 @@ func parseRunFlags(args []string) *RunContext {
 		}
 		ctx.Instruments = set
 
-		// Load calibration + station identity from config even when instrument flags are used
-		if *stationCfg != "" {
-			if cfg, err := LoadStationConfig(*stationCfg); err == nil {
+		// Load calibration + station identity from config even when instrument flags are used.
+		// Try explicit --station-config first, then auto-detect station.json in CWD.
+		cfgPath := *stationCfg
+		if cfgPath == "" {
+			if _, err := os.Stat("station.json"); err == nil {
+				cfgPath = "station.json"
+			}
+		}
+		if cfgPath != "" {
+			if cfg, err := LoadStationConfig(cfgPath); err == nil {
 				if cfg.Instruments.Camera.Vision != nil {
 					ctx.VisionCalibration = cfg.Instruments.Camera.Vision
 					if cam, ok := set.Camera.(*AndroidCamera); ok && cfg.Instruments.Camera.Vision.CameraCrop > 0 {
