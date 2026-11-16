@@ -583,18 +583,19 @@ func writeNativeResults(runDir string, results []TestResult, meta map[string]str
 func CheckSystemDeps() {
 	fmt.Println()
 	fmt.Println("BLE bridge:")
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		fmt.Println("  python3: NOT FOUND — required for BLE bridge on macOS")
+	py := findPython()
+	if _, err := exec.LookPath(py); err != nil {
+		fmt.Println("  python: NOT FOUND — required for BLE bridge")
 		return
 	}
-	fmt.Printf("  python3: %s\n", py)
+	out, _ := exec.Command(py, "--version").Output()
+	fmt.Printf("  python: %s (%s)\n", strings.TrimSpace(string(out)), py)
 
-	cmd := exec.Command("python3", "-c", "import bleak; print(bleak.__version__)")
-	out, err := cmd.Output()
+	cmd := exec.Command(py, "-c", "import bleak; print(bleak.__version__)")
+	bleakOut, err := cmd.Output()
 	if err != nil {
-		fmt.Println("  bleak: NOT INSTALLED")
+		fmt.Println("  bleak: NOT INSTALLED (pip install bleak)")
 	} else {
-		fmt.Printf("  bleak: %s\n", strings.TrimSpace(string(out)))
+		fmt.Printf("  bleak: %s\n", strings.TrimSpace(string(bleakOut)))
 	}
 }

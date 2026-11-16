@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -45,7 +46,8 @@ func (b *BleakBridgeBLEHost) Open(ctx context.Context) error {
 		return fmt.Errorf("ble_bridge.py not found — install bleak and ensure scripts/ble_bridge/ble_bridge.py exists")
 	}
 
-	b.proc = exec.Command("python3", "-I", scriptPath, "--port", fmt.Sprintf("%d", b.port))
+	pythonBin := findPython()
+	b.proc = exec.Command(pythonBin, "-I", scriptPath, "--port", fmt.Sprintf("%d", b.port))
 	b.proc.Stderr = os.Stderr
 	if err := b.proc.Start(); err != nil {
 		return fmt.Errorf("start BLE bridge: %w", err)
@@ -92,7 +94,14 @@ func (b *BleakBridgeBLEHost) healthCheck() bool {
 func (b *BleakBridgeBLEHost) findBridgeScript() string {
 	candidates := []string{
 		"scripts/ble_bridge/ble_bridge.py",
-		filepath.Join(os.Getenv("HOME"), "omi-test-station/scripts/ble_bridge/ble_bridge.py"),
+	}
+	// HOME on Unix, USERPROFILE on Windows
+	home := os.Getenv("HOME")
+	if home == "" {
+		home = os.Getenv("USERPROFILE")
+	}
+	if home != "" {
+		candidates = append(candidates, filepath.Join(home, "omi-test-station", "scripts", "ble_bridge", "ble_bridge.py"))
 	}
 	if exe, err := os.Executable(); err == nil {
 		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "scripts", "ble_bridge", "ble_bridge.py"))
@@ -103,6 +112,22 @@ func (b *BleakBridgeBLEHost) findBridgeScript() string {
 		}
 	}
 	return ""
+}
+
+// findPython returns the Python interpreter name for the current OS.
+func findPython() string {
+	if runtime.GOOS == "windows" {
+		if p, err := exec.LookPath("python"); err == nil {
+			return p
+		}
+	}
+	if p, err := exec.LookPath("python3"); err == nil {
+		return p
+	}
+	if p, err := exec.LookPath("python"); err == nil {
+		return p
+	}
+	return "python3"
 }
 
 func (b *BleakBridgeBLEHost) Scan(ctx context.Context, timeout int) ([]BLEDevice, error) {

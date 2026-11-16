@@ -3,8 +3,6 @@ package system
 import (
 	"embed"
 	"fmt"
-	"os/exec"
-	"strings"
 
 	"omi-test-station/station"
 )
@@ -70,20 +68,5 @@ func (p *systemPhase) Doctor() {
 }
 
 func checkDeps() {
-	fmt.Println()
-	fmt.Println("BLE bridge (macOS only):")
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		fmt.Println("  python3: NOT FOUND — required for BLE bridge on macOS")
-		return
-	}
-	fmt.Printf("  python3: %s\n", py)
-
-	cmd := exec.Command("python3", "-c", "import bleak; print(bleak.__version__)")
-	out, err := cmd.Output()
-	if err != nil {
-		fmt.Printf("  bleak: NOT INSTALLED\n")
-	} else {
-		fmt.Printf("  bleak: %s\n", strings.TrimSpace(string(out)))
-	}
+	station.CheckSystemDeps()
 }
