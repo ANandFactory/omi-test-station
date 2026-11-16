@@ -4,14 +4,50 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 )
 
-//go:embed embed/STATION_GUIDE.txt
-var stationGuide string
+//go:embed embed/station_guide.html
+var stationGuideHTML string
 
 func CmdGuide() {
-	fmt.Print(stationGuide)
+	phase := ActivePhase()
+	bin := phase.BinaryName
+	if bin == "" {
+		bin = "omi-fct"
+	}
+	ver := VersionString()
+
+	html := strings.ReplaceAll(stationGuideHTML, "{{BINARY}}", bin)
+	html = strings.ReplaceAll(html, "{{VERSION}}", ver)
+
+	tmp := filepath.Join(os.TempDir(), bin+"-guide.html")
+	if err := os.WriteFile(tmp, []byte(html), 0644); err != nil {
+		fmt.Fprintf(os.Stderr, "guide: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Station guide: %s\n", tmp)
+	if err := openBrowser(tmp); err != nil {
+		fmt.Printf("Open the file above in a browser to view the guide.\n")
+	}
+}
+
+func openBrowser(path string) error {
+	url := "file://" + path
+	switch runtime.GOOS {
+	case "darwin":
+		return exec.Command("open", url).Start()
+	case "linux":
+		return exec.Command("xdg-open", url).Start()
+	case "windows":
+		return exec.Command("cmd", "/c", "start", url).Start()
+	}
+	return fmt.Errorf("unsupported OS: %s", runtime.GOOS)
 }
 
 func PrintInfo() {
