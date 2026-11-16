@@ -429,6 +429,21 @@ class SystemTestRun:
             "delta_b": db,
         }
 
+    async def test_offline_storage_prep(self):
+        """Prepare offline storage — probe SD card and clear ring buffer."""
+        r = TestResult(name="offline_storage_prep")
+        t0 = time.time()
+        await self._prepare_offline_storage()
+        if self._offline_ready:
+            r.verdict = "PASS"
+            r.details = "SD card detected, ring buffer cleared"
+        else:
+            r.verdict = "FAIL"
+            r.details = "Offline storage not available (SD card not ready or feature disabled)"
+        r.metrics = {"group": "Audio Path — Offline"}
+        r.duration_ms = int((time.time() - t0) * 1000)
+        self.add_result(r)
+
     async def _prepare_offline_storage(self):
         """Check offline storage feature, probe SD, clear ring buffer. Must be called while connected."""
         if not self.client or not self.client.is_connected:
@@ -1128,7 +1143,7 @@ class SystemTestRun:
         t0 = time.time()
 
         if not self._offline_ready:
-            r.verdict = "SKIP"; r.details = "Offline storage not prepared (SD not available or feature disabled)"
+            r.verdict = "FAIL"; r.details = "Offline storage not prepared (SD not available or feature disabled)"
             r.metrics = {"group": "Audio Path — Offline"}
             r.duration_ms = int((time.time() - t0) * 1000)
             self.add_result(r); return
@@ -1548,7 +1563,7 @@ class SystemTestRun:
         t0 = time.time()
 
         if not self._offline_ready:
-            r.verdict = "SKIP"
+            r.verdict = "FAIL"
             r.details = "Offline storage not available (SD card not ready or feature disabled)"
             r.metrics = {"group": "Audio Path — Offline"}
             r.duration_ms = int((time.time() - t0) * 1000)
@@ -2046,7 +2061,7 @@ async def main():
 
     print("=" * 60)
     print(f"System Test Run — {run_id}")
-    print(f"Lifecycle: connect → time sync → blue → audio → disconnect → red → record → reconnect → sync → OTA")
+    print(f"Lifecycle: connect → time sync → blue → audio → SD prep → disconnect → red → record → reconnect → sync → OTA")
     print(f"Date: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}")
     print(f"Output: {run_dir}")
     print("=" * 60)
@@ -2054,7 +2069,7 @@ async def main():
     run = SystemTestRun(run_dir, fw_version=args.fw_version)
 
     # --- Phase 1: Boot ---
-    print("\n[1/12] Boot Log")
+    print("\n[1/13] Boot Log")
     run.test_boot_log()
 
     import subprocess as _sp
@@ -2093,24 +2108,24 @@ async def main():
     await asyncio.sleep(10)
 
     # --- Phase 2: BLE Connect ---
-    print("\n[2/12] BLE Advertising + Connect")
+    print("\n[2/13] BLE Advertising + Connect")
     await run.test_ble_advertising()
 
-    print("\n[3/12] GATT Service Discovery")
+    print("\n[3/13] GATT Service Discovery")
     await run.test_ble_gatt_discovery()
 
-    print("\n[4/12] Device Information Service")
+    print("\n[4/13] Device Information Service")
     await run.test_ble_dis()
 
     # --- Phase 3: Time Sync (must run before LED test) ---
     # Firmware blinks red when RTC is not synced (rtc_is_valid() == false).
     # After time sync, LED switches to: blue=connected, red=disconnected.
-    print("\n[5/12] Time Sync")
+    print("\n[5/13] Time Sync")
     await run.test_ble_time_sync()
     await asyncio.sleep(2)
 
     # --- Phase 4: Connected LED ---
-    print("\n[6/12] LED Blue (connected = solid blue)")
+    print("\n[6/13] LED Blue (connected = solid blue)")
     await run.test_led_blue(baseline_path=led_baseline_path)
 
     # --- Phase 5: Online Audio ---
@@ -2118,26 +2133,30 @@ async def main():
     subprocess.run(["osascript", "-e", "set volume output volume 70"], capture_output=True)
     run.transcribe_reference()
 
-    print("\n[7/12] Online Audio Stream (BLE)")
+    print("\n[7/13] Online Audio Stream (BLE)")
     await run.test_ble_audio_stream()
 
+    # --- Phase 5b: Prepare offline storage while still connected ---
+    print("\n[8/13] Offline Storage Prep (SD card probe)")
+    await run.test_offline_storage_prep()
+
     # --- Phase 6: Disconnect + Red LED ---
-    print("\n[8/12] LED Red (disconnect → solid red)")
+    print("\n[9/13] LED Red (disconnect → solid red)")
     await run.test_led_red(baseline_path=led_baseline_path)
 
     # --- Phase 7: Offline Recording ---
-    print("\n[9/12] Offline Recording (device stores to SD card)")
+    print("\n[10/13] Offline Recording (device stores to SD card)")
     await run.test_offline_recording()
 
     # --- Phase 8: Reconnect ---
-    print("\n[10/12] BLE Reconnect")
+    print("\n[11/13] BLE Reconnect")
     await run.test_ble_reconnect()
 
     # --- Phase 9: Offline Sync ---
-    print("\n[11/12] Offline Audio Sync (SD card → BLE)")
+    print("\n[12/13] Offline Audio Sync (SD card → BLE)")
     await run.test_offline_audio_sync()
 
-    print("\n[12/12] Battery Level")
+    print("\n[13/13] Battery Level")
     await run.test_ble_battery()
 
     manifest = run.save_manifest()
