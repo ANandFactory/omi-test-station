@@ -1465,7 +1465,7 @@ class SystemTestRun:
         self.add_result(r)
 
     async def test_led_red(self, baseline_path=None):
-        """Disconnect BLE, verify LED turns red. Also prepares offline storage before disconnecting."""
+        """Disconnect BLE, verify LED turns red."""
         r = TestResult(name="led_visual_red")
         t0 = time.time()
 
@@ -1478,9 +1478,6 @@ class SystemTestRun:
             return
 
         try:
-            print("  Preparing offline storage before disconnect...")
-            await self._prepare_offline_storage()
-
             print("  Disconnecting BLE...")
             await self.client.disconnect()
             self.client = None
@@ -1788,7 +1785,7 @@ class SystemTestRun:
             "run_id": self.run_id,
             "timestamp": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
             "stage": "system",
-            "purpose": "Production firmware lifecycle test — connect, LED blue, online audio, disconnect, LED red, offline recording, reconnect, SD sync, time sync, battery",
+            "purpose": "Production firmware lifecycle test — connect, time sync, LED blue, online audio, disconnect, LED red, offline recording, reconnect, SD sync, battery",
             "serial": serial_num,
             "device_id": dev_id,
             "hardware_ids": hw_ids,
@@ -1996,7 +1993,7 @@ decoded {dec.get('decoded',0)} Opus frames.</p>
 <strong>Date:</strong> {ts}<br>
 <strong>FW:</strong> Production v{self.fw_version} (NCS 2.9.0, Opus 1.2.1, MCUboot)<br>
 <strong>Host:</strong> Mac Mini M4, Python 3 + bleak (BLE)<br>
-<strong>Flow:</strong> connect → blue LED → online audio → disconnect → red LED → offline record → reconnect → SD sync → OTA</p>
+<strong>Flow:</strong> connect → time sync → blue LED → online audio → disconnect → red LED → offline record → reconnect → SD sync → OTA</p>
 
 <div style="text-align:center; margin: 1.5em 0;">
   <span class="verdict-box {vc}">VERDICT: {overall} — {p}P / {f}F / {s}S</span>
@@ -2006,7 +2003,7 @@ decoded {dec.get('decoded',0)} Opus frames.</p>
 <dl>
 <dt>Run ID</dt><dd><code>{self.run_id}</code></dd>
 <dt>Duration</dt><dd>{manifest['elapsed_s']}s</dd>
-<dt>Tests</dt><dd>boot_log, ble_advertising, ble_gatt_discovery, ble_dis, led_visual_blue, ble_audio_stream, led_visual_red, offline_recording, ble_reconnect, offline_audio_sync, ble_time_sync, ble_battery</dd>
+<dt>Tests</dt><dd>boot_log, ble_advertising, ble_gatt_discovery, ble_dis, ble_time_sync, led_visual_blue, ble_audio_stream, led_visual_red, offline_recording, ble_reconnect, offline_audio_sync, ble_battery</dd>
 </dl>
 </div>
 
@@ -2049,7 +2046,7 @@ async def main():
 
     print("=" * 60)
     print(f"System Test Run — {run_id}")
-    print(f"Lifecycle: connect → blue → audio → disconnect → red → record → reconnect → sync → OTA")
+    print(f"Lifecycle: connect → time sync → blue → audio → disconnect → red → record → reconnect → sync → OTA")
     print(f"Date: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}")
     print(f"Output: {run_dir}")
     print("=" * 60)
@@ -2105,37 +2102,40 @@ async def main():
     print("\n[4/12] Device Information Service")
     await run.test_ble_dis()
 
-    # --- Phase 3: Connected LED ---
-    print("\n[5/12] LED Blue (connected = solid blue)")
+    # --- Phase 3: Time Sync (must run before LED test) ---
+    # Firmware blinks red when RTC is not synced (rtc_is_valid() == false).
+    # After time sync, LED switches to: blue=connected, red=disconnected.
+    print("\n[5/12] Time Sync")
+    await run.test_ble_time_sync()
+    await asyncio.sleep(2)
+
+    # --- Phase 4: Connected LED ---
+    print("\n[6/12] LED Blue (connected = solid blue)")
     await run.test_led_blue(baseline_path=led_baseline_path)
 
-    # --- Phase 4: Online Audio ---
+    # --- Phase 5: Online Audio ---
     subprocess.run(["SwitchAudioSource", "-s", "Mac mini Speakers"], capture_output=True)
     subprocess.run(["osascript", "-e", "set volume output volume 70"], capture_output=True)
     run.transcribe_reference()
 
-    print("\n[6/12] Online Audio Stream (BLE)")
+    print("\n[7/12] Online Audio Stream (BLE)")
     await run.test_ble_audio_stream()
 
-    # --- Phase 5: Disconnect + Red LED ---
-    print("\n[7/12] LED Red (disconnect → solid red)")
+    # --- Phase 6: Disconnect + Red LED ---
+    print("\n[8/12] LED Red (disconnect → solid red)")
     await run.test_led_red(baseline_path=led_baseline_path)
 
-    # --- Phase 6: Offline Recording ---
-    print("\n[8/12] Offline Recording (device stores to SD card)")
+    # --- Phase 7: Offline Recording ---
+    print("\n[9/12] Offline Recording (device stores to SD card)")
     await run.test_offline_recording()
 
-    # --- Phase 7: Reconnect ---
-    print("\n[9/12] BLE Reconnect")
+    # --- Phase 8: Reconnect ---
+    print("\n[10/12] BLE Reconnect")
     await run.test_ble_reconnect()
 
-    # --- Phase 8: Offline Sync ---
-    print("\n[10/12] Offline Audio Sync (SD card → BLE)")
+    # --- Phase 9: Offline Sync ---
+    print("\n[11/12] Offline Audio Sync (SD card → BLE)")
     await run.test_offline_audio_sync()
-
-    # --- Phase 9: System Services ---
-    print("\n[11/12] Time Sync")
-    await run.test_ble_time_sync()
 
     print("\n[12/12] Battery Level")
     await run.test_ble_battery()
