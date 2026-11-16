@@ -289,8 +289,7 @@ class HttpServer(
                     val crop = query["crop"]?.toIntOrNull() ?: 0
                     val torch = query["torch"]?.toBooleanStrictOrNull() ?: false
                     val ev = query["ev"]?.toIntOrNull()
-                    val prevEv = cameraCapture.exposureCompensation
-                    if (ev != null && ev != prevEv) {
+                    if (ev != null && ev != cameraCapture.exposureCompensation) {
                         cameraCapture.applyExposureCompensation(ev)
                         Thread.sleep(500)
                     }
@@ -303,9 +302,6 @@ class HttpServer(
                     if (torch && cameraCapture.torchEnabled) {
                         cameraCapture.setTorch(false)
                     }
-                    if (ev != null && ev != prevEv) {
-                        cameraCapture.applyExposureCompensation(prevEv)
-                    }
                     val jpegBytes = java.io.File(internalPath).readBytes()
                     BinaryResponse(200, "image/jpeg", jpegBytes)
                 }
@@ -315,6 +311,13 @@ class HttpServer(
                     val enabled = json.optBoolean("enabled", !cameraCapture.torchEnabled)
                     cameraCapture.setTorch(enabled)
                     Response(200, JSONObject().put("ok", true).put("torch", enabled).toString())
+                }
+
+                method == "POST" && path == "/camera/ev" -> {
+                    val json = JSONObject(body)
+                    val ev = json.optInt("ev", 0)
+                    cameraCapture.applyExposureCompensation(ev)
+                    Response(200, JSONObject().put("ok", true).put("ev", ev).toString())
                 }
 
                 method == "POST" && path == "/audio/play" -> {
