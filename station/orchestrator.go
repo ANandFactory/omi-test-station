@@ -18,12 +18,11 @@ func RunSingle(phase Phase) {
 	info := phase.Info()
 	ValidatePlatformVars()
 
-	if len(info.AppHex) > 0 {
-		Init(PhaseConfig{
-			ID: info.ID, Name: info.Name, FullName: info.FullName,
-			Stage: info.Stage, Purpose: info.Purpose, BinaryName: info.BinaryName,
-		}, info.AppHex, info.NetHex)
-	}
+	Init(PhaseConfig{
+		ID: info.ID, Name: info.Name, FullName: info.FullName,
+		Stage: info.Stage, Purpose: info.Purpose, BinaryName: info.BinaryName,
+	}, info.AppHex, info.NetHex)
+	RegisterPhaseForDescribe(phase)
 
 	if len(info.GoldenJSON) > 0 {
 		if err := VerifyGoldenManifest(info.GoldenJSON, info.AppHex, info.NetHex); err != nil {
@@ -124,16 +123,14 @@ func RunSingle(phase Phase) {
 func RunMultiV2(binaryName string, phases []Phase) {
 	ValidatePlatformVars()
 
-	// Initialize with first phase that has firmware
-	for _, p := range phases {
-		info := p.Info()
-		if len(info.AppHex) > 0 {
-			Init(PhaseConfig{
-				ID: info.ID, Name: info.Name, FullName: info.FullName,
-				Stage: info.Stage, BinaryName: binaryName,
-			}, info.AppHex, info.NetHex)
-			break
-		}
+	// Initialize with first phase
+	if len(phases) > 0 {
+		first := phases[0].Info()
+		Init(PhaseConfig{
+			ID: first.ID, Name: first.Name, FullName: first.FullName,
+			Stage: first.Stage, BinaryName: binaryName,
+		}, first.AppHex, first.NetHex)
+		RegisterPhaseForDescribe(phases[0])
 	}
 
 	if len(os.Args) < 2 {
