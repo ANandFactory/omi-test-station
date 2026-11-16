@@ -509,6 +509,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 
 	ctx := parseRunFlags(args)
 	ctx.Pipeline = true
+	ctx.DetectJLinkIfNeeded()
 
 	if err := ctx.Instruments.OpenAll(bgCtx()); err != nil {
 		fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
