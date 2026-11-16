@@ -54,6 +54,7 @@ func CmdCalibrate(args []string) error {
 	if err != nil {
 		fmt.Printf("\n  FAIL  board not detected: %v\n", err)
 		fmt.Printf("  Check: camera sees the board, silver ring is visible, lighting is even\n")
+		fmt.Printf("\n  Raw capture: %s\n", capturePath)
 		return err
 	}
 
@@ -78,9 +79,7 @@ func CmdCalibrate(args []string) error {
 	}
 
 	annPath := strings.TrimSuffix(capturePath, ".jpg") + "_annotated.jpg"
-	if err := annotateCalibrateCapture(capturePath, annPath, det, centered, dirs); err == nil {
-		fmt.Printf("  Annotated: %s\n", annPath)
-	}
+	annotated := annotateCalibrateCapture(capturePath, annPath, det, centered, dirs) == nil
 
 	fmt.Printf("\n  Board:  (%.0f, %.0f) r=%.0fpx  %.1fmm diameter\n",
 		det.CenterX, det.CenterY, det.Radius, det.DiameterPx()*det.ScaleMM())
@@ -132,6 +131,12 @@ func CmdCalibrate(args []string) error {
 		fmt.Println("\n  Not saved — confidence too low. Fix alignment and retry.")
 	} else if *save == "" && det.Confidence >= 0.7 {
 		fmt.Println("\n  To persist: re-run with --save <station.json>")
+	}
+
+	fmt.Println("\n  Output files:")
+	fmt.Printf("    Raw capture:  %s\n", capturePath)
+	if annotated {
+		fmt.Printf("    Annotated:    %s\n", annPath)
 	}
 
 	return nil
