@@ -31,6 +31,12 @@ func runLEDVisualTest(ctx *station.RunContext) []station.TestResult {
 
 	fmt.Println("\n--- LED Visual Verification (camera) ---")
 
+	if ctx.Instruments.Programmer != nil {
+		fmt.Println("  Resetting device for fresh UART shell...")
+		ctx.Instruments.Programmer.Reset()
+		time.Sleep(3 * time.Second)
+	}
+
 	if err := ctx.ReprobeUART(); err != nil {
 		fmt.Printf("  UART re-probe failed: %v\n", err)
 	}
