@@ -7,8 +7,8 @@
 #   make local-run PHASE=fct     Build + run FCT
 #   make local-run-all           Run all phases
 
-VERSIONS_FILE := versions.json
-PLATFORM_FILE := platform.json
+VERSIONS_FILE := versions.yaml
+PLATFORM_FILE := platform.yaml
 GOMOD        := omi-test-station
 BUILDDIR     := build
 OUTPUT_PATH  ?= $(ANF_OUTPUT_PATH)
@@ -28,21 +28,21 @@ else
 endif
 
 # Read per-phase version: $(call phase_ver,<phase>)
-phase_ver = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['phases'].get('$(1)','dev'))" 2>/dev/null || echo "dev")
+phase_ver = $(shell python3 -c "import yaml; print(yaml.safe_load(open('$(VERSIONS_FILE)'))['phases'].get('$(1)','dev'))" 2>/dev/null || echo "dev")
 
 # Companion app version + hash
-COMPANION_VERSION := $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)')).get('companion','dev'))" 2>/dev/null || echo "dev")
+COMPANION_VERSION := $(shell python3 -c "import yaml; print(yaml.safe_load(open('$(VERSIONS_FILE)')).get('companion','dev'))" 2>/dev/null || echo "dev")
 COMPANION_APK     := station/embed/companion/omi-companion.apk
 COMPANION_HASH    := $(shell shasum -a 256 $(COMPANION_APK) 2>/dev/null | cut -d' ' -f1)
 
 # Read per-phase program ID: $(call program_id,<phase>)
-program_id = $(shell python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['programs'].get('$(1)',''))" 2>/dev/null)
+program_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(PLATFORM_FILE)'))['programs'].get('$(1)',''))" 2>/dev/null)
 
 # Read platform config: $(call platform,<field>)
-platform = $(shell python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['$(1)'])" 2>/dev/null)
+platform = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(PLATFORM_FILE)'))['$(1)'])" 2>/dev/null)
 
 # Read station ID: $(call station_id,<name>)
-station_id = $(shell python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['stations']['$(1)'])" 2>/dev/null)
+station_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(PLATFORM_FILE)'))['stations']['$(1)'])" 2>/dev/null)
 
 # Station identity — injected at build time via -ldflags
 # Defaults enable zero-friction local dev: `make local-run PHASE=fct` just works.
@@ -57,8 +57,8 @@ ANF_PUBLIC_KEY   ?=
 ANF_PROGRAM_ID   ?=
 ANF_PRODUCT_ID   := $(or $(ANF_PRODUCT_ID),$(call platform,product_id))
 ANF_REVISION_ID  := $(or $(ANF_REVISION_ID),$(call platform,revision_id))
-ANF_STT_PROVIDER    ?= $(shell python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)')).get('ai',{}).get('stt_provider',''))" 2>/dev/null)
-ANF_VISION_PROVIDER ?= $(shell python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)')).get('ai',{}).get('vision_provider',''))" 2>/dev/null)
+ANF_STT_PROVIDER    ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(PLATFORM_FILE)')).get('ai',{}).get('stt_provider',''))" 2>/dev/null)
+ANF_VISION_PROVIDER ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(PLATFORM_FILE)')).get('ai',{}).get('vision_provider',''))" 2>/dev/null)
 
 # Platform mode: fail fast if required vars are missing
 ifeq ($(BUILD_MODE),platform)
@@ -553,7 +553,7 @@ platform-anf-package-omi-1:
 #  ANF Platform (AnandFactory)
 # ============================================================================
 #
-# Platform config in platform.json, versions in versions.json.
+# Platform config in platform.yaml, versions in versions.yaml.
 # Builder injects all ANF_* env vars automatically (de1846c).
 #
 # Workflow:
@@ -587,7 +587,7 @@ platform-anf-status:
 	@printf "  %-14s %-38s %-10s %s\n" "PHASE" "PROGRAM_ID" "LATEST" "STATUS"
 	@printf "  %-14s %-38s %-10s %s\n" "-----" "----------" "------" "------"
 	@for phase in $(ANF_PHASES) mfg; do \
-		pid=$$(python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['programs'].get('$$phase',''))" 2>/dev/null); \
+		pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(PLATFORM_FILE)'))['programs'].get('$$phase',''))" 2>/dev/null); \
 		if [ -z "$$pid" ]; then \
 			printf "  %-14s %-38s %-10s %s\n" "$$phase" "(not registered)" "—" "—"; \
 			continue; \
@@ -630,7 +630,7 @@ platform-anf-release-all:
 	echo "Commit: $$REF"; \
 	for phase in $(ANF_PHASES); do \
 		echo ""; echo "=== Releasing $$phase $(VERSION) ==="; \
-		pid=$$(python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['programs']['$$phase'])" 2>/dev/null); \
+		pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(PLATFORM_FILE)'))['programs']['$$phase'])" 2>/dev/null); \
 		RID=$$($(ANF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" 2>&1 \
 			| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
 		test -n "$$RID" || { echo "  Skipped (exists?)"; continue; }; \
@@ -674,7 +674,7 @@ platform-anf-run:
 platform-anf-programs-sync:
 	@echo "=== Syncing build configs to platform ==="
 	@for phase in $(ANF_PHASES); do \
-		pid=$$(python3 -Ic "import json; print(json.load(open('$(PLATFORM_FILE)'))['programs']['$$phase'])" 2>/dev/null); \
+		pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(PLATFORM_FILE)'))['programs']['$$phase'])" 2>/dev/null); \
 		echo "  $$phase ($$pid):"; \
 		$(ANF_CLI) programs update "$$pid" \
 			"repo_url=$(ANF_REPO)" "repo_ref=$(ANF_REF)" \
