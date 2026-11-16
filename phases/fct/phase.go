@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"omi-test-station/station"
 )
@@ -65,6 +66,10 @@ func (p *fctPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 	}
 	if err != nil {
 		return result, err
+	}
+
+	if err := ctx.WaitForUARTShell(10 * time.Second); err != nil {
+		fmt.Printf("  Warning: %v — proceeding anyway\n", err)
 	}
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {

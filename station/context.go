@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -163,6 +164,51 @@ func (ctx *RunContext) ResolveUART() (TestResult, error) {
 		ms, 0, 5000, "ms",
 		fmt.Sprintf("%s @ %d baud (detected in %dms)", ctx.UARTPort, ctx.Baud, ms),
 		ms), nil
+}
+
+func (ctx *RunContext) WaitForUARTShell(maxWait time.Duration) error {
+	if ctx.UARTPort == "" {
+		return fmt.Errorf("no UART port configured")
+	}
+	fmt.Printf("  Waiting for UART shell on %s...\n", ctx.UARTPort)
+	t0 := time.Now()
+
+	pyScript := fmt.Sprintf(`
+import serial, time, sys
+port = %q
+baud = %d
+deadline = time.time() + %f
+attempt = 0
+while time.time() < deadline:
+    attempt += 1
+    try:
+        s = serial.Serial(port, baud, timeout=1)
+        s.dtr = False
+        s.rts = False
+        time.sleep(0.2)
+        s.read(s.in_waiting)
+        s.write(b'\r\n')
+        time.sleep(0.3)
+        resp = s.read(s.in_waiting)
+        s.close()
+        if len(resp) > 0:
+            print(f"ready after {attempt} attempts ({time.time()-deadline+%f:.1f}s)")
+            sys.exit(0)
+    except Exception:
+        pass
+    time.sleep(0.5)
+print(f"no response after {attempt} attempts", file=sys.stderr)
+sys.exit(1)
+`, ctx.UARTPort, ctx.Baud, maxWait.Seconds(), maxWait.Seconds())
+
+	out, err := exec.Command("python3", "-I", "-c", pyScript).CombinedOutput()
+	elapsed := time.Since(t0)
+	if err != nil {
+		fmt.Printf("  UART shell not ready after %s\n", elapsed.Truncate(time.Millisecond))
+		return fmt.Errorf("UART shell not ready after %s", maxWait)
+	}
+	fmt.Printf("  UART shell %s\n", strings.TrimSpace(string(out)))
+	return nil
 }
 
 func (ctx *RunContext) ReprobeUART() error {
