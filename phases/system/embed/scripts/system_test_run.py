@@ -710,7 +710,8 @@ class SystemTestRun:
         Strategy: disconnect, wait for peripheral supervision timeout (~6s),
         scan for advertising. If device not found (deep sleep / advertising
         window expired), use nrfjprog --reset to restart the firmware.
-        No BT toggle — it kills CoreBluetooth and misses the 20s window.
+        On Android (HTTP backend), toggle BT to clear GATT cache first.
+        On macOS (bleak), skip BT toggle — it kills CoreBluetooth and misses the 20s window.
         """
         try:
             if self.client:
@@ -719,7 +720,13 @@ class SystemTestRun:
                 except Exception:
                     pass
                 self.client = None
-            await asyncio.sleep(6)
+            if os.environ.get("BLE_BACKEND") == "http":
+                subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "disable"], capture_output=True)
+                await asyncio.sleep(2)
+                subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "enable"], capture_output=True)
+                await asyncio.sleep(3)
+            else:
+                await asyncio.sleep(6)
             await self._refresh_address()
             if not self.device_address:
                 print("  Device not advertising — J-Link reset...")
@@ -2271,19 +2278,8 @@ async def main():
 
     import subprocess as _sp
 
-    if os.environ.get("BLE_BACKEND") == "http":
-        print("\n  Re-establishing ADB forward + resetting device...")
-        _sp.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
-    else:
-        print("\n  Toggling BT + resetting device...")
-        _sp.run(["blueutil", "--power", "0"], capture_output=True)
-        await asyncio.sleep(2)
-        _sp.run(["blueutil", "--power", "1"], capture_output=True)
-        for _bt_wait in range(10):
-            await asyncio.sleep(1)
-            _bt_check = _sp.run(["blueutil", "--power"], capture_output=True, text=True)
-            if _bt_check.stdout.strip() == "1":
-                break
+    print("\n  Resetting device for BLE test...")
+    _sp.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
     _sp.run(
         ["nrfjprog", "--reset", "-f", "NRF53", "--snr", JLINK_SN, "--coprocessor", "CP_APPLICATION"],
         capture_output=True,
@@ -2297,7 +2293,6 @@ async def main():
     try:
         import urllib.request
 
-        _sp.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
         crop = os.environ.get("OMI_CAMERA_CROP", "30")
         req = urllib.request.urlopen(f"http://localhost:8585/camera/capture?crop={crop}", timeout=10)
         with open(led_baseline_path, "wb") as f:
@@ -2308,6 +2303,25 @@ async def main():
         led_baseline_path = None
 
     await asyncio.sleep(10)
+
+    # Toggle BT right before scan — CoreBluetooth re-caches stale GATT data
+    # if too much time passes between toggle and scan
+    if os.environ.get("BLE_BACKEND") == "http":
+        print("  Toggling Android BT before scan...")
+        _sp.run(["adb", "shell", "cmd", "bluetooth_manager", "disable"], capture_output=True)
+        await asyncio.sleep(2)
+        _sp.run(["adb", "shell", "cmd", "bluetooth_manager", "enable"], capture_output=True)
+        await asyncio.sleep(3)
+    else:
+        print("  Toggling macOS BT before scan...")
+        _sp.run(["blueutil", "--power", "0"], capture_output=True)
+        await asyncio.sleep(2)
+        _sp.run(["blueutil", "--power", "1"], capture_output=True)
+        for _bt_wait in range(10):
+            await asyncio.sleep(1)
+            _bt_check = _sp.run(["blueutil", "--power"], capture_output=True, text=True)
+            if _bt_check.stdout.strip() == "1":
+                break
 
     # --- Phase 2: BLE Connect ---
     print("\n[2/13] BLE Advertising + Connect")

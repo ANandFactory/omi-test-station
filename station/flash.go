@@ -440,4 +440,20 @@ func toggleBluetooth() {
 		exec.Command("blueutil", "--power", "1").Run()
 		time.Sleep(1 * time.Second)
 	}
+	toggleAndroidBluetooth()
+}
+
+func toggleAndroidBluetooth() {
+	if _, err := exec.LookPath("adb"); err != nil {
+		return
+	}
+	out, err := exec.Command("adb", "devices").Output()
+	if err != nil || !strings.Contains(string(out), "\tdevice") {
+		return
+	}
+	fmt.Println("Toggling Android Bluetooth (clear BLE cache)...")
+	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "disable").Run()
+	time.Sleep(2 * time.Second)
+	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
+	time.Sleep(3 * time.Second)
 }

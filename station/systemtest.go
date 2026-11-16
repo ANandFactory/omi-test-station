@@ -94,6 +94,7 @@ func SystemStationEnv(runsDir, fwDir string, ctx ...*RunContext) []string {
 		"OMI_RELEASE_VERSION":  ReleaseVersionString(),
 		"OMI_STATION_VERSION":  StationVersionString(),
 		"OMI_DEVICE_JLINK":     jlink,
+		"PYTHONUNBUFFERED":     "1",
 	}
 	for k, v := range defaults {
 		if v != "" && !existing[k] {
