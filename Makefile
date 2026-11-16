@@ -575,7 +575,12 @@ define do_build
 		  _extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 		fi; \
 	fi; \
-	GOOS=$(3) GOARCH=$(4) CGO_ENABLED=0 go build -ldflags "$(call ldflags_for,$(5)) $$_extra_ldflags" \
+	_cgo=0; \
+	_host_os=$$(go env GOHOSTOS); _host_arch=$$(go env GOHOSTARCH); \
+	if [ "$(3)" = "$$_host_os" ] && [ "$(4)" = "$$_host_arch" ] && pkg-config --exists opus 2>/dev/null; then \
+		_cgo=1; echo "    (CGO enabled — native build with libopus)"; \
+	fi; \
+	GOOS=$(3) GOARCH=$(4) CGO_ENABLED=$$_cgo go build -ldflags "$(call ldflags_for,$(5)) $$_extra_ldflags" \
 		-o "$$_tmp/$(_dirname)/$(_binname)" $(1) && \
 	printf 'Omi CV1 — %s\nVersion: v%s\n\nSetup (macOS only — run once after download):\n  xattr -cr %s\n  chmod +x %s\n\nQuick start:\n  ./%s doctor\n  ./%s run\n' \
 		"$(2)" "$(_pver)" "$(_binname)" "$(_binname)" "$(_binname)" "$(_binname)" \
