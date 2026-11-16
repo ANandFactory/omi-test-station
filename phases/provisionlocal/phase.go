@@ -48,21 +48,19 @@ func (p *localProvisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult
 
 	t0 := time.Now()
 
-	// Step 1: Recover device (unlock APPROTECT, clean slate)
+	// Step 1: Recover APP core — ERASEALL covers both cores on nRF5340
 	fmt.Println("Recovering device...")
-	for _, coproc := range []string{"CP_APPLICATION", "CP_NETWORK"} {
-		out, err := station.RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", coproc, "--snr", jlink)
-		if err != nil {
-			result.Results = append(result.Results, station.TestResult{
-				TestID: "recover", Verdict: "FAIL", Detail: fmt.Sprintf("recover %s: %s", coproc, out),
-			})
-			return result, fmt.Errorf("recover %s: %w", coproc, err)
-		}
-		station.KillJLink()
+	out, err := station.RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", "CP_APPLICATION", "--snr", jlink)
+	if err != nil {
+		result.Results = append(result.Results, station.TestResult{
+			TestID: "recover", Verdict: "FAIL", Detail: fmt.Sprintf("recover APP: %s", out),
+		})
+		return result, fmt.Errorf("recover APP: %w", err)
 	}
+	station.KillJLink()
 	recoverMs := int(time.Since(t0).Milliseconds())
 	result.Results = append(result.Results, station.SetupMeasured("recover", "PASS",
-		recoverMs, 0, 30000, "ms", "Both cores recovered", recoverMs))
+		recoverMs, 0, 30000, "ms", "APP core recovered — ERASEALL unlocks both cores", recoverMs))
 
 	// Step 2: Read FICR chip_uid
 	chipUID := station.ReadChipUID(jlink)
