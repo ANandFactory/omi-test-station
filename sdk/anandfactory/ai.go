@@ -6,6 +6,50 @@ import (
 	"fmt"
 )
 
+type CalibrateResult struct {
+	Circles []struct {
+		X          float64 `json:"x"`
+		Y          float64 `json:"y"`
+		Radius     float64 `json:"radius"`
+		Confidence float64 `json:"confidence"`
+	} `json:"circles"`
+	Calibration struct {
+		CenterX        float64 `json:"center_x"`
+		CenterY        float64 `json:"center_y"`
+		BoardRadiusPx  float64 `json:"board_radius_px"`
+		BoardDiamMM    int     `json:"board_diameter_mm"`
+		ScaleMMPerPx   float64 `json:"scale_mm_per_px"`
+		CannyThreshold int     `json:"canny_threshold"`
+		AccumThreshold int     `json:"accum_threshold"`
+		ImageW         int     `json:"image_w"`
+		ImageH         int     `json:"image_h"`
+	} `json:"calibration"`
+	LatencyMs int    `json:"latency_ms"`
+	Error     string `json:"error,omitempty"`
+}
+
+func (c *Client) Calibrate(ctx context.Context, stationID, programID, imagePath string) (*CalibrateResult, error) {
+	fields := map[string]string{
+		"station_id": stationID,
+		"program_id": programID,
+	}
+	files := map[string]string{
+		"file": imagePath,
+	}
+	data, err := c.uploadMultipart(ctx, "/ai/calibrate", files, fields)
+	if err != nil {
+		return nil, fmt.Errorf("calibrate: %w", err)
+	}
+	var result CalibrateResult
+	if err := json.Unmarshal(data, &result); err != nil {
+		return nil, fmt.Errorf("calibrate: invalid response: %w", err)
+	}
+	if result.Error != "" {
+		return nil, fmt.Errorf("calibrate: %s", result.Error)
+	}
+	return &result, nil
+}
+
 type TranscribeResult struct {
 	Text      string `json:"text"`
 	WordCount int    `json:"word_count,omitempty"`

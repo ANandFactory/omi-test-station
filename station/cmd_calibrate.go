@@ -1,16 +1,11 @@
 package station
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
 	"math"
-	"mime/multipart"
-	"net/http"
-	"os"
 	"path/filepath"
 	"time"
 )
@@ -164,107 +159,40 @@ func CmdCalibrate(args []string) error {
 	return nil
 }
 
-type calibrateAPIResponse struct {
-	Circles []struct {
-		X          float64 `json:"x"`
-		Y          float64 `json:"y"`
-		Radius     float64 `json:"radius"`
-		Confidence float64 `json:"confidence"`
-	} `json:"circles"`
-	Calibration struct {
-		CenterX        float64 `json:"center_x"`
-		CenterY        float64 `json:"center_y"`
-		BoardRadiusPx  float64 `json:"board_radius_px"`
-		BoardDiamMM    int     `json:"board_diameter_mm"`
-		ScaleMMPerPx   float64 `json:"scale_mm_per_px"`
-		CannyThreshold int     `json:"canny_threshold"`
-		AccumThreshold int     `json:"accum_threshold"`
-		ImageW         int     `json:"image_w"`
-		ImageH         int     `json:"image_h"`
-	} `json:"calibration"`
-	LatencyMs int    `json:"latency_ms"`
-	Error     string `json:"error,omitempty"`
-}
-
 func detectBoardViaAPI(imagePath string) (*BoardDetection, error) {
-	baseURL := EffectiveBaseURL()
-	token := ANFToken
-	if token == "" {
-		token = os.Getenv("ANF_TOKEN")
-	}
-	if baseURL == "" || token == "" {
-		return nil, fmt.Errorf("platform API requires ANF_BASE_URL and ANF_TOKEN (set via env or platform build)")
+	c := Platform()
+	if c == nil {
+		return nil, fmt.Errorf("platform client not available — set ANF_TOKEN or build with platform mode")
 	}
 
-	f, err := os.Open(imagePath)
+	stationID := StationID
+	programID := ANFProgramID
+
+	fmt.Printf("  Calling platform API...\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	result, err := c.Calibrate(ctx, stationID, programID, imagePath)
 	if err != nil {
-		return nil, fmt.Errorf("open image: %w", err)
+		return nil, err
 	}
-	defer f.Close()
-
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-	part, err := w.CreateFormFile("file", filepath.Base(imagePath))
-	if err != nil {
-		return nil, fmt.Errorf("create form: %w", err)
-	}
-	if _, err := io.Copy(part, f); err != nil {
-		return nil, fmt.Errorf("copy image: %w", err)
-	}
-	w.WriteField("station_id", StationID)
-	w.WriteField("program_id", ANFProgramID)
-	w.Close()
-
-	url := baseURL + "/api/v1/calibrate"
-	fmt.Printf("  POST %s (%d bytes)...\n", url, buf.Len())
-
-	req, err := http.NewRequest("POST", url, &buf)
-	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
-	}
-	req.Header.Set("Content-Type", w.FormDataContentType())
-	req.Header.Set("Authorization", "Bearer "+token)
-
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("API request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("API returned %d: %s", resp.StatusCode, string(body))
-	}
-
-	var apiResp calibrateAPIResponse
-	if err := json.Unmarshal(body, &apiResp); err != nil {
-		return nil, fmt.Errorf("parse response: %w", err)
-	}
-	if apiResp.Error != "" {
-		return nil, fmt.Errorf("API error: %s", apiResp.Error)
-	}
-	if len(apiResp.Circles) == 0 {
+	if len(result.Circles) == 0 {
 		return nil, fmt.Errorf("no board detected by platform API")
 	}
 
-	c := apiResp.Calibration
-	fmt.Printf("  API responded in %dms\n", apiResp.LatencyMs)
+	cal := result.Calibration
+	fmt.Printf("  API responded in %dms\n", result.LatencyMs)
 
 	return &BoardDetection{
-		CenterX:    c.CenterX,
-		CenterY:    c.CenterY,
-		Radius:     c.BoardRadiusPx,
-		Confidence: apiResp.Circles[0].Confidence,
-		ImageW:     c.ImageW,
-		ImageH:     c.ImageH,
+		CenterX:    cal.CenterX,
+		CenterY:    cal.CenterY,
+		Radius:     cal.BoardRadiusPx,
+		Confidence: result.Circles[0].Confidence,
+		ImageW:     cal.ImageW,
+		ImageH:     cal.ImageH,
 		Params: DetectParams{
-			CannyThreshold: c.CannyThreshold,
-			AccumThreshold: c.AccumThreshold,
+			CannyThreshold: cal.CannyThreshold,
+			AccumThreshold: cal.AccumThreshold,
 		},
 	}, nil
 }
