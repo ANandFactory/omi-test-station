@@ -91,6 +91,11 @@ func RunSingle(phase Phase) {
 			fmt.Fprintf(os.Stderr, "stop-audio: %v\n", err)
 			os.Exit(1)
 		}
+	case "led-analyze":
+		if err := CmdLEDAnalyze(args); err != nil {
+			fmt.Fprintf(os.Stderr, "led-analyze: %v\n", err)
+			os.Exit(1)
+		}
 	case "calibrate":
 		if err := CmdCalibrate(args); err != nil {
 			fmt.Fprintf(os.Stderr, "align: %v\n", err)
@@ -252,6 +257,11 @@ func RunMultiV2(binaryName string, phases []Phase) {
 	case "stop-audio":
 		if err := CmdStopAudio(); err != nil {
 			fmt.Fprintf(os.Stderr, "stop-audio: %v\n", err)
+			os.Exit(1)
+		}
+	case "led-analyze":
+		if err := CmdLEDAnalyze(args); err != nil {
+			fmt.Fprintf(os.Stderr, "led-analyze: %v\n", err)
 			os.Exit(1)
 		}
 	case "calibrate":

@@ -10,7 +10,6 @@ import (
 	"image/draw"
 	_ "image/jpeg"
 	"math"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -185,7 +184,7 @@ func detectBoardViaAPI(imagePath string) (*BoardDetection, error) {
 }
 
 func annotateCalibrateCapture(rawPath, annPath string, det *BoardDetection, centered bool, dirs string) error {
-	frame, err := loadJPEG(rawPath)
+	frame, err := loadJPEGFile(rawPath)
 	if err != nil {
 		return err
 	}
@@ -257,16 +256,6 @@ func drawLine(dst *image.RGBA, x0, y0, x1, y1 int, c color.RGBA, thickness int) 
 			}
 		}
 	}
-}
-
-func loadJPEG(path string) (image.Image, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	img, _, err := image.Decode(f)
-	return img, err
 }
 
 func resolveCalibrateCamera(cameraFlag, phoneFlag string) Camera {

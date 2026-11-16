@@ -415,124 +415,31 @@ class SystemTestRun:
         self._offline_record_s = 10
         os.makedirs(run_dir, exist_ok=True)
 
-    def _analyze_led_frame(self, baseline_path, frame_path):
-        """Find LED by peak pixel delta, then average a small neighborhood."""
-        try:
-            from PIL import Image
-            import math
-        except ImportError:
+    def _analyze_led_frame(self, baseline_path, frame_path, expected_color=None):
+        """Analyze LED via Go binary. Returns analysis dict + generates annotated image."""
+        if not OMI_BINARY:
             return None
-
-        baseline_img = Image.open(baseline_path).convert("RGB")
-        frame_img = Image.open(frame_path).convert("RGB")
-        bw, bh = baseline_img.size
-        fw, fh = frame_img.size
-        w, h = min(bw, fw), min(bh, fh)
-
-        stride = 4
-        best_delta_sq = 0.0
-        best_x, best_y = w // 2, h // 2
-        for y in range(0, h, stride):
-            for x in range(0, w, stride):
-                bp = baseline_img.getpixel((x, y))
-                fp = frame_img.getpixel((x, y))
-                dr = fp[0] - bp[0]
-                dg = fp[1] - bp[1]
-                db = fp[2] - bp[2]
-                dsq = dr * dr + dg * dg + db * db
-                if dsq > best_delta_sq:
-                    best_delta_sq = dsq
-                    best_x, best_y = x, y
-
-        nb = 16
-        br_sum, bg_sum, bb_sum = 0, 0, 0
-        fr_sum, fg_sum, fb_sum = 0, 0, 0
-        n = 0
-        for y in range(max(0, best_y - nb), min(h, best_y + nb + 1)):
-            for x in range(max(0, best_x - nb), min(w, best_x + nb + 1)):
-                bp = baseline_img.getpixel((x, y))
-                fp = frame_img.getpixel((x, y))
-                br_sum += bp[0]
-                bg_sum += bp[1]
-                bb_sum += bp[2]
-                fr_sum += fp[0]
-                fg_sum += fp[1]
-                fb_sum += fp[2]
-                n += 1
-
-        if n == 0:
-            return {"brightness": 0, "dominant": "R", "delta_r": 0, "delta_g": 0, "delta_b": 0}
-
-        dr = fr_sum / n - br_sum / n
-        dg = fg_sum / n - bg_sum / n
-        db = fb_sum / n - bb_sum / n
-        brightness = math.sqrt(dr * dr + dg * dg + db * db)
-
-        ar, ag, ab = abs(dr), abs(dg), abs(db)
-        if ab > ar and ab > ag:
-            dominant = "B"
-        elif ag > ar and ag > ab:
-            dominant = "G"
-        elif ar > ag and ar > ab:
-            dominant = "R"
-        elif dr > dg and dr > db:
-            dominant = "R"
-        elif dg > dr and dg > db:
-            dominant = "G"
-        elif db > dr and db > dg:
-            dominant = "B"
-        else:
-            dominant = "R"
-
-        return {
-            "brightness": brightness,
-            "dominant": dominant,
-            "delta_r": dr,
-            "delta_g": dg,
-            "delta_b": db,
-            "peak_x": best_x,
-            "peak_y": best_y,
-        }
-
-    def _annotate_led_frame(self, baseline_path, frame_path, analysis, verdict):
-        """Draw LED detection overlay on the frame and save as _annotated.jpg."""
         try:
-            from PIL import Image, ImageDraw
-        except ImportError:
+            cmd = [
+                OMI_BINARY,
+                "led-analyze",
+                "--baseline",
+                baseline_path,
+                "--frame",
+                frame_path,
+                "--output-dir",
+                self.run_dir,
+            ]
+            if expected_color:
+                cmd.extend(["--expected", expected_color])
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            if result.returncode == 0:
+                return json.loads(result.stdout)
+            print(f"  [LED] led-analyze failed: {result.stderr.strip()}")
             return None
-
-        img = Image.open(frame_path).convert("RGB")
-        d = ImageDraw.Draw(img)
-        w, h = img.size
-        px, py = analysis.get("peak_x", w // 2), analysis.get("peak_y", h // 2)
-        brightness = analysis.get("brightness", 0)
-        dominant = analysis.get("dominant", "?")
-
-        # Verdict bar at top
-        bar_h = max(h // 40, 8)
-        bar_color = (0, 180, 0) if verdict == "PASS" else (200, 0, 0)
-        d.rectangle([0, 0, w, bar_h], fill=bar_color)
-
-        # Circle around peak LED location
-        radius = 30
-        d.ellipse([px - radius, py - radius, px + radius, py + radius], outline=(0, 255, 0), width=3)
-
-        # Crosshair at peak
-        d.line([px - 15, py, px + 15, py], fill=(0, 255, 0), width=2)
-        d.line([px, py - 15, px, py + 15], fill=(0, 255, 0), width=2)
-
-        # Color swatch showing dominant channel
-        swatch_size = max(w // 20, 24)
-        margin = swatch_size // 3
-        sx = w - swatch_size - margin
-        sy = bar_h + margin
-        swatch_colors = {"R": (255, 0, 0), "G": (0, 255, 0), "B": (0, 100, 255)}
-        sc = swatch_colors.get(dominant, (128, 128, 128))
-        d.rectangle([sx, sy, sx + swatch_size, sy + swatch_size], fill=sc, outline=(255, 255, 255), width=2)
-
-        ann_path = frame_path.replace(".jpg", "_annotated.jpg")
-        img.save(ann_path, "JPEG", quality=85)
-        return ann_path
+        except Exception as e:
+            print(f"  [LED] led-analyze error: {e}")
+            return None
 
     async def test_offline_storage_prep(self):
         """Prepare offline storage — probe SD card and clear storage."""
@@ -1726,10 +1633,10 @@ class SystemTestRun:
             frame_data = self._capture_camera_frame(connected_path)
 
             if baseline_path and os.path.exists(baseline_path):
-                analysis = self._analyze_led_frame(baseline_path, connected_path)
+                analysis = self._analyze_led_frame(baseline_path, connected_path, expected_color="B")
                 if analysis is None:
                     r.verdict = "SKIP"
-                    r.details = "PIL not installed — LED analysis requires Pillow"
+                    r.details = "LED analysis unavailable (OMI_BINARY not set)"
                     r.metrics = {"group": "LED Visual"}
                 else:
                     brightness = analysis["brightness"]
@@ -1754,7 +1661,6 @@ class SystemTestRun:
                     else:
                         r.verdict = "PASS"
                         r.details = f"Blue LED detected (brightness={brightness:.0f}, dominant={dominant})"
-                    self._annotate_led_frame(baseline_path, connected_path, analysis, r.verdict)
             else:
                 r.verdict = "PASS"
                 r.details = f"Camera capture OK ({len(frame_data)} bytes), no baseline for delta analysis"
@@ -1798,10 +1704,10 @@ class SystemTestRun:
             frame_data = self._capture_camera_frame(disconnected_path)
 
             if baseline_path and os.path.exists(baseline_path):
-                analysis = self._analyze_led_frame(baseline_path, disconnected_path)
+                analysis = self._analyze_led_frame(baseline_path, disconnected_path, expected_color="R")
                 if analysis is None:
                     r.verdict = "SKIP"
-                    r.details = "PIL not installed — LED analysis requires Pillow"
+                    r.details = "LED analysis unavailable (OMI_BINARY not set)"
                     r.metrics = {"group": "LED Visual"}
                 else:
                     brightness = analysis["brightness"]
@@ -1826,7 +1732,6 @@ class SystemTestRun:
                     else:
                         r.verdict = "PASS"
                         r.details = f"Red LED detected (brightness={brightness:.0f}, dominant={dominant})"
-                    self._annotate_led_frame(baseline_path, disconnected_path, analysis, r.verdict)
             else:
                 r.verdict = "PASS"
                 r.details = f"Camera capture OK ({len(frame_data)} bytes), no baseline for delta analysis"

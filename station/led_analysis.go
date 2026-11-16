@@ -1,21 +1,171 @@
 package station
 
 import (
+	"encoding/json"
+	"flag"
+	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"math"
 	"os"
+	"path/filepath"
+	"strings"
 )
 
 const (
 	OmiBoardDiameterMM = 29
 )
 
+const LEDBrightnessThreshold = 30.0
+
+type LEDAnalysis struct {
+	Brightness float64 `json:"brightness"`
+	DeltaR     int     `json:"delta_r"`
+	DeltaG     int     `json:"delta_g"`
+	DeltaB     int     `json:"delta_b"`
+	Dominant   string  `json:"dominant"`
+	PeakX      int     `json:"peak_x"`
+	PeakY      int     `json:"peak_y"`
+}
+
+func (a LEDAnalysis) IsLEDOn() bool {
+	return a.Brightness >= LEDBrightnessThreshold
+}
+
+func AnalyzeLEDFrame(baseline, frame image.Image) LEDAnalysis {
+	return AnalyzeLEDFrameInBounds(baseline, frame, frame.Bounds())
+}
+
+func AnalyzeLEDFrameInBounds(baseline, frame image.Image, roi image.Rectangle) LEDAnalysis {
+	peak := findLEDPeak(baseline, frame, roi)
+	dr := int(peak.frameR) - int(peak.baseR)
+	dg := int(peak.frameG) - int(peak.baseG)
+	db := int(peak.frameB) - int(peak.baseB)
+	brightness := math.Sqrt(float64(dr*dr) + float64(dg*dg) + float64(db*db))
+
+	return LEDAnalysis{
+		Brightness: brightness,
+		DeltaR:     dr, DeltaG: dg, DeltaB: db,
+		Dominant: maxColorChannel(dr, dg, db),
+		PeakX:    peak.x, PeakY: peak.y,
+	}
+}
+
+func AnnotateLEDCapture(frame image.Image, a LEDAnalysis, verdict string) *image.RGBA {
+	b := frame.Bounds()
+	dst := image.NewRGBA(b)
+	draw.Draw(dst, b, frame, b.Min, draw.Src)
+
+	cx, cy := a.PeakX, a.PeakY
+
+	drawCircleOnImage(dst, cx, cy, 60, color.RGBA{255, 255, 0, 200}, 2)
+
+	for i := -20; i <= 20; i++ {
+		for t := -1; t <= 1; t++ {
+			setPixelSafe(dst, cx+i, cy+t, color.RGBA{255, 0, 0, 255})
+			setPixelSafe(dst, cx+t, cy+i, color.RGBA{255, 0, 0, 255})
+		}
+	}
+
+	var verdictColor color.RGBA
+	if strings.EqualFold(verdict, "PASS") {
+		verdictColor = color.RGBA{0, 180, 0, 220}
+	} else {
+		verdictColor = color.RGBA{200, 0, 0, 220}
+	}
+	barH := b.Dy() / 40
+	if barH < 10 {
+		barH = 10
+	}
+	draw.Draw(dst, image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+barH), &image.Uniform{verdictColor}, image.Point{}, draw.Over)
+
+	var domColor color.RGBA
+	switch a.Dominant {
+	case "R":
+		domColor = color.RGBA{255, 0, 0, 255}
+	case "G":
+		domColor = color.RGBA{0, 255, 0, 255}
+	case "B":
+		domColor = color.RGBA{0, 100, 255, 255}
+	default:
+		domColor = color.RGBA{128, 128, 128, 255}
+	}
+	swatchSize := b.Dx() / 20
+	if swatchSize < 30 {
+		swatchSize = 30
+	}
+	margin := swatchSize / 3
+	swatchRect := image.Rect(b.Max.X-swatchSize-margin, b.Min.Y+barH+margin, b.Max.X-margin, b.Min.Y+barH+margin+swatchSize)
+	draw.Draw(dst, swatchRect, &image.Uniform{domColor}, image.Point{}, draw.Src)
+	drawRectOutline(dst, swatchRect, color.RGBA{255, 255, 255, 255}, 2)
+
+	return dst
+}
+
+type ledAnalyzeOutput struct {
+	LEDAnalysis
+	Verdict       string `json:"verdict"`
+	AnnotatedPath string `json:"annotated_path,omitempty"`
+}
+
+func CmdLEDAnalyze(args []string) error {
+	fs := flag.NewFlagSet("led-analyze", flag.ExitOnError)
+	baselinePath := fs.String("baseline", "", "Baseline image (LED off)")
+	framePath := fs.String("frame", "", "Frame image (LED on)")
+	outputDir := fs.String("output-dir", ".", "Output directory for annotated image")
+	expectedColor := fs.String("expected", "", "Expected dominant color: R, G, or B")
+	fs.Parse(args)
+
+	if *baselinePath == "" || *framePath == "" {
+		return fmt.Errorf("usage: led-analyze --baseline <path> --frame <path>")
+	}
+
+	baseline, err := loadJPEGFile(*baselinePath)
+	if err != nil {
+		return fmt.Errorf("load baseline: %w", err)
+	}
+	frame, err := loadJPEGFile(*framePath)
+	if err != nil {
+		return fmt.Errorf("load frame: %w", err)
+	}
+
+	analysis := AnalyzeLEDFrame(baseline, frame)
+
+	verdict := "PASS"
+	if analysis.Brightness < LEDBrightnessThreshold {
+		verdict = "FAIL"
+	} else if *expectedColor != "" && analysis.Dominant != strings.ToUpper(*expectedColor) {
+		verdict = "FAIL"
+	}
+
+	annName := strings.TrimSuffix(filepath.Base(*framePath), ".jpg") + "_annotated.jpg"
+	annPath := filepath.Join(*outputDir, annName)
+
+	dst := AnnotateLEDCapture(frame, analysis, verdict)
+	if err := SaveAnnotatedJPEG(dst, annPath); err != nil {
+		return fmt.Errorf("save annotated: %w", err)
+	}
+
+	out := ledAnalyzeOutput{
+		LEDAnalysis:   analysis,
+		Verdict:       verdict,
+		AnnotatedPath: annPath,
+	}
+	j, _ := json.Marshal(out)
+	fmt.Println(string(j))
+	return nil
+}
+
 func CaptureAndDecode(cam Camera, path string) (image.Image, error) {
 	if err := cam.CaptureToFile(path); err != nil {
 		return nil, err
 	}
+	return loadJPEGFile(path)
+}
+
+func loadJPEGFile(path string) (image.Image, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -60,5 +210,100 @@ func drawRectOutline(dst *image.RGBA, r image.Rectangle, c color.RGBA, thickness
 func setPixelSafe(dst *image.RGBA, x, y int, c color.RGBA) {
 	if image.Pt(x, y).In(dst.Bounds()) {
 		dst.SetRGBA(x, y, c)
+	}
+}
+
+func maxColorChannel(dr, dg, db int) string {
+	ar, ag, ab := dr, dg, db
+	if ar < 0 {
+		ar = -ar
+	}
+	if ag < 0 {
+		ag = -ag
+	}
+	if ab < 0 {
+		ab = -ab
+	}
+	if ab > ar && ab > ag {
+		return "B"
+	}
+	if ag > ar && ag > ab {
+		return "G"
+	}
+	if ar > ag && ar > ab {
+		return "R"
+	}
+	if dr > dg && dr > db {
+		return "R"
+	}
+	if dg > dr && dg > db {
+		return "G"
+	}
+	if db > dr && db > dg {
+		return "B"
+	}
+	return "R"
+}
+
+type ledPeak struct {
+	x, y                   int
+	baseR, baseG, baseB    uint8
+	frameR, frameG, frameB uint8
+}
+
+func findLEDPeak(baseline, frame image.Image, roi image.Rectangle) ledPeak {
+	imgBounds := frame.Bounds()
+	bounds := roi.Intersect(imgBounds)
+	if bounds.Empty() {
+		return ledPeak{}
+	}
+
+	const stride = 4
+	bestDelta := 0.0
+	bestX := bounds.Min.X + bounds.Dx()/2
+	bestY := bounds.Min.Y + bounds.Dy()/2
+
+	for y := bounds.Min.Y; y < bounds.Max.Y; y += stride {
+		for x := bounds.Min.X; x < bounds.Max.X; x += stride {
+			br, bg, bb, _ := baseline.At(x, y).RGBA()
+			fr, fg, fb, _ := frame.At(x, y).RGBA()
+			dr := float64(fr>>8) - float64(br>>8)
+			dg := float64(fg>>8) - float64(bg>>8)
+			db := float64(fb>>8) - float64(bb>>8)
+			delta := dr*dr + dg*dg + db*db
+			if delta > bestDelta {
+				bestDelta = delta
+				bestX = x
+				bestY = y
+			}
+		}
+	}
+
+	const neighborhood = 16
+	var bsR, bsG, bsB, fsR, fsG, fsB uint64
+	var count uint64
+	for y := bestY - neighborhood; y <= bestY+neighborhood; y++ {
+		for x := bestX - neighborhood; x <= bestX+neighborhood; x++ {
+			if x < imgBounds.Min.X || x >= imgBounds.Max.X || y < imgBounds.Min.Y || y >= imgBounds.Max.Y {
+				continue
+			}
+			br, bg, bb, _ := baseline.At(x, y).RGBA()
+			bsR += uint64(br >> 8)
+			bsG += uint64(bg >> 8)
+			bsB += uint64(bb >> 8)
+			fr, fg, fb, _ := frame.At(x, y).RGBA()
+			fsR += uint64(fr >> 8)
+			fsG += uint64(fg >> 8)
+			fsB += uint64(fb >> 8)
+			count++
+		}
+	}
+	if count == 0 {
+		return ledPeak{x: bestX, y: bestY}
+	}
+	return ledPeak{
+		x: bestX, y: bestY,
+		baseR: uint8(bsR / count), baseG: uint8(bsG / count), baseB: uint8(bsB / count),
+		frameR: uint8(fsR / count), frameG: uint8(fsG / count), frameB: uint8(fsB / count),
 	}
 }
