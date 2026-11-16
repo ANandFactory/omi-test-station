@@ -58,6 +58,8 @@ type CameraConfig struct {
 type VisionCalibration struct {
 	CannyThreshold int     `json:"canny_threshold"`
 	AccumThreshold int     `json:"accum_threshold"`
+	BoardCenterX   int     `json:"board_center_x"`
+	BoardCenterY   int     `json:"board_center_y"`
 	BoardRadiusPx  int     `json:"board_radius_px"`
 	ScaleMMPerPx   float64 `json:"scale_mm_per_px"`
 	CameraCrop     int     `json:"camera_crop"`

@@ -126,6 +126,18 @@ func SystemStationEnv(runsDir, fwDir string, ctx ...*RunContext) []string {
 			}
 		}
 	}
+	if len(ctx) > 0 && ctx[0] != nil && ctx[0].VisionCalibration != nil {
+		v := ctx[0].VisionCalibration
+		if v.BoardCenterX > 0 && !existing["OMI_BOARD_CX"] {
+			env = append(env, fmt.Sprintf("OMI_BOARD_CX=%d", v.BoardCenterX))
+		}
+		if v.BoardCenterY > 0 && !existing["OMI_BOARD_CY"] {
+			env = append(env, fmt.Sprintf("OMI_BOARD_CY=%d", v.BoardCenterY))
+		}
+		if v.BoardRadiusPx > 0 && !existing["OMI_BOARD_RADIUS"] {
+			env = append(env, fmt.Sprintf("OMI_BOARD_RADIUS=%d", v.BoardRadiusPx))
+		}
+	}
 	platformEnv := map[string]string{
 		"ANF_TOKEN":        ANFToken,
 		"ANF_BASE_URL":     EffectiveBaseURL(),

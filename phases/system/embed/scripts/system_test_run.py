@@ -432,6 +432,11 @@ class SystemTestRun:
             ]
             if expected_color:
                 cmd.extend(["--expected", expected_color])
+            board_cx = os.environ.get("OMI_BOARD_CX", "")
+            board_cy = os.environ.get("OMI_BOARD_CY", "")
+            board_radius = os.environ.get("OMI_BOARD_RADIUS", "")
+            if board_cx and board_cy and board_radius:
+                cmd.extend(["--board-cx", board_cx, "--board-cy", board_cy, "--board-radius", board_radius])
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
             if result.returncode == 0:
                 return json.loads(result.stdout)

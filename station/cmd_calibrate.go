@@ -109,6 +109,8 @@ func CmdCalibrate(args []string) error {
 	newCal := &VisionCalibration{
 		CannyThreshold: det.Params.CannyThreshold,
 		AccumThreshold: det.Params.AccumThreshold,
+		BoardCenterX:   int(det.CenterX),
+		BoardCenterY:   int(det.CenterY),
 		BoardRadiusPx:  int(det.Radius),
 		ScaleMMPerPx:   det.ScaleMM(),
 		CameraCrop:     30,

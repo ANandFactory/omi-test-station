@@ -116,7 +116,10 @@ func CmdLEDAnalyze(args []string) error {
 	framePath := fs.String("frame", "", "Frame image (LED on)")
 	outputDir := fs.String("output-dir", ".", "Output directory for annotated image")
 	expectedColor := fs.String("expected", "", "Expected dominant color: R, G, or B")
-	cropPercent := fs.Int("crop", 40, "Center crop percentage (0=full frame)")
+	boardCX := fs.Int("board-cx", 0, "Board center X (pixels)")
+	boardCY := fs.Int("board-cy", 0, "Board center Y (pixels)")
+	boardRadius := fs.Int("board-radius", 0, "Board radius (pixels)")
+	stationConfig := fs.String("station-config", "", "Station config file (fallback for board position)")
 	fs.Parse(args)
 
 	if *baselinePath == "" || *framePath == "" {
@@ -132,16 +135,22 @@ func CmdLEDAnalyze(args []string) error {
 		return fmt.Errorf("load frame: %w", err)
 	}
 
-	roi := frame.Bounds()
-	if *cropPercent > 0 && *cropPercent < 100 {
-		b := frame.Bounds()
-		cw := b.Dx() * *cropPercent / 100
-		ch := b.Dy() * *cropPercent / 100
-		cx := b.Min.X + b.Dx()/2
-		cy := b.Min.Y + b.Dy()/2
-		roi = image.Rect(cx-cw/2, cy-ch/2, cx+cw/2, cy+ch/2)
+	cx, cy, radius := *boardCX, *boardCY, *boardRadius
+
+	if cx == 0 && cy == 0 && radius == 0 && *stationConfig != "" {
+		if cfg, err := LoadStationConfig(*stationConfig); err == nil && cfg.Instruments.Camera.Vision != nil {
+			v := cfg.Instruments.Camera.Vision
+			cx, cy, radius = v.BoardCenterX, v.BoardCenterY, v.BoardRadiusPx
+		}
 	}
-	analysis := AnalyzeLEDFrameInBounds(baseline, frame, roi)
+
+	var analysis LEDAnalysis
+	if cx > 0 && cy > 0 && radius > 0 {
+		roi := ledROI(cx, cy, radius)
+		analysis = AnalyzeLEDFrameInBounds(baseline, frame, roi)
+	} else {
+		analysis = AnalyzeLEDFrame(baseline, frame)
+	}
 
 	verdict := "PASS"
 	if analysis.Brightness < LEDBrightnessThreshold {
@@ -154,6 +163,9 @@ func CmdLEDAnalyze(args []string) error {
 	annPath := filepath.Join(*outputDir, annName)
 
 	dst := AnnotateLEDCapture(frame, analysis, verdict)
+	if cx > 0 && cy > 0 && radius > 0 {
+		drawCircleOnImage(dst, cx, cy, radius, color.RGBA{0, 255, 0, 120}, 1)
+	}
 	if err := SaveAnnotatedJPEG(dst, annPath); err != nil {
 		return fmt.Errorf("save annotated: %w", err)
 	}
@@ -166,6 +178,14 @@ func CmdLEDAnalyze(args []string) error {
 	j, _ := json.Marshal(out)
 	fmt.Println(string(j))
 	return nil
+}
+
+// ledROI computes the LED search zone from the board center.
+// The LED is near the top of the board, roughly 0.3 radii from center.
+// We search a box of 0.4*radius around that point.
+func ledROI(cx, cy, radius int) image.Rectangle {
+	halfSize := int(float64(radius) * 0.4)
+	return image.Rect(cx-halfSize, cy-halfSize, cx+halfSize, cy+halfSize)
 }
 
 func CaptureAndDecode(cam Camera, path string) (image.Image, error) {
