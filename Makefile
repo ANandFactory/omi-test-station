@@ -575,12 +575,20 @@ define do_build
 		  _extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 		fi; \
 	fi; \
-	_cgo=0; \
+	_cgo=0; _cc=""; _cgo_flags=""; _tags=""; \
 	_host_os=$$(go env GOHOSTOS); _host_arch=$$(go env GOHOSTARCH); \
 	if [ "$(3)" = "$$_host_os" ] && [ "$(4)" = "$$_host_arch" ] && pkg-config --exists opus 2>/dev/null; then \
-		_cgo=1; echo "    (CGO enabled — native build with libopus)"; \
+		_cgo=1; _tags="-tags nolibopusfile"; echo "    (CGO enabled — native build with libopus)"; \
+	elif [ "$(3)" = "windows" ] && [ "$(4)" = "amd64" ] && \
+	     which x86_64-w64-mingw32-gcc >/dev/null 2>&1 && \
+	     [ -f /opt/opus-mingw64/lib/libopus.a ]; then \
+		_cgo=1; _cc="CC=x86_64-w64-mingw32-gcc"; \
+		_cgo_flags="PKG_CONFIG_PATH=/opt/opus-mingw64/lib/pkgconfig"; \
+		_tags="-tags nolibopusfile"; \
+		echo "    (CGO enabled — mingw cross-compile with static libopus)"; \
 	fi; \
-	GOOS=$(3) GOARCH=$(4) CGO_ENABLED=$$_cgo go build -ldflags "$(call ldflags_for,$(5)) $$_extra_ldflags" \
+	env $$_cc $$_cgo_flags GOOS=$(3) GOARCH=$(4) CGO_ENABLED=$$_cgo \
+	go build $$_tags -ldflags "$(call ldflags_for,$(5)) $$_extra_ldflags" \
 		-o "$$_tmp/$(_dirname)/$(_binname)" $(1) && \
 	printf 'Omi CV1 — %s\nVersion: v%s\n\nSetup (macOS only — run once after download):\n  xattr -cr %s\n  chmod +x %s\n\nQuick start:\n  ./%s doctor\n  ./%s run\n' \
 		"$(2)" "$(_pver)" "$(_binname)" "$(_binname)" "$(_binname)" "$(_binname)" \
