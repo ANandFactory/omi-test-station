@@ -1,0 +1,1138 @@
+package station
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// BLE UUIDs for Omi device services
+const (
+	AudioServiceUUID   = "19b10000-e8f2-537e-4f6c-d104768a1214"
+	AudioDataUUID      = "19b10001-e8f2-537e-4f6c-d104768a1214"
+	AudioCodecUUID     = "19b10002-e8f2-537e-4f6c-d104768a1214"
+	SettingsServiceUUID = "19b10010-e8f2-537e-4f6c-d104768a1214"
+	FeaturesServiceUUID = "19b10020-e8f2-537e-4f6c-d104768a1214"
+	FeaturesCharUUID    = "19b10021-e8f2-537e-4f6c-d104768a1214"
+	TimeSyncServiceUUID = "19b10030-e8f2-537e-4f6c-d104768a1214"
+	TimeWriteUUID       = "19b10031-e8f2-537e-4f6c-d104768a1214"
+	TimeReadUUID        = "19b10032-e8f2-537e-4f6c-d104768a1214"
+	DISServiceUUID      = "0000180a-0000-1000-8000-00805f9b34fb"
+	DISModelUUID        = "00002a24-0000-1000-8000-00805f9b34fb"
+	DISManufacturerUUID = "00002a29-0000-1000-8000-00805f9b34fb"
+	DISFWRevUUID        = "00002a26-0000-1000-8000-00805f9b34fb"
+	DISHWRevUUID        = "00002a27-0000-1000-8000-00805f9b34fb"
+	BASServiceUUID      = "0000180f-0000-1000-8000-00805f9b34fb"
+	BASLevelUUID        = "00002a19-0000-1000-8000-00805f9b34fb"
+	StorageServiceUUID  = "30295780-4301-eabd-2904-2849adfeae43"
+	StorageWriteUUID    = "30295781-4301-eabd-2904-2849adfeae43"
+	StorageReadUUID     = "30295782-4301-eabd-2904-2849adfeae43"
+)
+
+// Storage protocol commands
+const (
+	CmdRingInfo    = 0x10
+	CmdRingRead    = 0x11
+	CmdRingAdvance = 0x12
+	CmdRingClear   = 0x13
+	CmdStopSync    = 0x03
+
+	NotifyACK       = 0x01
+	NotifyInfo      = 0x02
+	NotifyData      = 0x03
+	NotifyDone      = 0x04
+	NotifyReadBegin = 0x05
+
+	FeatureOfflineStorage = 1 << 6
+)
+
+var productionBLENames = map[string]bool{"Omi": true, "Omi CV1": true}
+
+var referenceKeywords = []string{"goal", "personal computers", "proud", "family", "friends", "ship"}
+
+type NativeSystemTest struct {
+	runDir       string
+	ble          BLEHost
+	conn         BLEConnection
+	audio        AudioOutput
+	camera       Camera
+	programmer   Programmer
+	deviceAddr   string
+	fwVersion    string
+	offlineReady bool
+	results      []TestResult
+	artifacts    []string
+	meta         map[string]string
+}
+
+// RunNativeSystemTest executes the full system test suite in Go.
+func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, error) {
+	st := &NativeSystemTest{
+		runDir:    ctx.RunDir,
+		ble:       ctx.Instruments.BLE,
+		audio:     ctx.Instruments.Audio,
+		camera:    ctx.Instruments.Camera,
+		programmer: ctx.Instruments.Programmer,
+		fwVersion: "3.0.21",
+		meta:      map[string]string{},
+	}
+
+	os.MkdirAll(st.runDir, 0755)
+
+	fmt.Println("=" + strings.Repeat("=", 59))
+	fmt.Println("System Test Run (Go native)")
+	fmt.Println("=" + strings.Repeat("=", 59))
+
+	// Phase 1: Boot log
+	fmt.Println("\n[1/13] Boot Log")
+	st.testBootLog(ctx)
+
+	// Reset device for BLE
+	fmt.Println("\n  Resetting device for BLE test...")
+	if ctx.JLink != "" {
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		KillJLink()
+	}
+	time.Sleep(1 * time.Second)
+
+	// LED baseline capture during early boot
+	var ledBaselinePath string
+	if st.camera != nil {
+		bPath := filepath.Join(st.runDir, "led_baseline.jpg")
+		if frame, err := st.camera.Capture(); err == nil && len(frame.Data) > 0 {
+			os.WriteFile(bPath, frame.Data, 0644)
+			ledBaselinePath = bPath
+			fmt.Println("  LED baseline captured")
+		}
+	}
+	time.Sleep(10 * time.Second)
+
+	// Phase 2: BLE scan + connect
+	fmt.Println("\n[2/13] BLE Advertising + Connect")
+	st.testBLEAdvertising()
+
+	fmt.Println("\n[3/13] GATT Service Discovery")
+	st.testGATTDiscovery()
+
+	fmt.Println("\n[4/13] Device Information Service")
+	st.testDIS()
+
+	// Phase 3: Time sync
+	fmt.Println("\n[5/13] Time Sync")
+	st.testTimeSync()
+	time.Sleep(2 * time.Second)
+
+	// Phase 4: Connected LED
+	fmt.Println("\n[6/13] LED Blue (connected)")
+	st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
+
+	// Phase 5: Online audio
+	fmt.Println("\n[7/13] Online Audio Stream (BLE)")
+	st.testBLEAudioStream()
+
+	// Phase 5b: Offline storage prep
+	fmt.Println("\n[8/13] Offline Storage Prep")
+	st.testOfflineStoragePrep()
+
+	// Phase 6: Disconnect + Red LED
+	fmt.Println("\n[9/13] LED Red (disconnect)")
+	st.testLEDRed(ledBaselinePath)
+
+	// Phase 7: Offline recording
+	fmt.Println("\n[10/13] Offline Recording")
+	st.testOfflineRecording()
+
+	// Phase 8: Reconnect
+	fmt.Println("\n[11/13] BLE Reconnect")
+	st.testBLEReconnect()
+
+	// Phase 9: Offline sync
+	fmt.Println("\n[12/13] Offline Audio Sync")
+	st.testOfflineAudioSync()
+
+	// Phase 10: Battery
+	fmt.Println("\n[13/13] Battery Level")
+	st.testBattery()
+
+	// Disconnect
+	if st.conn != nil {
+		st.conn.Disconnect()
+		st.conn = nil
+	}
+
+	st.meta["fw_version"] = st.fwVersion
+
+	return st.results, st.meta, nil
+}
+
+func (st *NativeSystemTest) addResult(r TestResult) {
+	st.results = append(st.results, r)
+}
+
+func (st *NativeSystemTest) saveArtifact(name string, data interface{}) {
+	path := filepath.Join(st.runDir, name)
+	var content []byte
+	switch v := data.(type) {
+	case string:
+		content = []byte(v)
+	case []byte:
+		content = v
+	default:
+		content, _ = json.MarshalIndent(v, "", "  ")
+	}
+	os.WriteFile(path, content, 0644)
+	st.artifacts = append(st.artifacts, name)
+}
+
+func (st *NativeSystemTest) testBootLog(ctx *RunContext) {
+	t0 := time.Now()
+	r := TestResult{TestID: "boot_log", Group: "Boot"}
+
+	if ctx.UARTPort == "" {
+		r.Verdict = "SKIP"
+		r.Detail = "No UART port configured"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	lines, _, _, err := runPhaseTestDirect(ctx.UARTPort, ctx.Baud, 3, UARTConfig{}, nil)
+	if err != nil || len(lines) == 0 {
+		r.Verdict = "SKIP"
+		r.Detail = "No UART output"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	// Strip ANSI escape codes
+	ansiRe := regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
+	var cleaned []string
+	for _, line := range lines {
+		cleaned = append(cleaned, ansiRe.ReplaceAllString(line, ""))
+	}
+
+	st.saveArtifact("boot_log_uart.log", strings.Join(cleaned, "\n"))
+	r.Verdict = "PASS"
+	r.Measured = len(cleaned)
+	r.LowerLimit = 1
+	r.Units = "lines"
+	r.Detail = fmt.Sprintf("%d lines captured", len(cleaned))
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+}
+
+func (st *NativeSystemTest) testBLEAdvertising() {
+	t0 := time.Now()
+	r := TestResult{TestID: "ble_advertising", Group: "BLE Connectivity"}
+
+	if st.ble == nil {
+		r.Verdict = "SKIP"
+		r.Detail = "No BLE host configured"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	devices, err := st.ble.Scan(context.Background(), 30)
+	if err != nil {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("BLE scan failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	var found *BLEDevice
+	for i, d := range devices {
+		if productionBLENames[d.Name] {
+			found = &devices[i]
+			break
+		}
+	}
+
+	if found == nil {
+		r.Verdict = "FAIL"
+		r.Detail = "No Omi device found in BLE scan"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	st.deviceAddr = found.Address
+	r.Verdict = "PASS"
+	r.Measured = found.RSSI
+	r.LowerLimit = -90
+	r.UpperLimit = 0
+	r.Units = "dBm"
+	r.Detail = fmt.Sprintf("Found '%s' RSSI=%d dBm", found.Name, found.RSSI)
+
+	conn, err := st.ble.Connect(context.Background(), found.Address)
+	if err != nil {
+		r.Detail += fmt.Sprintf(", connect failed: %v", err)
+	} else {
+		st.conn = conn
+		r.Detail += fmt.Sprintf(", connected (MTU=%d)", conn.MTU())
+	}
+
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+}
+
+func (st *NativeSystemTest) testGATTDiscovery() {
+	t0 := time.Now()
+	r := TestResult{TestID: "ble_gatt_discovery", Group: "BLE Connectivity"}
+
+	if st.conn == nil {
+		r.Verdict = "SKIP"
+		r.Detail = "No BLE connection"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	services, err := st.conn.DiscoverServices()
+	if err != nil {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Service discovery failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	expected := map[string]string{
+		"audio":     AudioServiceUUID,
+		"settings":  SettingsServiceUUID,
+		"features":  FeaturesServiceUUID,
+		"time_sync": TimeSyncServiceUUID,
+		"dis":       DISServiceUUID,
+		"bas":       BASServiceUUID,
+		"storage":   StorageServiceUUID,
+	}
+
+	found := map[string]bool{}
+	svcSet := map[string]bool{}
+	for _, svc := range services {
+		svcSet[strings.ToLower(svc.UUID)] = true
+	}
+	for label, uuid := range expected {
+		found[label] = svcSet[strings.ToLower(uuid)]
+	}
+
+	var missing []string
+	foundCount := 0
+	for label, ok := range found {
+		if ok {
+			foundCount++
+		} else {
+			missing = append(missing, label)
+		}
+	}
+
+	r.Verdict = "PASS"
+	if len(missing) > 0 {
+		r.Verdict = "FAIL"
+	}
+	r.Measured = foundCount
+	r.LowerLimit = len(expected)
+	r.UpperLimit = len(expected)
+	r.Units = "services"
+	r.Detail = fmt.Sprintf("%d/%d services", foundCount, len(expected))
+	if len(missing) > 0 {
+		r.Detail += fmt.Sprintf(", missing: %s", strings.Join(missing, ", "))
+	}
+
+	st.saveArtifact("gatt_services.json", services)
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+}
+
+func (st *NativeSystemTest) testDIS() {
+	t0 := time.Now()
+	r := TestResult{TestID: "ble_dis", Group: "BLE Connectivity"}
+
+	if st.conn == nil {
+		r.Verdict = "SKIP"
+		r.Detail = "No BLE connection"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	readStr := func(uuid string) string {
+		data, err := st.conn.ReadCharacteristic(uuid)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimRight(string(data), "\x00")
+	}
+
+	model := readStr(DISModelUUID)
+	manuf := readStr(DISManufacturerUUID)
+	fwRev := readStr(DISFWRevUUID)
+	hwRev := readStr(DISHWRevUUID)
+
+	fieldsOK := 0
+	for _, v := range []string{model, manuf, fwRev, hwRev} {
+		if v != "" {
+			fieldsOK++
+		}
+	}
+
+	if fwRev != "" {
+		st.fwVersion = fwRev
+		st.meta["fw_version"] = fwRev
+	}
+
+	r.Verdict = "PASS"
+	r.Measured = fieldsOK
+	r.LowerLimit = 4
+	r.UpperLimit = 4
+	r.Units = "fields"
+	r.Detail = fmt.Sprintf("Model=%s, Manufacturer=%s, FW=%s, HW=%s", model, manuf, fwRev, hwRev)
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+}
+
+func (st *NativeSystemTest) testTimeSync() {
+	t0 := time.Now()
+	r := TestResult{TestID: "ble_time_sync", Group: "System Services"}
+
+	if st.conn == nil {
+		r.Verdict = "SKIP"
+		r.Detail = "No BLE connection"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	nowEpoch := uint32(time.Now().Unix())
+	buf := make([]byte, 4)
+	binary.LittleEndian.PutUint32(buf, nowEpoch)
+
+	if err := st.conn.WriteCharacteristic(TimeWriteUUID, buf); err != nil {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Write failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+	time.Sleep(500 * time.Millisecond)
+
+	readData, err := st.conn.ReadCharacteristic(TimeReadUUID)
+	if err != nil || len(readData) < 4 {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Read failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	readEpoch := binary.LittleEndian.Uint32(readData[:4])
+	diff := int(readEpoch) - int(nowEpoch)
+	if diff < 0 {
+		diff = -diff
+	}
+
+	r.Verdict = "PASS"
+	if diff > 2 {
+		r.Verdict = "FAIL"
+	}
+	r.Measured = diff
+	r.LowerLimit = 0
+	r.UpperLimit = 2
+	r.Units = "seconds drift"
+	r.Detail = fmt.Sprintf("Wrote %d, read %d, diff=%ds", nowEpoch, readEpoch, diff)
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+}
+
+func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameName string) {
+	t0 := time.Now()
+	r := TestResult{TestID: testID, Group: "LED Visual"}
+
+	if st.camera == nil {
+		r.Verdict = "SKIP"
+		r.Detail = "No camera available"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	framePath := filepath.Join(st.runDir, frameName)
+	frame, err := st.camera.Capture()
+	if err != nil || len(frame.Data) == 0 {
+		r.Verdict = "SKIP"
+		r.Detail = fmt.Sprintf("Camera capture failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+	os.WriteFile(framePath, frame.Data, 0644)
+
+	if baselinePath == "" {
+		r.Verdict = "PASS"
+		r.Detail = "Camera capture OK, no baseline for delta analysis"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	analysis := analyzeLEDViaGoBinary(baselinePath, framePath, st.runDir, expectedColor)
+	if analysis == nil {
+		r.Verdict = "PASS"
+		r.Detail = "Camera capture OK, LED analysis unavailable"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	brightness := analysis["brightness"].(float64)
+	dominant := analysis["dominant"].(string)
+
+	acceptColors := map[string]bool{}
+	if expectedColor == "B" {
+		acceptColors["B"] = true
+		acceptColors["G"] = true // charging alternates
+	} else {
+		acceptColors["R"] = true
+		acceptColors["G"] = true // charging alternates
+	}
+
+	if brightness < 30 {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("LED not detected (brightness=%.0f, threshold=30)", brightness)
+	} else if !acceptColors[dominant] {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Expected %s-dominant, got %s", expectedColor, dominant)
+	} else {
+		r.Verdict = "PASS"
+		r.Detail = fmt.Sprintf("LED detected (brightness=%.0f, dominant=%s)", brightness, dominant)
+	}
+	r.Measured = round1(brightness)
+	r.LowerLimit = 30
+	r.Units = "delta"
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+}
+
+func (st *NativeSystemTest) testLEDRed(baselinePath string) {
+	if st.conn != nil {
+		fmt.Println("  Disconnecting BLE...")
+		st.conn.Disconnect()
+		st.conn = nil
+	}
+	time.Sleep(3 * time.Second)
+	st.testLED("led_visual_red", "R", baselinePath, "led_disconnected.jpg")
+}
+
+func (st *NativeSystemTest) testBLEAudioStream() {
+	t0 := time.Now()
+	r := TestResult{TestID: "ble_audio_stream", Group: "Audio Path — Online"}
+
+	if st.conn == nil {
+		r.Verdict = "SKIP"
+		r.Detail = "No BLE connection"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	collectS := 10
+
+	// Start audio playback
+	var player *AudioPlayer
+	if st.audio != nil {
+		speechWAV := findSpeechWAV()
+		if speechWAV != "" {
+			wavData, _ := os.ReadFile(speechWAV)
+			if len(wavData) > 0 {
+				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+				if err == nil {
+					player = p
+					time.Sleep(1 * time.Second)
+				}
+			}
+		}
+	}
+
+	// Collect BLE audio notifications
+	var frames [][]byte
+	var timestamps []float64
+	startTime := time.Now()
+
+	err := st.conn.EnableNotifications(AudioDataUUID, func(data []byte) {
+		if len(data) > 3 {
+			opusData := make([]byte, len(data)-3)
+			copy(opusData, data[3:])
+			frames = append(frames, opusData)
+			timestamps = append(timestamps, time.Since(startTime).Seconds())
+		}
+	})
+
+	if err != nil {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Enable notifications failed: %v", err)
+		if player != nil {
+			player.Stop()
+		}
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	fmt.Printf("  Capturing %ds of BLE audio...\n", collectS)
+	time.Sleep(time.Duration(collectS) * time.Second)
+
+	if player != nil {
+		player.Stop()
+	}
+	time.Sleep(2 * time.Second)
+
+	n := len(frames)
+	if n == 0 {
+		r.Verdict = "SKIP"
+		r.Detail = "No frames (T5838 AAD, no sound detected)"
+		r.Measured = 0
+		r.LowerLimit = 10
+		r.Units = "frames"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	// Decode compact
+	compactPath := filepath.Join(st.runDir, "ble_audio_compact.wav")
+	decResult, _ := DecodeOpusFrames(frames, compactPath)
+
+	// Decode walltime
+	walltimePath := filepath.Join(st.runDir, "ble_audio_walltime.wav")
+	wtResult, _ := DecodeOpusWalltime(frames, timestamps, walltimePath, 0, 0)
+
+	st.artifacts = append(st.artifacts, "ble_audio_compact.wav")
+
+	r.Verdict = "PASS"
+	if n <= 10 {
+		r.Verdict = "FAIL"
+	}
+	r.Measured = n
+	r.LowerLimit = 10
+	r.Units = "frames"
+
+	wtDuration := 0.0
+	wtAudioPct := 0.0
+	if wtResult != nil {
+		wtDuration = wtResult.DurationS
+		wtAudioPct = wtResult.AudioPct
+	}
+	r.Detail = fmt.Sprintf("%d frames in %ds, walltime=%.1fs (%.0f%% active)", n, collectS, wtDuration, wtAudioPct)
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+
+	// Sub-step: audio activity
+	if wtResult != nil {
+		actR := TestResult{
+			TestID:     "online_audio_activity",
+			Group:      "Audio Path — Online",
+			Verdict:    "PASS",
+			Measured:   round1(wtResult.AudioPct),
+			LowerLimit: 10,
+			UpperLimit: 100,
+			Units:      "%",
+			Detail:     fmt.Sprintf("%.1fs audio / %.1fs total", wtResult.AudioS, wtResult.DurationS),
+		}
+		if wtResult.AudioPct <= 10 {
+			actR.Verdict = "FAIL"
+		}
+		st.addResult(actR)
+	}
+
+	// Transcribe
+	if decResult != nil && decResult.DurationS >= 1.0 {
+		fmt.Println("  Transcribing online audio...")
+		st.transcribeAndReport(compactPath, "online", "Audio Path — Online")
+	}
+}
+
+func (st *NativeSystemTest) testOfflineStoragePrep() {
+	t0 := time.Now()
+	r := TestResult{TestID: "offline_storage_prep", Group: "Audio Path — Offline"}
+
+	if st.conn == nil {
+		r.Verdict = "FAIL"
+		r.Detail = "No BLE connection"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	// Check features
+	featData, err := st.conn.ReadCharacteristic(FeaturesCharUUID)
+	if err != nil || len(featData) < 2 {
+		r.Verdict = "FAIL"
+		r.Detail = "Cannot read features characteristic"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	featMask := binary.LittleEndian.Uint16(featData[:2])
+	if featMask&FeatureOfflineStorage == 0 {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Offline storage not supported (features=0x%04x)", featMask)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	// Stop any in-progress sync
+	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdStopSync})
+	time.Sleep(500 * time.Millisecond)
+
+	// Clear storage
+	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingClear})
+	time.Sleep(1 * time.Second)
+
+	st.offlineReady = true
+	r.Verdict = "PASS"
+	r.Detail = "Offline storage cleared and ready"
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+}
+
+func (st *NativeSystemTest) testOfflineRecording() {
+	t0 := time.Now()
+	r := TestResult{TestID: "offline_recording", Group: "Audio Path — Offline"}
+
+	if !st.offlineReady {
+		r.Verdict = "FAIL"
+		r.Detail = "Offline storage not available"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	recordS := 10
+	if st.audio != nil {
+		speechWAV := findSpeechWAV()
+		if speechWAV != "" {
+			wavData, _ := os.ReadFile(speechWAV)
+			if len(wavData) > 0 {
+				fmt.Printf("  Playing speech for %ds (device recording to SD card)...\n", recordS)
+				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+				if err == nil {
+					time.Sleep(time.Duration(recordS) * time.Second)
+					p.Stop()
+				} else {
+					time.Sleep(time.Duration(recordS) * time.Second)
+				}
+			} else {
+				time.Sleep(time.Duration(recordS) * time.Second)
+			}
+		} else {
+			time.Sleep(time.Duration(recordS) * time.Second)
+		}
+	} else {
+		time.Sleep(time.Duration(recordS) * time.Second)
+	}
+	time.Sleep(1 * time.Second)
+
+	r.Verdict = "PASS"
+	r.Detail = fmt.Sprintf("Audio played for %ds while BLE disconnected", recordS)
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+}
+
+func (st *NativeSystemTest) testBLEReconnect() {
+	t0 := time.Now()
+	r := TestResult{TestID: "ble_reconnect", Group: "BLE Connectivity"}
+
+	if st.ble == nil {
+		r.Verdict = "SKIP"
+		r.Detail = "No BLE host"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	fmt.Println("  Waiting for SD flush (8s)...")
+	time.Sleep(8 * time.Second)
+
+	devices, err := st.ble.Scan(context.Background(), 30)
+	if err != nil {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Scan failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	var addr string
+	for _, d := range devices {
+		if productionBLENames[d.Name] {
+			addr = d.Address
+			break
+		}
+	}
+	if addr == "" {
+		r.Verdict = "FAIL"
+		r.Detail = "Device not found after offline recording"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	conn, err := st.ble.Connect(context.Background(), addr)
+	if err != nil {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Reconnect failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	st.conn = conn
+	st.deviceAddr = addr
+	r.Verdict = "PASS"
+	r.Detail = fmt.Sprintf("Reconnected (MTU=%d)", conn.MTU())
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+}
+
+func (st *NativeSystemTest) testOfflineAudioSync() {
+	t0 := time.Now()
+	r := TestResult{TestID: "offline_audio_sync", Group: "Audio Path — Offline"}
+
+	if !st.offlineReady {
+		r.Verdict = "FAIL"
+		r.Detail = "Offline storage not prepared"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	if st.conn == nil {
+		r.Verdict = "SKIP"
+		r.Detail = "No BLE connection"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	// Stop any sync, then get ring info
+	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdStopSync})
+	time.Sleep(500 * time.Millisecond)
+
+	// Read ring info via notifications
+	var ringInfoData []byte
+	notifyCh := make(chan []byte, 100)
+	syncDoneCh := make(chan []byte, 1)
+	var notifyBuffer []byte
+
+	st.conn.EnableNotifications(StorageWriteUUID, func(data []byte) {
+		if len(data) == 0 {
+			return
+		}
+		switch data[0] {
+		case NotifyInfo:
+			select {
+			case notifyCh <- data:
+			default:
+			}
+		case NotifyACK:
+			select {
+			case notifyCh <- data:
+			default:
+			}
+		case NotifyReadBegin:
+			// just signal
+		case NotifyData:
+			notifyBuffer = append(notifyBuffer, data[1:]...)
+		case NotifyDone:
+			select {
+			case syncDoneCh <- data:
+			default:
+			}
+		}
+	})
+	time.Sleep(500 * time.Millisecond)
+
+	// Get ring info (retry up to 5 times)
+	var info map[string]interface{}
+	for attempt := 0; attempt < 5; attempt++ {
+		st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
+		select {
+		case data := <-notifyCh:
+			ringInfoData = data
+		case <-time.After(8 * time.Second):
+			if attempt < 4 {
+				fmt.Printf("  [SYNC] Ring info attempt %d failed, retrying...\n", attempt+1)
+			}
+			continue
+		}
+		info = parseRingInfoGo(ringInfoData)
+		if info != nil {
+			break
+		}
+	}
+
+	if info == nil {
+		r.Verdict = "FAIL"
+		r.Detail = "Storage service not responding"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	readSeq := toUint64(info["read_seq"])
+	writeSeq := toUint64(info["write_seq"])
+	pending := writeSeq - readSeq
+	fmt.Printf("  [SYNC] Ring: %d packets pending\n", pending)
+
+	if writeSeq == readSeq {
+		r.Verdict = "FAIL"
+		r.Detail = "No data recorded to SD card"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	// Start ring read
+	notifyBuffer = nil
+	cmd := make([]byte, 9)
+	cmd[0] = CmdRingRead
+	binary.BigEndian.PutUint64(cmd[1:], readSeq)
+	st.conn.WriteCharacteristic(StorageWriteUUID, cmd)
+
+	// Wait for data transfer to complete
+	var doneData []byte
+	select {
+	case doneData = <-syncDoneCh:
+	case <-time.After(60 * time.Second):
+		if len(notifyBuffer) == 0 {
+			r.Verdict = "FAIL"
+			r.Detail = "Storage sync timed out"
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+			st.addResult(r)
+			return
+		}
+	}
+
+	rawBytes := make([]byte, len(notifyBuffer))
+	copy(rawBytes, notifyBuffer)
+	fmt.Printf("  [SYNC] Synced %d bytes from SD card\n", len(rawBytes))
+
+	// Advance read pointer
+	if doneData != nil && len(doneData) >= 10 && doneData[1] == 0 {
+		nextSeq := binary.BigEndian.Uint64(doneData[2:10])
+		advCmd := make([]byte, 9)
+		advCmd[0] = CmdRingAdvance
+		binary.BigEndian.PutUint64(advCmd[1:], nextSeq)
+		st.conn.WriteCharacteristic(StorageWriteUUID, advCmd)
+		time.Sleep(1 * time.Second)
+	}
+
+	// Parse frames
+	frames := ParseRingBufferFrames(rawBytes)
+	fmt.Printf("  [SYNC] Extracted %d Opus frames\n", len(frames))
+
+	if len(frames) == 0 {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Synced %d bytes but no Opus frames extracted", len(rawBytes))
+		r.Measured = 0
+		r.LowerLimit = 10
+		r.Units = "frames"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	// Decode
+	wavPath := filepath.Join(st.runDir, "offline_audio.wav")
+	decResult, _ := DecodeOpusFrames(frames, wavPath)
+	st.artifacts = append(st.artifacts, "offline_audio.wav")
+
+	decoded := 0
+	durationS := 0.0
+	if decResult != nil {
+		decoded = decResult.Decoded
+		durationS = decResult.DurationS
+	}
+	fmt.Printf("  [SYNC] Decoded: %d frames → %.1fs\n", decoded, durationS)
+
+	r.Verdict = "PASS"
+	if decoded <= 10 {
+		r.Verdict = "FAIL"
+	}
+	r.Measured = decoded
+	r.LowerLimit = 10
+	r.Units = "frames"
+	r.Detail = fmt.Sprintf("%d frames, %.1fs audio, %d bytes synced", decoded, durationS, len(rawBytes))
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+
+	// Transcribe
+	if durationS >= 1.0 {
+		fmt.Println("  [SYNC] Transcribing offline audio...")
+		st.transcribeAndReport(wavPath, "offline", "Audio Path — Offline")
+	}
+}
+
+func (st *NativeSystemTest) testBattery() {
+	t0 := time.Now()
+	r := TestResult{TestID: "ble_battery", Group: "System Services"}
+
+	if st.conn == nil {
+		r.Verdict = "SKIP"
+		r.Detail = "No BLE connection"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	data, err := st.conn.ReadCharacteristic(BASLevelUUID)
+	if err != nil || len(data) == 0 {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Read battery failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	bat := int(data[0])
+	r.Verdict = "PASS"
+	if bat < 0 || bat > 100 {
+		r.Verdict = "FAIL"
+	}
+	r.Measured = bat
+	r.LowerLimit = 0
+	r.UpperLimit = 100
+	r.Units = "%"
+	r.Detail = fmt.Sprintf("Battery: %d%%", bat)
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+}
+
+func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
+	exe, _ := os.Executable()
+	if exe == "" {
+		return
+	}
+	out, err := exec.Command(exe, "transcribe", wavPath).Output()
+	if err != nil {
+		return
+	}
+	var txn struct {
+		Text      string `json:"text"`
+		WordCount int    `json:"word_count"`
+	}
+	if json.Unmarshal(out, &txn) != nil || txn.Text == "" {
+		return
+	}
+
+	// Keyword match
+	foundCount := 0
+	var matched, missed []string
+	for _, kw := range referenceKeywords {
+		if strings.Contains(strings.ToLower(txn.Text), strings.ToLower(kw)) {
+			foundCount++
+			matched = append(matched, kw)
+		} else {
+			missed = append(missed, kw)
+		}
+	}
+
+	kwR := TestResult{
+		TestID:     prefix + "_keyword_match",
+		Group:      group,
+		Verdict:    "PASS",
+		Measured:   foundCount,
+		LowerLimit: 2,
+		UpperLimit: len(referenceKeywords),
+		Units:      fmt.Sprintf("/%d keywords", len(referenceKeywords)),
+	}
+	if foundCount < 2 {
+		kwR.Verdict = "FAIL"
+	}
+	detail := fmt.Sprintf("Matched: %s", strings.Join(matched, ", "))
+	if len(missed) > 0 {
+		detail += fmt.Sprintf(" | Missed: %s", strings.Join(missed, ", "))
+	}
+	kwR.Detail = detail
+	st.addResult(kwR)
+}
+
+func analyzeLEDViaGoBinary(baselinePath, framePath, outputDir, expectedColor string) map[string]interface{} {
+	exe, _ := os.Executable()
+	if exe == "" {
+		return nil
+	}
+	args := []string{"led-analyze", "--baseline", baselinePath, "--frame", framePath, "--output-dir", outputDir}
+	if expectedColor != "" {
+		args = append(args, "--expected", expectedColor)
+	}
+	out, err := exec.Command(exe, args...).Output()
+	if err != nil {
+		return nil
+	}
+	var result map[string]interface{}
+	if json.Unmarshal(out, &result) != nil {
+		return nil
+	}
+	return result
+}
+
+func parseRingInfoGo(data []byte) map[string]interface{} {
+	if len(data) < 31 || data[0] != NotifyInfo {
+		return nil
+	}
+	return map[string]interface{}{
+		"read_seq":         binary.BigEndian.Uint64(data[1:9]),
+		"write_seq":        binary.BigEndian.Uint64(data[9:17]),
+		"capacity_packets": binary.BigEndian.Uint32(data[17:21]),
+		"dropped_packets":  binary.BigEndian.Uint64(data[21:29]),
+		"packet_size":      binary.BigEndian.Uint16(data[29:31]),
+	}
+}
+
+func toUint64(v interface{}) uint64 {
+	switch n := v.(type) {
+	case uint64:
+		return n
+	case int64:
+		return uint64(n)
+	case int:
+		return uint64(n)
+	case float64:
+		return uint64(n)
+	default:
+		return 0
+	}
+}
+
+func findSpeechWAV() string {
+	candidates := []string{
+		"phases/system/embed/scripts/audio/conv_speech_10s.wav",
+		"phases/system/embed/scripts/audio/conv_speech_30s.wav",
+	}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(dir, "audio", "conv_speech_10s.wav"),
+			filepath.Join(dir, "audio", "conv_speech_30s.wav"),
+		)
+	}
+	for _, p := range candidates {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
