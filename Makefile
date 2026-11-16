@@ -58,6 +58,7 @@ ANF_PRODUCT_ID   := $(or $(ANF_PRODUCT_ID),$(call platform,product_id))
 ANF_REVISION_ID  := $(or $(ANF_REVISION_ID),$(call platform,revision_id))
 ANF_STT_PROVIDER    ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('stt_provider',''))" 2>/dev/null)
 ANF_VISION_PROVIDER ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('vision_provider',''))" 2>/dev/null)
+ANF_STATION_UUID    ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('platform_id',''))" 2>/dev/null)
 
 # Platform mode: fail fast if required vars are missing
 ifeq ($(BUILD_MODE),platform)
@@ -79,6 +80,7 @@ BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.ANFRevisionID=$(ANF_REVISION_ID)' \
   -X '$(GOMOD)/station.ANFSTTProvider=$(ANF_STT_PROVIDER)' \
   -X '$(GOMOD)/station.ANFVisionProvider=$(ANF_VISION_PROVIDER)' \
+  -X '$(GOMOD)/station.ANFStationUUID=$(ANF_STATION_UUID)' \
   -X '$(GOMOD)/station.CompanionVersion=$(COMPANION_VERSION)' \
   -X '$(GOMOD)/station.CompanionAPKHash=$(COMPANION_HASH)'
 

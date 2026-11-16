@@ -16,6 +16,7 @@
 #   make local-build PHASE=fct STATION_ID=MY-STATION
 station:
   id: DEV
+  platform_id: ""  # platform station UUID (required for provision API)
   location: local
   operator: dev
 

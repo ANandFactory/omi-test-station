@@ -120,8 +120,12 @@ func runProvision(ctx *station.RunContext, scriptsDir string) ([]station.TestRes
 			existing[e[:i]] = true
 		}
 	}
+	stationUUID := station.ANFStationUUID
+	if stationUUID == "" {
+		stationUUID = station.StationID
+	}
 	envVars := map[string]string{
-		"OMI_STATION_ID":       station.StationID,
+		"OMI_STATION_ID":       stationUUID,
 		"OMI_STATION_LOCATION": station.StationLocation,
 		"OMI_OPERATOR":         station.StationOperator,
 		"OMI_PROGRAM_ID":       station.ANFProgramID,
