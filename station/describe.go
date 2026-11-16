@@ -148,12 +148,45 @@ func getPhaseInfo() *PhaseInfo {
 		return nil
 	}
 	info := registeredPhase.Info()
+	if len(registeredPhases) > 1 {
+		info.Capabilities = mergedCapabilities()
+	}
 	return &info
 }
 
 var registeredPhase Phase
+var registeredPhases []Phase
 
 func RegisterPhaseForDescribe(p Phase) {
 	registeredPhase = p
+	registeredPhases = []Phase{p}
+}
+
+func RegisterAllPhasesForDescribe(phases []Phase) {
+	if len(phases) > 0 {
+		registeredPhase = phases[0]
+	}
+	registeredPhases = phases
+}
+
+func mergedCapabilities() Capabilities {
+	var merged Capabilities
+	for _, p := range registeredPhases {
+		c := p.Info().Capabilities
+		merged.Programmer = maxReq(merged.Programmer, c.Programmer)
+		merged.DUTIdentifier = maxReq(merged.DUTIdentifier, c.DUTIdentifier)
+		merged.UART = maxReq(merged.UART, c.UART)
+		merged.BLE = maxReq(merged.BLE, c.BLE)
+		merged.Camera = maxReq(merged.Camera, c.Camera)
+		merged.AudioOutput = maxReq(merged.AudioOutput, c.AudioOutput)
+	}
+	return merged
+}
+
+func maxReq(a, b Requirement) Requirement {
+	if a > b {
+		return a
+	}
+	return b
 }
 

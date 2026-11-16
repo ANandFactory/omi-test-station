@@ -19,6 +19,7 @@
     "hal": "8df6bf85-4bf0-46c5-83b0-c48d286022b9"
   },
   "ai": {
-    "stt_provider": "1c3b89df-deaf-4a1e-afee-de5aac28d22c"
+    "stt_provider": "1c3b89df-deaf-4a1e-afee-de5aac28d22c",
+    "vision_provider": "1a564a46-dc46-4660-aa06-2d9b6a194ff5"
   }
 }

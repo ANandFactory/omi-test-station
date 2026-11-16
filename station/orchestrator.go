@@ -132,7 +132,7 @@ func RunMultiV2(binaryName string, phases []Phase) {
 			ID: first.ID, Name: first.Name, FullName: first.FullName,
 			Stage: first.Stage, BinaryName: binaryName,
 		}, first.AppHex, first.NetHex)
-		RegisterPhaseForDescribe(phases[0])
+		RegisterAllPhasesForDescribe(phases)
 	}
 
 	if len(os.Args) < 2 {

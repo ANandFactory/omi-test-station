@@ -27,7 +27,15 @@ func CmdGuide() {
 
 	// What this binary does
 	fmt.Println("WHAT THIS BINARY DOES")
-	fmt.Printf("  %s\n", phase.FullName)
+	if len(registeredPhases) > 1 {
+		var names []string
+		for _, p := range registeredPhases {
+			names = append(names, p.Info().FullName)
+		}
+		fmt.Printf("  %s\n", strings.Join(names, " → "))
+	} else {
+		fmt.Printf("  %s\n", phase.FullName)
+	}
 	if info != nil {
 		fmt.Print("  Requires: ")
 		fmt.Println(strings.Join(guideRequiredList(info.Capabilities), ", "))
@@ -64,9 +72,9 @@ func CmdGuide() {
 		fmt.Println("CAMERA CALIBRATION")
 		fmt.Println("  1. Mount phone above jig, camera facing down")
 		fmt.Printf("  2. %s calibrate --phone\n", bin)
-		fmt.Println("  Binary captures image, sends to platform API for detection.")
-		fmt.Println("  Outputs: raw capture + annotated image with board boundary.")
-		fmt.Println("  Result: PASS (centered), FAIL (low confidence), or offset direction.")
+		fmt.Println("  Captures image, sends to platform API for board detection.")
+		fmt.Println("  Saves raw capture to working directory (align_<timestamp>.jpg).")
+		fmt.Println("  Result: PASS (centered), FAIL (low confidence), or adjust direction.")
 		fmt.Printf("  Save: %s calibrate --phone --save station.json\n", bin)
 		fmt.Printf("  Load: %s run --station-config station.json\n", bin)
 		fmt.Println()

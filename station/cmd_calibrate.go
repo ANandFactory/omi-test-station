@@ -127,14 +127,18 @@ func detectBoardViaAPI(imagePath string) (*BoardDetection, error) {
 		return nil, fmt.Errorf("platform client not available — set ANF_TOKEN or build with platform mode")
 	}
 
-	stationID := StationID
+	providerID := ANFVisionProvider
+	if providerID == "" {
+		return nil, fmt.Errorf("vision provider not configured — set ANF_VISION_PROVIDER or rebuild")
+	}
 	programID := ANFProgramID
+	stationID := StationID
 
 	fmt.Printf("  Calling platform API...\n")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	result, err := c.Calibrate(ctx, stationID, programID, imagePath)
+	result, err := c.Calibrate(ctx, providerID, programID, stationID, imagePath)
 	if err != nil {
 		return nil, err
 	}

@@ -28,10 +28,11 @@ type CalibrateResult struct {
 	Error     string `json:"error,omitempty"`
 }
 
-func (c *Client) Calibrate(ctx context.Context, stationID, programID, imagePath string) (*CalibrateResult, error) {
+func (c *Client) Calibrate(ctx context.Context, providerID, programID, stationID, imagePath string) (*CalibrateResult, error) {
 	fields := map[string]string{
-		"station_id": stationID,
-		"program_id": programID,
+		"provider_id": providerID,
+		"program_id":  programID,
+		"station_id":  stationID,
 	}
 	files := map[string]string{
 		"file": imagePath,

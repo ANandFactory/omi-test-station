@@ -22,5 +22,6 @@ var (
 	ANFPublicKey   string // age X25519 public key for result encryption
 	ANFProductID   string // product UUID (provisioning)
 	ANFRevisionID  string // revision UUID (provisioning)
-	ANFSTTProvider string // AI STT provider UUID for transcription
+	ANFSTTProvider    string // AI STT provider UUID for transcription
+	ANFVisionProvider string // AI vision provider UUID for board detection
 )
