@@ -9,9 +9,6 @@ import (
 	"omi-test-station/station"
 )
 
-//go:embed embed/scripts
-var scriptsFS embed.FS
-
 //go:embed embed/firmware
 var firmwareFS embed.FS
 
@@ -58,7 +55,7 @@ func (p *systemPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error)
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
-	testResults, meta, err := station.RunSystemTest(ctx, scriptsFS, "embed/scripts", firmwareFS, "embed/firmware")
+	testResults, meta, err := station.RunSystemTest(ctx, firmwareFS, "embed/firmware")
 	result.Meta = meta
 	result.Results = append(result.Results, testResults...)
 	if err != nil {
@@ -74,21 +71,19 @@ func (p *systemPhase) Doctor() {
 
 func checkDeps() {
 	fmt.Println()
-	fmt.Println("Python environment:")
+	fmt.Println("BLE bridge (macOS only):")
 	py, err := exec.LookPath("python3")
 	if err != nil {
-		fmt.Println("  python3: NOT FOUND — required for BLE host and OTA tests")
+		fmt.Println("  python3: NOT FOUND — required for BLE bridge on macOS")
 		return
 	}
 	fmt.Printf("  python3: %s\n", py)
 
-	for _, pkg := range []string{"bleak", "serial", "opuslib"} {
-		cmd := exec.Command("python3", "-c", fmt.Sprintf("import %s; print(%s.__version__)", pkg, pkg))
-		out, err := cmd.Output()
-		if err != nil {
-			fmt.Printf("  %s: NOT INSTALLED\n", pkg)
-		} else {
-			fmt.Printf("  %s: %s\n", pkg, strings.TrimSpace(string(out)))
-		}
+	cmd := exec.Command("python3", "-c", "import bleak; print(bleak.__version__)")
+	out, err := cmd.Output()
+	if err != nil {
+		fmt.Printf("  bleak: NOT INSTALLED\n")
+	} else {
+		fmt.Printf("  bleak: %s\n", strings.TrimSpace(string(out)))
 	}
 }
