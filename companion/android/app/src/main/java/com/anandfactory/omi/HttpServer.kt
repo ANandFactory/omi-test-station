@@ -287,10 +287,25 @@ class HttpServer(
 
                 method == "GET" && path == "/camera/capture" -> {
                     val crop = query["crop"]?.toIntOrNull() ?: 0
+                    val torch = query["torch"]?.toBooleanStrictOrNull() ?: false
+                    if (torch && !cameraCapture.torchEnabled) {
+                        cameraCapture.setTorch(true)
+                        Thread.sleep(300)
+                    }
                     val internalPath = java.io.File(cameraCapture.context.cacheDir, "capture.jpg").absolutePath
                     cameraCapture.captureToFile(internalPath, crop)
+                    if (torch && cameraCapture.torchEnabled) {
+                        cameraCapture.setTorch(false)
+                    }
                     val jpegBytes = java.io.File(internalPath).readBytes()
                     BinaryResponse(200, "image/jpeg", jpegBytes)
+                }
+
+                method == "POST" && path == "/camera/torch" -> {
+                    val json = JSONObject(body)
+                    val enabled = json.optBoolean("enabled", !cameraCapture.torchEnabled)
+                    cameraCapture.setTorch(enabled)
+                    Response(200, JSONObject().put("ok", true).put("torch", enabled).toString())
                 }
 
                 method == "POST" && path == "/audio/play" -> {
