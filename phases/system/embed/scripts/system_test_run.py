@@ -1728,13 +1728,13 @@ class SystemTestRun:
                         "delta_g": round(analysis["delta_g"], 1),
                         "delta_b": round(analysis["delta_b"], 1),
                     }
-                    # Accept red or green (charging alternates red/green when disconnected)
+                    # Accept red or green only (charging alternates red/green when disconnected)
                     if brightness < 30:
                         r.verdict = "FAIL"
                         r.details = f"LED not detected (brightness={brightness:.0f}, threshold=30)"
-                    elif dominant == "B":
+                    elif dominant not in ("R", "G"):
                         r.verdict = "FAIL"
-                        r.details = f"LED still blue after disconnect — expected red (dR={analysis['delta_r']:.0f} dG={analysis['delta_g']:.0f} dB={analysis['delta_b']:.0f})"
+                        r.details = f"LED still blue after disconnect — expected red/green, got {dominant} (dR={analysis['delta_r']:.0f} dG={analysis['delta_g']:.0f} dB={analysis['delta_b']:.0f})"
                     else:
                         r.verdict = "PASS"
                         r.details = f"Red LED detected (brightness={brightness:.0f}, dominant={dominant})"

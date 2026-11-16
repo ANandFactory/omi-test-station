@@ -309,31 +309,37 @@ func findLEDPeak(baseline, frame image.Image, roi image.Rectangle) ledPeak {
 		}
 	}
 
-	const neighborhood = 16
-	var bsR, bsG, bsB, fsR, fsG, fsB uint64
-	var count uint64
+	// Gaussian-weighted average: center pixels (LED hotspot) dominate,
+	// edge pixels (glow with green spillover) contribute less.
+	const neighborhood = 12
+	sigma := float64(neighborhood) / 2.5
+	var bsR, bsG, bsB, fsR, fsG, fsB float64
+	var wSum float64
 	for y := bestY - neighborhood; y <= bestY+neighborhood; y++ {
 		for x := bestX - neighborhood; x <= bestX+neighborhood; x++ {
 			if x < imgBounds.Min.X || x >= imgBounds.Max.X || y < imgBounds.Min.Y || y >= imgBounds.Max.Y {
 				continue
 			}
+			dx := float64(x - bestX)
+			dy := float64(y - bestY)
+			w := math.Exp(-(dx*dx + dy*dy) / (2 * sigma * sigma))
 			br, bg, bb, _ := baseline.At(x, y).RGBA()
-			bsR += uint64(br >> 8)
-			bsG += uint64(bg >> 8)
-			bsB += uint64(bb >> 8)
+			bsR += w * float64(br>>8)
+			bsG += w * float64(bg>>8)
+			bsB += w * float64(bb>>8)
 			fr, fg, fb, _ := frame.At(x, y).RGBA()
-			fsR += uint64(fr >> 8)
-			fsG += uint64(fg >> 8)
-			fsB += uint64(fb >> 8)
-			count++
+			fsR += w * float64(fr>>8)
+			fsG += w * float64(fg>>8)
+			fsB += w * float64(fb>>8)
+			wSum += w
 		}
 	}
-	if count == 0 {
+	if wSum == 0 {
 		return ledPeak{x: bestX, y: bestY}
 	}
 	return ledPeak{
 		x: bestX, y: bestY,
-		baseR: uint8(bsR / count), baseG: uint8(bsG / count), baseB: uint8(bsB / count),
-		frameR: uint8(fsR / count), frameG: uint8(fsG / count), frameB: uint8(fsB / count),
+		baseR: uint8(bsR / wSum), baseG: uint8(bsG / wSum), baseB: uint8(bsB / wSum),
+		frameR: uint8(fsR / wSum), frameG: uint8(fsG / wSum), frameB: uint8(fsB / wSum),
 	}
 }
