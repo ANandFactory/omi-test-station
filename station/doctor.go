@@ -197,9 +197,6 @@ func CmdDoctor() {
 		}
 		provider := ANFSTTProvider
 		if provider == "" {
-			provider = os.Getenv("ANF_STT_PROVIDER")
-		}
-		if provider == "" {
 			return "no STT provider configured", 1
 		}
 		return fmt.Sprintf("provider %s...%s", provider[:8], provider[len(provider)-4:]), 0

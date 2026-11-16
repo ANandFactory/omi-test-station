@@ -11,12 +11,35 @@ import (
 )
 
 // StationYAML is the unified config struct for station.yaml.
-// Priority: defaults < station.yaml < OMI_* env vars < CLI flags.
+// Priority: defaults < station.yaml < OMI_*/ANF_* env vars < CLI flags.
 type StationYAML struct {
 	Station     StationSection     `mapstructure:"station"     yaml:"station"`
 	Instruments InstrumentsSection `mapstructure:"instruments" yaml:"instruments"`
 	Calibration CalibrationSection `mapstructure:"calibration" yaml:"calibration"`
 	Run         RunSection         `mapstructure:"run"         yaml:"run"`
+	Platform    PlatformSection    `mapstructure:"platform"    yaml:"platform"`
+	Build       BuildSection       `mapstructure:"build"       yaml:"build"`
+}
+
+type PlatformSection struct {
+	Mode           string `mapstructure:"mode"            yaml:"mode,omitempty"`
+	BaseURL        string `mapstructure:"base_url"        yaml:"base_url,omitempty"`
+	ProgramID      string `mapstructure:"program_id"      yaml:"program_id,omitempty"`
+	Token          string `mapstructure:"token"            yaml:"token,omitempty"`
+	PublicKey      string `mapstructure:"public_key"       yaml:"public_key,omitempty"`
+	ProductID      string `mapstructure:"product_id"       yaml:"product_id,omitempty"`
+	RevisionID     string `mapstructure:"revision_id"      yaml:"revision_id,omitempty"`
+	STTProvider    string `mapstructure:"stt_provider"     yaml:"stt_provider,omitempty"`
+	VisionProvider string `mapstructure:"vision_provider"  yaml:"vision_provider,omitempty"`
+}
+
+type BuildSection struct {
+	GitSHA           string `mapstructure:"git_sha"            yaml:"git_sha,omitempty"`
+	AppHash          string `mapstructure:"app_hash"           yaml:"app_hash,omitempty"`
+	NetHash          string `mapstructure:"net_hash"           yaml:"net_hash,omitempty"`
+	Version          string `mapstructure:"version"            yaml:"version,omitempty"`
+	CompanionVersion string `mapstructure:"companion_version"  yaml:"companion_version,omitempty"`
+	CompanionAPKHash string `mapstructure:"companion_apk_hash" yaml:"companion_apk_hash,omitempty"`
 }
 
 type StationSection struct {
@@ -71,13 +94,33 @@ func InitViper() {
 	}
 	viperInitialized = true
 
-	// 1. Defaults (lowest priority)
+	// 1. Defaults — run options
 	viper.SetDefault("run.timeout", 120)
 	viper.SetDefault("run.output", "runs")
 	viper.SetDefault("run.dut_id", "DUT001")
 	viper.SetDefault("run.board", "Omi CV1")
 	viper.SetDefault("run.verbose", true)
 	viper.SetDefault("instruments.uart.baud", 230400)
+
+	// 1b. Defaults — seed from ldflags (build-time values become lowest priority)
+	setNonEmpty("station.id", StationID)
+	setNonEmpty("station.location", StationLocation)
+	setNonEmpty("station.operator", StationOperator)
+	setNonEmpty("build.git_sha", GitSHA)
+	setNonEmpty("build.app_hash", AppHash)
+	setNonEmpty("build.net_hash", NetHash)
+	setNonEmpty("build.version", Version)
+	setNonEmpty("build.companion_version", CompanionVersion)
+	setNonEmpty("build.companion_apk_hash", CompanionAPKHash)
+	setNonEmpty("platform.mode", BuildMode)
+	setNonEmpty("platform.base_url", ANFBaseURL)
+	setNonEmpty("platform.program_id", ANFProgramID)
+	setNonEmpty("platform.token", ANFToken)
+	setNonEmpty("platform.public_key", ANFPublicKey)
+	setNonEmpty("platform.product_id", ANFProductID)
+	setNonEmpty("platform.revision_id", ANFRevisionID)
+	setNonEmpty("platform.stt_provider", ANFSTTProvider)
+	setNonEmpty("platform.vision_provider", ANFVisionProvider)
 
 	// 2. Config file (station.yaml in CWD)
 	if _, err := os.Stat("station.yaml"); err == nil {
@@ -97,7 +140,7 @@ func InitViper() {
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	viper.AutomaticEnv()
 
-	// Explicit bindings for keys where the auto-mapped env name differs
+	// Station + instruments + run env bindings
 	viper.BindEnv("station.id", "OMI_STATION_ID")
 	viper.BindEnv("station.location", "OMI_STATION_LOCATION")
 	viper.BindEnv("station.operator", "OMI_OPERATOR")
@@ -115,6 +158,49 @@ func InitViper() {
 	viper.BindEnv("run.no_upload", "OMI_NO_UPLOAD")
 	viper.BindEnv("run.no_encrypt", "OMI_NO_ENCRYPT")
 	viper.BindEnv("run.verbose", "OMI_VERBOSE")
+
+	// Platform env bindings (ANF_* prefix, not OMI_*)
+	viper.BindEnv("platform.mode", "BUILD_MODE")
+	viper.BindEnv("platform.base_url", "ANF_BASE_URL")
+	viper.BindEnv("platform.program_id", "ANF_PROGRAM_ID")
+	viper.BindEnv("platform.token", "ANF_TOKEN")
+	viper.BindEnv("platform.public_key", "ANF_PUBLIC_KEY")
+	viper.BindEnv("platform.product_id", "ANF_PRODUCT_ID")
+	viper.BindEnv("platform.revision_id", "ANF_REVISION_ID")
+	viper.BindEnv("platform.stt_provider", "ANF_STT_PROVIDER")
+	viper.BindEnv("platform.vision_provider", "ANF_VISION_PROVIDER")
+
+	// 4. Sync resolved values back to package-level vars
+	SyncVarsFromViper()
+}
+
+func setNonEmpty(key, val string) {
+	if val != "" {
+		viper.SetDefault(key, val)
+	}
+}
+
+// SyncVarsFromViper writes the resolved Viper state back to package-level vars.
+// This lets existing code read station.ANFToken etc. without changing 150+ call sites.
+func SyncVarsFromViper() {
+	StationID = viper.GetString("station.id")
+	StationLocation = viper.GetString("station.location")
+	StationOperator = viper.GetString("station.operator")
+	GitSHA = viper.GetString("build.git_sha")
+	AppHash = viper.GetString("build.app_hash")
+	NetHash = viper.GetString("build.net_hash")
+	Version = viper.GetString("build.version")
+	CompanionVersion = viper.GetString("build.companion_version")
+	CompanionAPKHash = viper.GetString("build.companion_apk_hash")
+	BuildMode = viper.GetString("platform.mode")
+	ANFBaseURL = viper.GetString("platform.base_url")
+	ANFProgramID = viper.GetString("platform.program_id")
+	ANFToken = viper.GetString("platform.token")
+	ANFPublicKey = viper.GetString("platform.public_key")
+	ANFProductID = viper.GetString("platform.product_id")
+	ANFRevisionID = viper.GetString("platform.revision_id")
+	ANFSTTProvider = viper.GetString("platform.stt_provider")
+	ANFVisionProvider = viper.GetString("platform.vision_provider")
 }
 
 // ConfigToRunContext builds a RunContext from the resolved viper state.
@@ -155,17 +241,6 @@ func ConfigToRunContext(fs *pflag.FlagSet) *RunContext {
 		ServerURL:      cfg.Run.ServerURL,
 		Verbose:        cfg.Run.Verbose,
 		Meta:           map[string]string{},
-	}
-
-	// Station identity: config fills in empty ldflags
-	if cfg.Station.ID != "" && StationID == "" {
-		StationID = cfg.Station.ID
-	}
-	if cfg.Station.Location != "" && StationLocation == "" {
-		StationLocation = cfg.Station.Location
-	}
-	if cfg.Station.Operator != "" && StationOperator == "" {
-		StationOperator = cfg.Station.Operator
 	}
 
 	ctx.Instruments, ctx.VisionCalibration = buildInstrumentsFromConfig(cfg)

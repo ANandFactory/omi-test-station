@@ -76,8 +76,7 @@ func CmdGuide() {
 		fmt.Println("  Outputs: align_<ts>.jpg (raw) + align_<ts>_annotated.jpg")
 		fmt.Println("  Annotated image shows: detected circle, center offset, direction.")
 		fmt.Println("  Result: PASS (centered), FAIL (low confidence), or adjust direction.")
-		fmt.Printf("  Save: %s calibrate --phone --save station.json\n", bin)
-		fmt.Printf("  Load: %s run --station-config station.json\n", bin)
+		fmt.Printf("  Save: %s calibrate --phone --save station.yaml\n", bin)
 		fmt.Println()
 	}
 

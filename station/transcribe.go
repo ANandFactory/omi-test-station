@@ -25,18 +25,12 @@ func CmdTranscribe(args []string) error {
 
 	provider := ANFSTTProvider
 	if provider == "" {
-		provider = os.Getenv("ANF_STT_PROVIDER")
-	}
-	if provider == "" {
-		return fmt.Errorf("STT provider not configured (set ANF_STT_PROVIDER or build with stt_provider in versions.json)")
+		return fmt.Errorf("STT provider not configured (set ANF_STT_PROVIDER env var or platform.stt_provider in station.yaml)")
 	}
 
 	programID := ANFProgramID
 	if programID == "" {
-		programID = os.Getenv("ANF_PROGRAM_ID")
-	}
-	if programID == "" {
-		return fmt.Errorf("program ID not configured (set ANF_PROGRAM_ID or build with platform mode)")
+		return fmt.Errorf("program ID not configured (set ANF_PROGRAM_ID env var or platform.program_id in station.yaml)")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

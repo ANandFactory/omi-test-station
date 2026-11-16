@@ -1,13 +1,14 @@
 # Omi Test Station Configuration
 #
-# Priority: station.yaml < OMI_* env vars < CLI flags
-# Copy this file to station.yaml and edit for your station.
+# One config object — merges build-time ldflags, station.yaml, env vars, CLI flags.
+# Priority (lowest to highest): ldflags < station.yaml < env vars < CLI flags
 #
-# Env var mapping: section.key -> OMI_SECTION_KEY
-#   e.g. station.id -> OMI_STATION_ID
-#        instruments.programmer -> OMI_PROGRAMMER
-#        calibration.camera_crop -> OMI_CAMERA_CROP
-#        run.timeout -> OMI_TIMEOUT
+# Env var mapping:
+#   station.*       -> OMI_STATION_ID, OMI_STATION_LOCATION, OMI_OPERATOR
+#   instruments.*   -> OMI_PROGRAMMER, OMI_BLE, OMI_CAMERA, OMI_SPEAKER, OMI_PHONE
+#   calibration.*   -> OMI_CAMERA_CROP
+#   run.*           -> OMI_TIMEOUT, OMI_DUT_ID, OMI_OUTPUT, OMI_NO_FLASH, etc.
+#   platform.*      -> ANF_BASE_URL, ANF_TOKEN, ANF_PUBLIC_KEY, ANF_PROGRAM_ID, etc.
 
 station:
   id: DEV-MAC
@@ -45,3 +46,25 @@ run:
   preserve_uicr: false
   continue_on_fail: false
   verbose: true
+
+# Platform vars — normally injected via ldflags at build time.
+# Override here or via ANF_* env vars for dev/testing.
+# platform:
+#   mode: ""
+#   base_url: ""
+#   program_id: ""
+#   token: ""
+#   public_key: ""
+#   product_id: ""
+#   revision_id: ""
+#   stt_provider: ""
+#   vision_provider: ""
+
+# Build metadata — normally injected via ldflags. Read-only reference.
+# build:
+#   version: ""
+#   git_sha: ""
+#   app_hash: ""
+#   net_hash: ""
+#   companion_version: ""
+#   companion_apk_hash: ""

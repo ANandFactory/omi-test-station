@@ -80,7 +80,7 @@ firmware/               Production firmware binaries (source for embed)
 
 ## Station Configurations & Instruments
 
-Each test station has an **instrument set** — the hardware peripherals it uses to interact with the DUT (device under test). The station binary auto-detects instruments on the current OS, or you can provide a `station.json` for explicit configuration.
+Each test station has an **instrument set** — the hardware peripherals it uses to interact with the DUT (device under test). The station binary auto-detects instruments on the current OS, or you can provide a `station.yaml` for explicit configuration.
 
 | Config | Environment | Instruments |
 |--------|-------------|-------------|
@@ -103,19 +103,19 @@ Each test station has an **instrument set** — the hardware peripherals it uses
 
 ### Auto-detection (default)
 
-Without `--station-config`, the binary auto-detects based on OS:
+Without a `station.yaml`, the binary auto-detects based on OS:
 - **macOS**: Config A — full Mac Mini instrument set (J-Link + BLE + audio + camera + actuator)
-- **Linux**: J-Link only — BLE/audio/camera require `--station-config` with Android or fixture instruments
+- **Linux**: J-Link only — BLE/audio/camera require `station.yaml` with Android or fixture instruments
 
 ### Explicit station config
 
-Use `--station-config station.json` for explicit instrument selection:
+Place a `station.yaml` in the working directory:
 
 ```bash
-# Config B — Linux + Android phone
-./build/omi-fct run --station-config station.android.json
-
-# See station.example.json and station.android.example.json for templates
+# Copy the example and edit for your station
+cp station.yaml.example station.yaml
+# Or for Android phone setups:
+cp station.android.yaml.example station.yaml
 ```
 
 ### Companion app (Config B)

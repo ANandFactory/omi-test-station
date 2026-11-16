@@ -9,12 +9,57 @@ import (
 	"github.com/spf13/viper"
 )
 
+type savedVars struct {
+	StationID, StationLocation, StationOperator string
+	GitSHA, AppHash, NetHash, Version           string
+	BuildMode, ANFBaseURL, ANFProgramID         string
+	ANFToken, ANFPublicKey                      string
+	ANFProductID, ANFRevisionID                 string
+	ANFSTTProvider, ANFVisionProvider           string
+	CompVersion, CompHash                       string
+}
+
+func saveVars() savedVars {
+	return savedVars{
+		StationID: StationID, StationLocation: StationLocation, StationOperator: StationOperator,
+		GitSHA: GitSHA, AppHash: AppHash, NetHash: NetHash, Version: Version,
+		BuildMode: BuildMode, ANFBaseURL: ANFBaseURL, ANFProgramID: ANFProgramID,
+		ANFToken: ANFToken, ANFPublicKey: ANFPublicKey,
+		ANFProductID: ANFProductID, ANFRevisionID: ANFRevisionID,
+		ANFSTTProvider: ANFSTTProvider, ANFVisionProvider: ANFVisionProvider,
+		CompVersion: CompanionVersion, CompHash: CompanionAPKHash,
+	}
+}
+
+func restoreVars(s savedVars) {
+	StationID = s.StationID
+	StationLocation = s.StationLocation
+	StationOperator = s.StationOperator
+	GitSHA = s.GitSHA
+	AppHash = s.AppHash
+	NetHash = s.NetHash
+	Version = s.Version
+	BuildMode = s.BuildMode
+	ANFBaseURL = s.ANFBaseURL
+	ANFProgramID = s.ANFProgramID
+	ANFToken = s.ANFToken
+	ANFPublicKey = s.ANFPublicKey
+	ANFProductID = s.ANFProductID
+	ANFRevisionID = s.ANFRevisionID
+	ANFSTTProvider = s.ANFSTTProvider
+	ANFVisionProvider = s.ANFVisionProvider
+	CompanionVersion = s.CompVersion
+	CompanionAPKHash = s.CompHash
+}
+
 func resetViper() {
 	viper.Reset()
 	viperInitialized = false
 }
 
 func TestDefaultsWhenNoConfig(t *testing.T) {
+	sv := saveVars()
+	defer restoreVars(sv)
 	resetViper()
 	defer resetViper()
 
@@ -46,6 +91,8 @@ func TestDefaultsWhenNoConfig(t *testing.T) {
 }
 
 func TestYAMLLoading(t *testing.T) {
+	sv := saveVars()
+	defer restoreVars(sv)
 	resetViper()
 	defer resetViper()
 
@@ -109,6 +156,8 @@ run:
 }
 
 func TestEnvOverridesYAML(t *testing.T) {
+	sv := saveVars()
+	defer restoreVars(sv)
 	resetViper()
 	defer resetViper()
 
@@ -134,6 +183,8 @@ station:
 }
 
 func TestCLIOverridesEnv(t *testing.T) {
+	sv := saveVars()
+	defer restoreVars(sv)
 	resetViper()
 	defer resetViper()
 
@@ -159,8 +210,15 @@ func TestCLIOverridesEnv(t *testing.T) {
 }
 
 func TestNoConfigFileUsesDefaults(t *testing.T) {
+	sv := saveVars()
+	defer restoreVars(sv)
 	resetViper()
 	defer resetViper()
+
+	// Clear ldflags so only hardcoded defaults are active
+	StationID = ""
+	StationLocation = ""
+	StationOperator = ""
 
 	dir := t.TempDir()
 	origDir, _ := os.Getwd()
@@ -169,12 +227,76 @@ func TestNoConfigFileUsesDefaults(t *testing.T) {
 
 	InitViper()
 
-	// With no station.yaml present, only defaults should be active
 	if v := viper.GetString("station.id"); v != "" {
 		t.Errorf("station.id = %q, want empty (no config)", v)
 	}
 	if v := viper.GetInt("run.timeout"); v != 120 {
 		t.Errorf("timeout = %d, want 120 (default)", v)
+	}
+}
+
+func TestPlatformEnvOverridesLdflags(t *testing.T) {
+	sv := saveVars()
+	defer restoreVars(sv)
+	resetViper()
+	defer resetViper()
+
+	// Simulate ldflags setting a token at build time
+	ANFToken = "build-time-token"
+	ANFBaseURL = "https://build.example.com"
+
+	dir := t.TempDir()
+	origDir, _ := os.Getwd()
+	os.Chdir(dir)
+	defer os.Chdir(origDir)
+
+	// Env var should override ldflag
+	os.Setenv("ANF_TOKEN", "env-token")
+	defer os.Unsetenv("ANF_TOKEN")
+
+	InitViper()
+
+	if v := viper.GetString("platform.token"); v != "env-token" {
+		t.Errorf("platform.token = %q, want %q (env should override ldflag)", v, "env-token")
+	}
+	// ANFToken package var should be synced
+	if ANFToken != "env-token" {
+		t.Errorf("ANFToken = %q, want %q (SyncVarsFromViper should update)", ANFToken, "env-token")
+	}
+	// base_url not overridden — should keep ldflag value
+	if v := viper.GetString("platform.base_url"); v != "https://build.example.com" {
+		t.Errorf("platform.base_url = %q, want %q (ldflag default)", v, "https://build.example.com")
+	}
+}
+
+func TestPlatformYAMLOverridesLdflags(t *testing.T) {
+	sv := saveVars()
+	defer restoreVars(sv)
+	resetViper()
+	defer resetViper()
+
+	ANFProgramID = "ldflag-program-id"
+	ANFSTTProvider = "ldflag-stt"
+
+	dir := t.TempDir()
+	yamlContent := `
+platform:
+  program_id: yaml-program-id
+  stt_provider: yaml-stt
+`
+	os.WriteFile(filepath.Join(dir, "station.yaml"), []byte(yamlContent), 0644)
+
+	origDir, _ := os.Getwd()
+	os.Chdir(dir)
+	defer os.Chdir(origDir)
+
+	InitViper()
+
+	if ANFProgramID != "yaml-program-id" {
+		t.Errorf("ANFProgramID = %q, want %q (YAML should override ldflag)", ANFProgramID, "yaml-program-id")
+	}
+	if ANFSTTProvider != "yaml-stt" {
+		t.Errorf("ANFSTTProvider = %q, want %q (YAML should override ldflag)", ANFSTTProvider, "yaml-stt")
 	}
 }
 
@@ -230,6 +352,8 @@ func TestCalibrationRoundTrip(t *testing.T) {
 }
 
 func TestPhoneShorthand(t *testing.T) {
+	sv := saveVars()
+	defer restoreVars(sv)
 	resetViper()
 	defer resetViper()
 

@@ -26,8 +26,8 @@ func ValidatePlatformVars() {
 	}
 	required := map[string]string{
 		"ANF_TOKEN":      ANFToken,
-		"ANF_PUBLIC_KEY":  ANFPublicKey,
-		"ANF_PROGRAM_ID":  ANFProgramID,
+		"ANF_PUBLIC_KEY": ANFPublicKey,
+		"ANF_PROGRAM_ID": ANFProgramID,
 	}
 	var missing []string
 	for name, val := range required {
@@ -45,24 +45,13 @@ func EffectiveBaseURL() string {
 	if ANFBaseURL != "" {
 		return ANFBaseURL
 	}
-	if v := os.Getenv("ANF_BASE_URL"); v != "" {
-		return v
-	}
 	return anf.DefaultBaseURL
 }
 
 func Platform() *anf.Client {
 	platformOnce.Do(func() {
-		token := ANFToken
-		if token == "" {
-			token = os.Getenv("ANF_TOKEN")
-		}
-		if token != "" {
-			baseURL := ANFBaseURL
-			if baseURL == "" {
-				baseURL = os.Getenv("ANF_BASE_URL")
-			}
-			platformClient = anf.New(baseURL, token).
+		if ANFToken != "" {
+			platformClient = anf.New(ANFBaseURL, ANFToken).
 				WithUserAgent("omi-test-station/" + Version).
 				WithRetryPolicy(anf.DefaultRetryPolicy())
 		}
