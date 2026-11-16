@@ -217,4 +217,54 @@ func CmdDoctor() {
 	// Instrument explorer
 	detected := DetectAllInstruments()
 	PrintDetectedInstruments(detected)
+
+	// Capabilities readiness
+	if info := getPhaseInfo(); info != nil {
+		printCapabilitiesReadiness(info.Capabilities, detected)
+	}
+}
+
+func printCapabilitiesReadiness(caps Capabilities, det DetectedInstruments) {
+	type capCheck struct {
+		name string
+		req  Requirement
+		h    InstrumentHealth
+	}
+	checks := []capCheck{
+		{"Programmer", caps.Programmer, det.Programmer},
+		{"DUT ID", caps.DUTIdentifier, det.Programmer},
+		{"UART", caps.UART, det.UART},
+		{"BLE", caps.BLE, det.BLE},
+		{"Speaker", caps.AudioOutput, det.Speaker},
+		{"Camera", caps.Camera, det.Camera},
+	}
+
+	var missing []string
+	var optional []string
+	ready := true
+	for _, c := range checks {
+		if c.req == Required && !c.h.OK {
+			missing = append(missing, c.name)
+			ready = false
+		}
+		if c.req == Optional && !c.h.OK {
+			optional = append(optional, c.name)
+		}
+	}
+
+	fmt.Println("\nReadiness:")
+	if ready && len(missing) == 0 {
+		fmt.Println("  All required instruments detected — ready to run.")
+	} else {
+		fmt.Println("  BLOCKED — missing required instruments:")
+		for _, m := range missing {
+			fmt.Printf("    ✗ %s\n", m)
+		}
+	}
+	if len(optional) > 0 {
+		fmt.Println("  Optional (not detected):")
+		for _, o := range optional {
+			fmt.Printf("    ○ %s\n", o)
+		}
+	}
 }
