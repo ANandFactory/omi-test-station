@@ -557,7 +557,11 @@ class SystemTestRun:
         - Multi-file  (< 3.0.20):  CMD_LIST_FILES → file list notification, CMD_DELETE_FILE per file
         """
         if not self.client or not self.client.is_connected:
-            return
+            print("  [OFFLINE] BLE disconnected, attempting reconnect...")
+            await self._ensure_connected()
+            if not self.client or not self.client.is_connected:
+                print("  [OFFLINE] Reconnect failed — cannot probe SD card")
+                return
 
         try:
             feat_data = await self.client.read_gatt_char(FEATURES_CHAR_UUID)
