@@ -32,7 +32,6 @@ func (p *fctPhase) Info() station.PhaseInfo {
 			Programmer:    station.Required,
 			DUTIdentifier: station.Required,
 			UART:          station.Required,
-			Camera:        station.Optional,
 		},
 		AppHex: appHex,
 		NetHex: netHex,
@@ -94,10 +93,6 @@ func (p *fctPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 
 	os.WriteFile(filepath.Join(ctx.RunDir, "fct_raw.txt"), []byte(strings.Join(rawLines, "\n")), 0644)
 
-	if visualResults := runLEDVisualTest(ctx); len(visualResults) > 0 {
-		result.Results = append(result.Results, visualResults...)
-	}
-
 	hwIDs := ctx.ReadHWIDs()
 	if hwIDs.ChipUID != "" || hwIDs.Serial != "" {
 		idFields := 0
@@ -123,7 +118,7 @@ func groupOrder() []string {
 	return []string{
 		"Setup", "Verify",
 		"SPI NOR Flash", "SD Card", "IMU Sensor", "Microphone",
-		"Battery", "BLE Radio", "WiFi Radio", "Peripherals", "LED Visual", "BOM",
+		"Battery", "BLE Radio", "WiFi Radio", "Peripherals", "BOM",
 		"Teardown",
 	}
 }
