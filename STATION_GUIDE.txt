@@ -1,8 +1,5 @@
-The station operator guide is embedded in every binary as HTML.
+The station guide is embedded in every binary.
 
-Run: omi-fct guide
+Run: omi-fct guide   (or any phase binary: omi-system guide, omi-1 guide, etc.)
 
-This opens the guide in your browser with examples, best practices,
-camera calibration setup, troubleshooting, and more.
-
-The HTML source is at: station/embed/station_guide.html
+Source: station/embed/station_guide.txt
