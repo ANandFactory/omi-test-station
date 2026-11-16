@@ -45,11 +45,18 @@ func AnalyzeLEDFrameInBounds(baseline, frame image.Image, roi image.Rectangle) L
 	db := int(peak.frameB) - int(peak.baseB)
 	brightness := math.Sqrt(float64(dr*dr) + float64(dg*dg) + float64(db*db))
 
+	// Detect color from the glow ring (20-50px) where light is unsaturated.
+	// The LED center saturates the camera (all channels ≈ white).
+	dominant := glowRingDominant(baseline, frame, peak.x, peak.y)
+	if dominant == "" {
+		dominant = maxColorChannel(dr, dg, db)
+	}
+
 	return LEDAnalysis{
 		Brightness: brightness,
 		DeltaR:     dr, DeltaG: dg, DeltaB: db,
-		Dominant: maxColorChannel(dr, dg, db),
-		PeakX:    peak.x, PeakY: peak.y,
+		Dominant:   dominant,
+		PeakX:      peak.x, PeakY: peak.y,
 	}
 }
 
@@ -241,6 +248,45 @@ func setPixelSafe(dst *image.RGBA, x, y int, c color.RGBA) {
 	if image.Pt(x, y).In(dst.Bounds()) {
 		dst.SetRGBA(x, y, c)
 	}
+}
+
+// glowRingDominant samples an annular ring 20-50px from the LED peak.
+// At this distance, light has dispersed enough to show true color —
+// unlike the saturated center where all channels clip to white.
+func glowRingDominant(baseline, frame image.Image, px, py int) string {
+	bounds := frame.Bounds()
+	const innerR, outerR = 20, 50
+	const angleStep = 5
+	var dr, dg, db float64
+	var count float64
+	for r := innerR; r <= outerR; r += 5 {
+		for angle := 0; angle < 360; angle += angleStep {
+			rad := float64(angle) * math.Pi / 180
+			x := int(float64(px) + float64(r)*math.Cos(rad))
+			y := int(float64(py) + float64(r)*math.Sin(rad))
+			if !image.Pt(x, y).In(bounds) {
+				continue
+			}
+			br, bg, bb, _ := baseline.At(x, y).RGBA()
+			fr, fg, fb, _ := frame.At(x, y).RGBA()
+			dr += float64(fr>>8) - float64(br>>8)
+			dg += float64(fg>>8) - float64(bg>>8)
+			db += float64(fb>>8) - float64(bb>>8)
+			count++
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	dr /= count
+	dg /= count
+	db /= count
+	// Only trust the ring if there's meaningful signal (brightness > 20)
+	ringBright := math.Sqrt(dr*dr + dg*dg + db*db)
+	if ringBright < 20 {
+		return ""
+	}
+	return maxColorChannel(int(dr), int(dg), int(db))
 }
 
 func maxColorChannel(dr, dg, db int) string {
