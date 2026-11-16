@@ -40,21 +40,67 @@ func CmdCalibrate(args []string) error {
 	}
 	defer cam.Close()
 
-	capturePath := filepath.Join(".", fmt.Sprintf("align_%s.jpg", time.Now().Format("20060102-150405")))
-	fmt.Printf("Capturing ...\n")
-	if _, err := CaptureAndDecode(cam, capturePath); err != nil {
-		return fmt.Errorf("capture: %w", err)
+	cropSteps := []int{70, 50, 30}
+	andCam, canZoom := cam.(*AndroidCamera)
+
+	type attempt struct {
+		crop       int
+		path       string
+		det        *BoardDetection
+		confidence float64
 	}
 
-	fmt.Printf("Detecting board ...\n")
+	var best *attempt
+	for _, crop := range cropSteps {
+		if canZoom {
+			andCam.CropPercent = crop
+		}
+		label := "full"
+		if crop > 0 {
+			label = fmt.Sprintf("%d%%", crop)
+		}
+		capPath := filepath.Join(".", fmt.Sprintf("align_%s_crop%d.jpg", time.Now().Format("20060102-150405"), crop))
+		fmt.Printf("\n  [%s] Capturing ...\n", label)
+		if _, err := CaptureAndDecode(cam, capPath); err != nil {
+			fmt.Printf("  [%s] capture failed: %v\n", label, err)
+			continue
+		}
+		fmt.Printf("  [%s] Detecting board ...\n", label)
+		det, err := detectBoardViaAPI(capPath)
+		if err != nil {
+			fmt.Printf("  [%s] not detected: %v\n", label, err)
+			continue
+		}
+		fmt.Printf("  [%s] confidence=%.0f%% center=(%.0f,%.0f) r=%.0f\n",
+			label, det.Confidence*100, det.CenterX, det.CenterY, det.Radius)
+		a := &attempt{crop: crop, path: capPath, det: det, confidence: det.Confidence}
+		if best == nil || a.confidence > best.confidence+0.05 {
+			best = a
+		}
+		if a.confidence >= 0.95 {
+			fmt.Printf("  [%s] high confidence — using this crop level\n", label)
+			break
+		}
+		if !canZoom {
+			break
+		}
+	}
 
-	det, err := detectBoardViaAPI(capturePath)
-
-	if err != nil {
-		fmt.Printf("\n  FAIL  board not detected: %v\n", err)
+	if best == nil {
+		fmt.Printf("\n  FAIL  board not detected at any crop level\n")
 		fmt.Printf("  Check: camera sees the board, silver ring is visible, lighting is even\n")
-		fmt.Printf("\n  Raw capture: %s\n", capturePath)
-		return err
+		return fmt.Errorf("board not detected")
+	}
+
+	capturePath := best.path
+	det := best.det
+	bestCrop := best.crop
+	if len(cropSteps) > 1 && canZoom {
+		label := "full"
+		if bestCrop > 0 {
+			label = fmt.Sprintf("%d%%", bestCrop)
+		}
+		fmt.Printf("\n  Best crop: %s (confidence %.0f%%)\n", label, best.confidence*100)
 	}
 
 	offsetX := det.CenterX - float64(det.ImageW)/2
@@ -113,7 +159,7 @@ func CmdCalibrate(args []string) error {
 		BoardCenterY:   int(det.CenterY),
 		BoardRadiusPx:  int(det.Radius),
 		ScaleMMPerPx:   det.ScaleMM(),
-		CameraCrop:     30,
+		CameraCrop:     bestCrop,
 	}
 	calJSON, _ := json.MarshalIndent(newCal, "  ", "  ")
 	fmt.Printf("\n  Calibration:\n  %s\n", string(calJSON))
@@ -157,7 +203,7 @@ func detectBoardViaAPI(imagePath string) (*BoardDetection, error) {
 	stationID := StationID
 
 	fmt.Printf("  Calling platform API...\n")
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	result, err := c.Calibrate(ctx, providerID, programID, stationID, imagePath)

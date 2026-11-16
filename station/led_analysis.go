@@ -244,35 +244,35 @@ func setPixelSafe(dst *image.RGBA, x, y int, c color.RGBA) {
 }
 
 func maxColorChannel(dr, dg, db int) string {
-	ar, ag, ab := dr, dg, db
-	if ar < 0 {
-		ar = -ar
-	}
-	if ag < 0 {
-		ag = -ag
-	}
-	if ab < 0 {
-		ab = -ab
-	}
-	if ab > ar && ab > ag {
-		return "B"
-	}
-	if ag > ar && ag > ab {
-		return "G"
-	}
-	if ar > ag && ar > ab {
+	// LED color = channel with largest positive delta (light added).
+	// Negative deltas mean the channel got darker — not the LED color.
+	if dr > 0 || dg > 0 || db > 0 {
+		pr, pg, pb := dr, dg, db
+		if pr < 0 {
+			pr = 0
+		}
+		if pg < 0 {
+			pg = 0
+		}
+		if pb < 0 {
+			pb = 0
+		}
+		if pb >= pr && pb >= pg {
+			return "B"
+		}
+		if pg >= pr && pg >= pb {
+			return "G"
+		}
 		return "R"
 	}
-	if dr > dg && dr > db {
+	// All negative — pick least negative as dominant
+	if dr >= dg && dr >= db {
 		return "R"
 	}
-	if dg > dr && dg > db {
+	if dg >= dr && dg >= db {
 		return "G"
 	}
-	if db > dr && db > dg {
-		return "B"
-	}
-	return "R"
+	return "B"
 }
 
 type ledPeak struct {

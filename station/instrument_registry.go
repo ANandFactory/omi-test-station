@@ -113,7 +113,11 @@ func (r *Registry) FromConfig(cfg StationConfig) (*InstrumentSet, error) {
 	case "mac", "usb":
 		set.Camera = NewMacCamera(cfg.Instruments.Camera.Device)
 	case "android":
-		set.Camera = NewAndroidCamera(phoneSer)
+		cam := NewAndroidCamera(phoneSer)
+		if v := cfg.Instruments.Camera.Vision; v != nil && v.CameraCrop > 0 {
+			cam.CropPercent = v.CameraCrop
+		}
+		set.Camera = cam
 	case "none", "":
 		// no camera
 	default:

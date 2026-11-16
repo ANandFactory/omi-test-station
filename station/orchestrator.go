@@ -365,6 +365,27 @@ func parseRunFlags(args []string) *RunContext {
 			os.Exit(1)
 		}
 		ctx.Instruments = set
+
+		// Load calibration + station identity from config even when instrument flags are used
+		if *stationCfg != "" {
+			if cfg, err := LoadStationConfig(*stationCfg); err == nil {
+				if cfg.Instruments.Camera.Vision != nil {
+					ctx.VisionCalibration = cfg.Instruments.Camera.Vision
+					if cam, ok := set.Camera.(*AndroidCamera); ok && cfg.Instruments.Camera.Vision.CameraCrop > 0 {
+						cam.CropPercent = cfg.Instruments.Camera.Vision.CameraCrop
+					}
+				}
+				if cfg.Station.ID != "" && StationID == "" {
+					StationID = cfg.Station.ID
+				}
+				if cfg.Station.Location != "" && StationLocation == "" {
+					StationLocation = cfg.Station.Location
+				}
+				if cfg.Station.Operator != "" && StationOperator == "" {
+					StationOperator = cfg.Station.Operator
+				}
+			}
+		}
 	} else if *stationCfg != "" {
 		cfg, err := LoadStationConfig(*stationCfg)
 		if err != nil {

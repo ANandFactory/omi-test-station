@@ -137,6 +137,9 @@ func SystemStationEnv(runsDir, fwDir string, ctx ...*RunContext) []string {
 		if v.BoardRadiusPx > 0 && !existing["OMI_BOARD_RADIUS"] {
 			env = append(env, fmt.Sprintf("OMI_BOARD_RADIUS=%d", v.BoardRadiusPx))
 		}
+		if v.CameraCrop > 0 && !existing["OMI_CAMERA_CROP"] {
+			env = append(env, fmt.Sprintf("OMI_CAMERA_CROP=%d", v.CameraCrop))
+		}
 	}
 	platformEnv := map[string]string{
 		"ANF_TOKEN":        ANFToken,

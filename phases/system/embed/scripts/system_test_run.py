@@ -1613,7 +1613,8 @@ class SystemTestRun:
         """Capture a frame from companion camera. Returns bytes or raises."""
         import urllib.request
 
-        camera_url = "http://localhost:8585/camera/capture?crop=30"
+        crop = os.environ.get("OMI_CAMERA_CROP", "30")
+        camera_url = f"http://localhost:8585/camera/capture?crop={crop}"
         req = urllib.request.urlopen(camera_url, timeout=10)
         frame_data = req.read()
         with open(output_path, "wb") as f:
@@ -2297,7 +2298,8 @@ async def main():
         import urllib.request
 
         _sp.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
-        req = urllib.request.urlopen("http://localhost:8585/camera/capture?crop=30", timeout=10)
+        crop = os.environ.get("OMI_CAMERA_CROP", "30")
+        req = urllib.request.urlopen(f"http://localhost:8585/camera/capture?crop={crop}", timeout=10)
         with open(led_baseline_path, "wb") as f:
             f.write(req.read())
         print("  LED baseline captured (LEDs off during early boot)")
