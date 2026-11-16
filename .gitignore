@@ -37,7 +37,8 @@ firmware/*.zip
 # Logs
 *.log
 
-# Station config (generated per-station by make package)
+# Station config (per-station, not tracked — copy from config.yaml.example)
+config.yaml
 config.toml
 .config/
 
