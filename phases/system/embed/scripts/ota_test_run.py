@@ -515,8 +515,12 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
                     duration_ms=0, detail=f"Skipped — device assumed at v{base_ver_display}")
         print(f"\n  [SKIP FLASH] Device assumed to have v{base_ver_display}")
 
-    # Step 2: Toggle BT and connect
+    # Step 2: Toggle BT for clean OTA connection.
+    # Keep Android BLE OFF throughout OTA — companion auto-reconnects and
+    # interferes with mcumgr (macOS CoreBluetooth). Only macOS BLE needed.
     t_step = time.time()
+    subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "disable"],
+                   capture_output=True, timeout=10)
     subprocess.run(["blueutil", "--power", "0"], capture_output=True)
     await asyncio.sleep(3)
     subprocess.run(["blueutil", "--power", "1"], capture_output=True)
@@ -559,6 +563,8 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
         r.add_step("pre_hash_read", verdict="FAIL",
                     measured=dur, units="ms", lower_limit=1, upper_limit=90000,
                     duration_ms=dur, detail=f"SMP image list failed after 3 attempts: {last_err}")
+        subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "enable"],
+                       capture_output=True, timeout=10)
         return r
 
     # Step 4: Upload DFU (toggle BLE to get a clean connection)
@@ -585,37 +591,60 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
                     detail=f"{size_kb:.0f} KB / {upload_s:.1f}s = {throughput:.1f} KB/s")
 
     if not ok:
+        subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "enable"],
+                       capture_output=True, timeout=10)
         return r
     print(f"  {msg}")
 
     # Step 5: BLE toggle + read slot 1 hash + mark pending
+    # After a long upload the nRF SMP service needs time to finish flash writes
+    print(f"  [SETTLE] Waiting 12s for flash write to complete...")
+    await asyncio.sleep(8)
     subprocess.run(["blueutil", "--power", "0"], capture_output=True)
-    await asyncio.sleep(2)
+    await asyncio.sleep(3)
     subprocess.run(["blueutil", "--power", "1"], capture_output=True)
-    await asyncio.sleep(4)
+    await asyncio.sleep(6)
 
     t_step = time.time()
     print(f"  [IMAGE LIST] Reading slot 1 hash...")
     pending_ok = False
-    try:
-        images_after_upload = mcumgr_image_list(peer_name)
-        slot1_hash_hex = None
-        for img in images_after_upload:
-            if img.get("slot") == 1 and img.get("hash"):
-                slot1_hash_hex = img["hash"]
-                break
-        if slot1_hash_hex:
-            print(f"  Slot 1 hash: {slot1_hash_hex[:16]}")
-            print(f"  [TEST] Marking slot 1 as pending...")
-            subprocess.run(["blueutil", "--power", "0"], capture_output=True)
-            await asyncio.sleep(2)
-            subprocess.run(["blueutil", "--power", "1"], capture_output=True)
-            await asyncio.sleep(4)
-            pending_ok = mcumgr_test_image(slot1_hash_hex, peer_name)
-        else:
-            print(f"  WARNING: No slot 1 image found after upload")
-    except Exception as e:
-        print(f"  WARNING: Could not mark pending: {e}")
+    images_after_upload = None
+    last_img_err = None
+    for img_attempt in range(3):
+        try:
+            images_after_upload = mcumgr_image_list(peer_name)
+            break
+        except Exception as e:
+            last_img_err = e
+            if img_attempt < 2:
+                print(f"  Attempt {img_attempt+1} failed ({e}), retrying after BT toggle...")
+                subprocess.run(["blueutil", "--power", "0"], capture_output=True)
+                await asyncio.sleep(3)
+                subprocess.run(["blueutil", "--power", "1"], capture_output=True)
+                await asyncio.sleep(6)
+                peer_name = _ble_peer_name()
+
+    if images_after_upload is None:
+        print(f"  WARNING: Could not read image list after upload: {last_img_err}")
+    else:
+        try:
+            slot1_hash_hex = None
+            for img in images_after_upload:
+                if img.get("slot") == 1 and img.get("hash"):
+                    slot1_hash_hex = img["hash"]
+                    break
+            if slot1_hash_hex:
+                print(f"  Slot 1 hash: {slot1_hash_hex[:16]}")
+                print(f"  [TEST] Marking slot 1 as pending...")
+                subprocess.run(["blueutil", "--power", "0"], capture_output=True)
+                await asyncio.sleep(3)
+                subprocess.run(["blueutil", "--power", "1"], capture_output=True)
+                await asyncio.sleep(5)
+                pending_ok = mcumgr_test_image(slot1_hash_hex, peer_name)
+            else:
+                print(f"  WARNING: No slot 1 image found after upload")
+        except Exception as e:
+            print(f"  WARNING: Could not mark pending: {e}")
 
     dur = int((time.time() - t_step) * 1000)
     r.add_step("pending_mark", verdict="PASS" if pending_ok else "FAIL",
@@ -640,7 +669,7 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
     subprocess.run(["blueutil", "--power", "0"], capture_output=True)
     await asyncio.sleep(3)
     subprocess.run(["blueutil", "--power", "1"], capture_output=True)
-    await asyncio.sleep(5)
+    await asyncio.sleep(8)
 
     print(f"  [IMAGE LIST] Post-OTA...")
     last_err = None
@@ -655,9 +684,9 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
             if attempt < 2:
                 print(f"  Attempt {attempt+1} failed ({e}), retrying after BT toggle...")
                 subprocess.run(["blueutil", "--power", "0"], capture_output=True)
-                await asyncio.sleep(2)
+                await asyncio.sleep(3)
                 subprocess.run(["blueutil", "--power", "1"], capture_output=True)
-                await asyncio.sleep(4)
+                await asyncio.sleep(8)
                 peer_name = _ble_peer_name()
     if r.post_hash is None and last_err:
         dur = int((time.time() - t_step) * 1000)
@@ -665,6 +694,8 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
         r.add_step("hash_verify", verdict="FAIL",
                     measured=reboot_sec, units="s", lower_limit=0.1, upper_limit=120,
                     duration_ms=dur, detail=f"Post-OTA image list failed after 3 attempts: {last_err}")
+        subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "enable"],
+                       capture_output=True, timeout=10)
         return r
 
     # Step 8: Verdict — hash must have changed
@@ -707,6 +738,9 @@ async def run_single_ota_test(base_version, target_version, skip_flash=False):
                 lower_limit=1, upper_limit=600,
                 duration_ms=0, detail=f"Total OTA process: {total_s}s")
 
+    # Re-enable Android BLE (was disabled in Step 2 to prevent companion interference)
+    subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "enable"],
+                   capture_output=True, timeout=10)
     return r
 
 

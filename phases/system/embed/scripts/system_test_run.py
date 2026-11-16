@@ -468,12 +468,19 @@ class SystemTestRun:
         - Ring-buffer (>= 3.0.20): CMD_RING_INFO → NOTIFY_INFO, CMD_RING_CLEAR
         - Multi-file  (< 3.0.20):  CMD_LIST_FILES → file list notification, CMD_DELETE_FILE per file
         """
+        # Force a fresh BLE connection — the companion's connection often goes
+        # stale after audio streaming, causing HTTP 500 on subsequent writes.
+        print("  [OFFLINE] Refreshing BLE connection...")
+        if self.client and self.client.is_connected:
+            try:
+                await self.client.disconnect()
+            except Exception:
+                pass
+            self.client = None
+        await self._ensure_connected()
         if not self.client or not self.client.is_connected:
-            print("  [OFFLINE] BLE disconnected, attempting reconnect...")
-            await self._ensure_connected()
-            if not self.client or not self.client.is_connected:
-                print("  [OFFLINE] Reconnect failed — cannot probe SD card")
-                return
+            print("  [OFFLINE] Reconnect failed — cannot probe SD card")
+            return
 
         try:
             feat_data = await self.client.read_gatt_char(FEATURES_CHAR_UUID)
@@ -901,13 +908,31 @@ class SystemTestRun:
         rejected = {}
 
         if os.environ.get("BLE_BACKEND") == "http":
-            devices = await BleakScanner.discover(timeout=30)
-            for dev in devices:
-                if dev.name and "Omi" in dev.name:
-                    if dev.name in PRODUCTION_BLE_NAMES:
-                        candidates[dev.address] = (dev, None)
-                    elif dev.address not in candidates:
-                        rejected[dev.address] = dev.name
+            import urllib.request
+            for _attempt in range(2):
+                if _attempt > 0:
+                    print(f"  Retry {_attempt}...")
+                    await asyncio.sleep(3)
+                # Force-disconnect companion's auto-connection so device enters advertising
+                try:
+                    req = urllib.request.Request("http://localhost:8585/ble/disconnect",
+                                                data=b'{"handle":"default"}',
+                                                headers={"Content-Type": "application/json"},
+                                                method="POST")
+                    urllib.request.urlopen(req, timeout=5)
+                    print("  Disconnected companion — scanning for advertising...")
+                except Exception:
+                    pass
+                await asyncio.sleep(2)
+                devices = await BleakScanner.discover(timeout=15)
+                for dev in devices:
+                    if dev.name and "Omi" in dev.name:
+                        if dev.name in PRODUCTION_BLE_NAMES:
+                            candidates[dev.address] = (dev, None)
+                        elif dev.address not in candidates:
+                            rejected[dev.address] = dev.name
+                if candidates:
+                    break
         else:
 
             def cb(device, advertisement_data):
@@ -1706,12 +1731,23 @@ class SystemTestRun:
             return
 
         try:
+            # Disable Android BLE first — the companion app auto-connects to the device,
+            # keeping LED blue even after macOS disconnects.
+            print("  Disabling Android BLE (prevent companion auto-reconnect)...")
+            subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "disable"],
+                           capture_output=True, timeout=10)
+
             print("  Disconnecting BLE...")
             await self.client.disconnect()
             self.client = None
 
-            # Wait for firmware main loop to update LED state (runs every 1s)
-            await asyncio.sleep(3)
+            # Also disable macOS BLE so nothing can scan/reconnect
+            subprocess.run(["blueutil", "--power", "0"], capture_output=True)
+
+            # With all BLE radios off, firmware enters advertising mode (no peers connect)
+            # then transitions to idle (red/green) after ~20-30s.
+            print("  Waiting 30s for advertising window to expire...")
+            await asyncio.sleep(30)
 
             disconnected_path = os.path.join(self.run_dir, "led_disconnected.jpg")
             frame_data = self._capture_camera_frame(disconnected_path)
@@ -1725,6 +1761,20 @@ class SystemTestRun:
                 else:
                     brightness = analysis["brightness"]
                     dominant = analysis["dominant"]
+
+                    # Retry once if still blue — some FW versions have longer advertising
+                    if dominant not in ("R", "G") and brightness >= 30:
+                        print(f"  LED still {dominant} — retrying after 15s...")
+                        await asyncio.sleep(15)
+                        retry_path = os.path.join(self.run_dir, "led_disconnected_retry.jpg")
+                        self._capture_camera_frame(retry_path)
+                        retry_analysis = self._analyze_led_frame(baseline_path, retry_path, expected_color="R")
+                        if retry_analysis and retry_analysis["dominant"] in ("R", "G") and retry_analysis["brightness"] >= 30:
+                            analysis = retry_analysis
+                            brightness = analysis["brightness"]
+                            dominant = analysis["dominant"]
+                            disconnected_path = retry_path
+
                     r.metrics = {
                         "group": "LED Visual",
                         "measured": round(brightness, 1),
@@ -1766,6 +1816,12 @@ class SystemTestRun:
                 r.verdict = "FAIL"
                 r.details = f"LED capture failed: {e}"
             r.metrics = {"group": "LED Visual"}
+        finally:
+            # Re-enable both BLE radios for subsequent tests (reconnect, OTA)
+            subprocess.run(["blueutil", "--power", "1"], capture_output=True)
+            subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "enable"],
+                           capture_output=True, timeout=10)
+            await asyncio.sleep(3)
 
         r.duration_ms = int((time.time() - t0) * 1000)
         self.add_result(r)
@@ -2309,9 +2365,9 @@ async def main():
     if os.environ.get("BLE_BACKEND") == "http":
         print("  Toggling Android BT before scan...")
         _sp.run(["adb", "shell", "cmd", "bluetooth_manager", "disable"], capture_output=True)
-        await asyncio.sleep(2)
+        await asyncio.sleep(8)  # > supervision timeout so device enters advertising
         _sp.run(["adb", "shell", "cmd", "bluetooth_manager", "enable"], capture_output=True)
-        await asyncio.sleep(3)
+        await asyncio.sleep(5)  # let BLE stack initialize before scan
     else:
         print("  Toggling macOS BT before scan...")
         _sp.run(["blueutil", "--power", "0"], capture_output=True)
@@ -2374,6 +2430,15 @@ async def main():
 
     print("\n[13/13] Battery Level")
     await run.test_ble_battery()
+
+    # Disconnect BLE cleanly so OTA (mcumgr via macOS BLE) gets clean access
+    if run.client and run.client.is_connected:
+        print("  Disconnecting BLE for OTA handoff...")
+        try:
+            await run.client.disconnect()
+        except Exception:
+            pass
+        run.client = None
 
     manifest = run.save_manifest()
     report_path = run.generate_report(manifest)

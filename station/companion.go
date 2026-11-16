@@ -131,7 +131,16 @@ func installAPK(adb func(...string) *exec.Cmd) error {
 }
 
 func apkHashMatches(adb func(...string) *exec.Cmd) bool {
-	out, err := adb("shell", "sha256sum", "/data/app/*/"+companionPackage+"-*/base.apk").CombinedOutput()
+	// Use pm path to get the actual installed APK path (avoids glob issues with ~~random== dirs)
+	pathOut, err := adb("shell", "pm", "path", companionPackage).CombinedOutput()
+	if err != nil {
+		return false
+	}
+	apkPath := strings.TrimPrefix(strings.TrimSpace(string(pathOut)), "package:")
+	if apkPath == "" {
+		return false
+	}
+	out, err := adb("shell", "sha256sum", apkPath).CombinedOutput()
 	if err != nil {
 		return false
 	}
