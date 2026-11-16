@@ -80,7 +80,7 @@ firmware/               Production firmware binaries (source for embed)
 
 ## Station Configurations & Instruments
 
-Each test station has an **instrument set** — the hardware peripherals it uses to interact with the DUT (device under test). The station binary auto-detects instruments on the current OS, or you can provide a `station.yaml` for explicit configuration.
+Each test station has an **instrument set** — the hardware peripherals it uses to interact with the DUT (device under test). The station binary auto-detects instruments on the current OS, or you can provide a `config.yaml` for explicit configuration.
 
 | Config | Environment | Instruments |
 |--------|-------------|-------------|
@@ -103,20 +103,13 @@ Each test station has an **instrument set** — the hardware peripherals it uses
 
 ### Auto-detection (default)
 
-Without a `station.yaml`, the binary auto-detects based on OS:
+Without a `config.yaml`, the binary auto-detects based on OS:
 - **macOS**: Config A — full Mac Mini instrument set (J-Link + BLE + audio + camera + actuator)
-- **Linux**: J-Link only — BLE/audio/camera require `station.yaml` with Android or fixture instruments
+- **Linux**: J-Link only — BLE/audio/camera require `config.yaml` with Android or fixture instruments
 
 ### Explicit station config
 
-Place a `station.yaml` in the working directory:
-
-```bash
-# Copy the example and edit for your station
-cp station.yaml.example station.yaml
-# Or for Android phone setups:
-cp station.android.yaml.example station.yaml
-```
+Place a `config.yaml` in the working directory. See `config.yaml` at the repo root for the full schema with all sections (station, instruments, calibration, run, platform, build).
 
 ### Companion app (Config B)
 

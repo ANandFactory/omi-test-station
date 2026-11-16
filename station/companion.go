@@ -13,8 +13,8 @@ import (
 var companionAPK []byte
 
 var (
-	CompanionVersion string // set via ldflags, overridable via build.companion_version in station.yaml
-	CompanionAPKHash string // set via ldflags, overridable via build.companion_apk_hash in station.yaml
+	CompanionVersion string // set via ldflags, overridable via build.companion_version in config.yaml
+	CompanionAPKHash string // set via ldflags, overridable via build.companion_apk_hash in config.yaml
 )
 
 const (

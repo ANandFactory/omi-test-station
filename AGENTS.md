@@ -51,7 +51,7 @@ Two modes, baked at compile time via `BuildMode` ldflags:
 | `GitSHA` | (auto) | Git commit hash |
 | `AppHash` | (auto) | sha256 of embedded APP hex |
 | `NetHash` | (auto) | sha256 of embedded NET hex |
-| `Version` | (from versions.yaml) | Program version |
+| `Version` | (from config.yaml) | Program version |
 
 **Platform (7)** — only meaningful when `BuildMode=platform`:
 
@@ -190,8 +190,7 @@ APPROTECT-safe nRF5340 flash:
 
 | File | Contents | Who edits |
 |------|----------|-----------|
-| `versions.yaml` | Per-phase program versions | Dev (bump on release) |
-| `platform.yaml` | Program IDs, station IDs, product/revision IDs, repo URL, AI providers | Platform ops (rarely) |
+| `config.yaml` | Unified config: station, instruments, calibration, run, platform (programs, stations, AI), build (phases, companion) | Dev (bump versions on release), Platform ops (program IDs, stations) |
 
 ## Formatting
 

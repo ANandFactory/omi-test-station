@@ -144,7 +144,7 @@ func CmdLEDAnalyze(args []string) error {
 
 	cx, cy, radius := *boardCX, *boardCY, *boardRadius
 
-	// Read calibration from viper (station.yaml / env) if not passed via flags
+	// Read calibration from viper (config.yaml / env) if not passed via flags
 	if cx == 0 && cy == 0 && radius == 0 {
 		vcx := viper.GetInt("calibration.board_center_x")
 		vcy := viper.GetInt("calibration.board_center_y")

@@ -10,8 +10,8 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// StationYAML is the unified config struct for station.yaml.
-// Priority: defaults < station.yaml < OMI_*/ANF_* env vars < CLI flags.
+// StationYAML is the unified config struct for config.yaml.
+// Priority: defaults < config.yaml < OMI_*/ANF_* env vars < CLI flags.
 type StationYAML struct {
 	Station     StationSection     `mapstructure:"station"     yaml:"station"`
 	Instruments InstrumentsSection `mapstructure:"instruments" yaml:"instruments"`
@@ -22,24 +22,29 @@ type StationYAML struct {
 }
 
 type PlatformSection struct {
-	Mode           string `mapstructure:"mode"            yaml:"mode,omitempty"`
-	BaseURL        string `mapstructure:"base_url"        yaml:"base_url,omitempty"`
-	ProgramID      string `mapstructure:"program_id"      yaml:"program_id,omitempty"`
-	Token          string `mapstructure:"token"            yaml:"token,omitempty"`
-	PublicKey      string `mapstructure:"public_key"       yaml:"public_key,omitempty"`
-	ProductID      string `mapstructure:"product_id"       yaml:"product_id,omitempty"`
-	RevisionID     string `mapstructure:"revision_id"      yaml:"revision_id,omitempty"`
-	STTProvider    string `mapstructure:"stt_provider"     yaml:"stt_provider,omitempty"`
-	VisionProvider string `mapstructure:"vision_provider"  yaml:"vision_provider,omitempty"`
+	Mode           string            `mapstructure:"mode"            yaml:"mode,omitempty"`
+	BaseURL        string            `mapstructure:"base_url"        yaml:"base_url,omitempty"`
+	ProgramID      string            `mapstructure:"program_id"      yaml:"program_id,omitempty"`
+	Token          string            `mapstructure:"token"            yaml:"token,omitempty"`
+	PublicKey      string            `mapstructure:"public_key"       yaml:"public_key,omitempty"`
+	ProductID      string            `mapstructure:"product_id"       yaml:"product_id,omitempty"`
+	RevisionID     string            `mapstructure:"revision_id"      yaml:"revision_id,omitempty"`
+	STTProvider    string            `mapstructure:"stt_provider"     yaml:"stt_provider,omitempty"`
+	VisionProvider string            `mapstructure:"vision_provider"  yaml:"vision_provider,omitempty"`
+	Programs       map[string]string `mapstructure:"programs"         yaml:"programs,omitempty"`
+	Stations       map[string]string `mapstructure:"stations"         yaml:"stations,omitempty"`
+	RepoURL        string            `mapstructure:"repo_url"         yaml:"repo_url,omitempty"`
+	RepoRef        string            `mapstructure:"repo_ref"         yaml:"repo_ref,omitempty"`
 }
 
 type BuildSection struct {
-	GitSHA           string `mapstructure:"git_sha"            yaml:"git_sha,omitempty"`
-	AppHash          string `mapstructure:"app_hash"           yaml:"app_hash,omitempty"`
-	NetHash          string `mapstructure:"net_hash"           yaml:"net_hash,omitempty"`
-	Version          string `mapstructure:"version"            yaml:"version,omitempty"`
-	CompanionVersion string `mapstructure:"companion_version"  yaml:"companion_version,omitempty"`
-	CompanionAPKHash string `mapstructure:"companion_apk_hash" yaml:"companion_apk_hash,omitempty"`
+	GitSHA           string            `mapstructure:"git_sha"            yaml:"git_sha,omitempty"`
+	AppHash          string            `mapstructure:"app_hash"           yaml:"app_hash,omitempty"`
+	NetHash          string            `mapstructure:"net_hash"           yaml:"net_hash,omitempty"`
+	Version          string            `mapstructure:"version"            yaml:"version,omitempty"`
+	CompanionVersion string            `mapstructure:"companion_version"  yaml:"companion_version,omitempty"`
+	CompanionAPKHash string            `mapstructure:"companion_apk_hash" yaml:"companion_apk_hash,omitempty"`
+	Phases           map[string]string `mapstructure:"phases"             yaml:"phases,omitempty"`
 }
 
 type StationSection struct {
@@ -122,14 +127,14 @@ func InitViper() {
 	setNonEmpty("platform.stt_provider", ANFSTTProvider)
 	setNonEmpty("platform.vision_provider", ANFVisionProvider)
 
-	// 2. Config file (station.yaml in CWD)
-	if _, err := os.Stat("station.yaml"); err == nil {
-		viper.SetConfigFile("station.yaml")
+	// 2. Config file (config.yaml in CWD)
+	if _, err := os.Stat("config.yaml"); err == nil {
+		viper.SetConfigFile("config.yaml")
 		if err := viper.ReadInConfig(); err != nil {
 			fmt.Fprintf(os.Stderr, "WARNING: config file error: %v\n", err)
 		}
-	} else if _, err := os.Stat("station.yml"); err == nil {
-		viper.SetConfigFile("station.yml")
+	} else if _, err := os.Stat("config.yml"); err == nil {
+		viper.SetConfigFile("config.yml")
 		if err := viper.ReadInConfig(); err != nil {
 			fmt.Fprintf(os.Stderr, "WARNING: config file error: %v\n", err)
 		}

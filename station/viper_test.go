@@ -117,7 +117,7 @@ run:
   timeout: 60
   dut_id: MY-DUT
 `
-	os.WriteFile(filepath.Join(dir, "station.yaml"), []byte(yamlContent), 0644)
+	os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yamlContent), 0644)
 
 	origDir, _ := os.Getwd()
 	os.Chdir(dir)
@@ -166,7 +166,7 @@ func TestEnvOverridesYAML(t *testing.T) {
 station:
   id: FROM-YAML
 `
-	os.WriteFile(filepath.Join(dir, "station.yaml"), []byte(yamlContent), 0644)
+	os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yamlContent), 0644)
 
 	origDir, _ := os.Getwd()
 	os.Chdir(dir)
@@ -284,7 +284,7 @@ platform:
   program_id: yaml-program-id
   stt_provider: yaml-stt
 `
-	os.WriteFile(filepath.Join(dir, "station.yaml"), []byte(yamlContent), 0644)
+	os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yamlContent), 0644)
 
 	origDir, _ := os.Getwd()
 	os.Chdir(dir)
@@ -302,7 +302,7 @@ platform:
 
 func TestCalibrationRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "station.yaml")
+	path := filepath.Join(dir, "config.yaml")
 
 	original := StationYAML{
 		Station: StationSection{ID: "RT-TEST", Location: "lab", Operator: "dev"},
@@ -363,7 +363,7 @@ instruments:
   phone: "SERIAL123"
   programmer: "jlink:555"
 `
-	os.WriteFile(filepath.Join(dir, "station.yaml"), []byte(yamlContent), 0644)
+	os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yamlContent), 0644)
 
 	origDir, _ := os.Getwd()
 	os.Chdir(dir)

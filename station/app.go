@@ -76,7 +76,7 @@ func CmdGuide() {
 		fmt.Println("  Outputs: align_<ts>.jpg (raw) + align_<ts>_annotated.jpg")
 		fmt.Println("  Annotated image shows: detected circle, center offset, direction.")
 		fmt.Println("  Result: PASS (centered), FAIL (low confidence), or adjust direction.")
-		fmt.Printf("  Save: %s calibrate --phone --save station.yaml\n", bin)
+		fmt.Printf("  Save: %s calibrate --phone --save config.yaml\n", bin)
 		fmt.Println()
 	}
 
@@ -100,7 +100,7 @@ func CmdGuide() {
 	}
 	fmt.Println("  --dut-id ID         Override device ID")
 	fmt.Println("  --output DIR        Custom output directory")
-	fmt.Println("  --station-config F  Load saved config")
+	fmt.Println("  --config F          Load config file")
 	if info != nil && info.Capabilities.Programmer == Required {
 		fmt.Println("  --programmer SN     Select J-Link probe")
 	}
