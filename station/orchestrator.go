@@ -570,12 +570,34 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 	allPass := true
 	failedAt := -1
 
+	var prevInfo PhaseInfo
 	for i, p := range phases {
 		info := p.Info()
 
 		if i > 0 {
 			cleanupJLinkProcesses()
 			ctx.Instruments.PhaseTeardown(bgCtx())
+		}
+
+		// Auto re-provision: previous phase enabled APPROTECT, so next phase
+		// needs --recover (which wipes UICR). Restore UICR before continuing.
+		if i > 0 && prevInfo.CausesAPROTECT && ctx.PipelineSerial != "" {
+			fmt.Printf("[%d/%d] Re-Provision (auto — %s enables APPROTECT)\n", i+1, len(phases), prevInfo.Name)
+			fmt.Println(strings.Repeat("-", 40))
+			rpResults, rpErr := ReProvision(ctx.JLink, ctx.PipelineSerial)
+			rpRun := phaseRunResult{
+				Info: PhaseInfo{ID: "reprovision", Name: "Re-Provision", Stage: "reprovision"},
+				Result: &PhaseResult{Results: rpResults, Meta: map[string]string{}},
+				Error:  rpErr,
+			}
+			runs = append(runs, rpRun)
+			if rpErr != nil {
+				allPass = false
+				failedAt = i
+				fmt.Printf("  Re-Provision FAILED: %v — stopping pipeline.\n\n", rpErr)
+				break
+			}
+			cleanupJLinkProcesses()
 		}
 
 		if len(info.AppHex) > 0 {
@@ -602,7 +624,9 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			Baud: ctx.Baud, Timeout: ctx.Timeout,
 			DutID: ctx.DutID, Board: ctx.Board, OutputDir: ctx.OutputDir,
 			NoFlash: ctx.NoFlash, NoUpload: true, NoEncrypt: true,
-			PreserveUICR: ctx.PreserveUICR,
+			PreserveUICR:    ctx.PreserveUICR,
+			PipelineChipUID: ctx.PipelineChipUID,
+			PipelineSerial:  ctx.PipelineSerial,
 			FWVersion:    ctx.FWVersion, ServerURL: ctx.ServerURL,
 			Pipeline: true, Verbose: ctx.Verbose,
 			Meta:        map[string]string{},
@@ -612,17 +636,28 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		result, err := p.Run(pctx)
 		dur := time.Since(phaseStart)
 
-		run := phaseRunResult{Info: info, Result: result, Duration: dur, Error: err}
-		runs = append(runs, run)
-
-		// After Provision succeeds, ensure APPROTECT is disabled for subsequent phases.
-		// Firmware hex often contains UICR entries that re-enable APPROTECT on boot.
+		// After Provision succeeds, propagate identity to subsequent phases.
 		if info.ID == "provision" && err == nil && result != nil && result.Verdict() == "PASS" {
-			serial := result.Meta["provision_serial"]
-			if serial != "" {
-				ensureDebugAccessAfterProvision(ctx, serial)
+			if uid, ok := result.Meta["chip_uid"]; ok && uid != "" {
+				ctx.PipelineChipUID = uid
+			}
+			if sn, ok := result.Meta["provision_serial"]; ok && sn != "" {
+				ctx.PipelineSerial = sn
 			}
 		}
+
+		// UICR end-of-phase gate: verify serial is present after every non-provision phase.
+		// Skip when phase enables APPROTECT — J-Link can't read UICR, and Re-Provision handles it next.
+		if info.ID != "provision" && !info.CausesAPROTECT && err == nil && result != nil && result.Verdict() == "PASS" && ctx.JLink != "" {
+			gate := VerifyUICRGate(ctx.JLink, ctx.PipelineSerial)
+			result.Results = append(result.Results, gate)
+			if gate.Verdict == "FAIL" {
+				err = fmt.Errorf("UICR gate: %s", gate.Detail)
+			}
+		}
+
+		run := phaseRunResult{Info: info, Result: result, Duration: dur, Error: err}
+		runs = append(runs, run)
 
 		if err != nil || (result != nil && result.Verdict() == "FAIL") {
 			allPass = false
@@ -640,6 +675,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			}
 		}
 		fmt.Println()
+		prevInfo = info
 	}
 
 	// Add SKIP entries for remaining phases (only those not already run)
@@ -1028,43 +1064,6 @@ Examples:
   %[1]s system run --phone --ble native    # System test: phone speaker + camera, host BLE
   %[1]s doctor                             # Scan all prerequisites + instruments
 `, binaryName)
-}
-
-// ensureDebugAccessAfterProvision unconditionally recovers the device after
-// Provision to disable APPROTECT, then restores the UICR serial. Firmware hex
-// files include UICR entries that re-enable APPROTECT on boot — the timing of
-// enforcement is unpredictable, so we always recover rather than trying to
-// detect whether APPROTECT is active.
-func ensureDebugAccessAfterProvision(ctx *RunContext, serial string) {
-	jlink := ctx.JLink
-	if jlink == "" {
-		detected, err := DetectJLink()
-		if err != nil {
-			return
-		}
-		jlink = detected
-	}
-
-	fmt.Println("\n  [pipeline] Recovering device to ensure debug access for subsequent phases...")
-	KillJLink()
-
-	// Only recover the application core. On nRF5340, ERASEALL via any core's
-	// CTRL-AP erases flash+UICR for BOTH cores. Recovering the net core after
-	// the app core would re-erase the app core's UICR, destroying our serial.
-	// The net core's APPROTECT is handled by FlashDevice's per-core fallback.
-	out, err := RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", "CP_APPLICATION", "--snr", jlink)
-	KillJLink()
-	if err != nil {
-		fmt.Printf("  [pipeline] WARNING: recover failed: %v\n%s\n", err, out)
-		return
-	}
-
-	fmt.Printf("  [pipeline] Restoring UICR serial: %s\n", serial)
-	if err := WriteUICRSerial(jlink, serial); err != nil {
-		fmt.Printf("  [pipeline] WARNING: restore serial failed: %v\n", err)
-		return
-	}
-	fmt.Println("  [pipeline] Debug access restored, UICR serial verified")
 }
 
 func cleanupJLinkProcesses() {

@@ -119,7 +119,7 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 
 	preserve := len(preserveUICR) > 0 && preserveUICR[0]
 	if !preserve && doRecover {
-		if provisioned := checkProvisionedUICR(serial); provisioned {
+		if provisioned := hasUICRCache(serial); provisioned {
 			fmt.Println("  Device has provisioned serial in UICR — auto-switching to --sectorerase")
 			preserve = true
 			doRecover = false
@@ -157,19 +157,9 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 	eraseFlag := "--chiperase"
 	if preserve {
 		eraseFlag = "--sectorerase"
-		fmt.Println("  Using --sectorerase (preserving UICR serial from provisioning)")
+		fmt.Println("  Using --sectorerase (preserving UICR cache)")
 	}
 
-	// If preserving UICR, save serial before flash in case we need to restore
-	var savedSerial string
-	if preserve {
-		savedSerial = ReadUICRSerial(serial)
-		if savedSerial != "" {
-			fmt.Printf("  Saved UICR serial: %s (will restore if recover needed)\n", savedSerial)
-		}
-	}
-
-	recoveredForAPROTECT := false
 	for _, t := range targets {
 		fmt.Printf("Flashing %s core...\n", t.label)
 		var flashErr error
@@ -199,10 +189,7 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 					if recoverErr != nil {
 						return fmt.Errorf("recover for APPROTECT: %w\nOutput: %s", recoverErr, recoverOut)
 					}
-					// nRF5340 ERASEALL via any core's CTRL-AP erases flash+UICR for
-					// BOTH cores, so no separate net core recovery is needed.
-					recoveredForAPROTECT = true
-					// Flash with chiperase now (UICR already saved, will restore after)
+					fmt.Println("  UICR cache cleared by recovery (identity preserved in platform DB)")
 					out2, err2 := RunNrfjprog("--program", t.hex, "-f", "NRF53",
 						"--coprocessor", t.coproc, "--chiperase", "--verify", "--snr", serial)
 					if err2 != nil && !strings.Contains(out2, "Verify successful") {
@@ -230,20 +217,10 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 			}
 		}
 		if flashErr != nil {
-			return fmt.Errorf("%w\n\n  UICR-safe flash failed after %d attempts.\n"+
-				"  The device serial would be lost with --chiperase.\n"+
+			return fmt.Errorf("%w\n\n  Flash failed after %d attempts.\n"+
 				"  Re-seat the J-Link probe and try again.", flashErr, maxAttempts)
 		}
 		KillJLink()
-	}
-
-	// Restore UICR serial if we had to recover due to APPROTECT
-	if recoveredForAPROTECT && savedSerial != "" {
-		fmt.Printf("Restoring UICR serial: %s\n", savedSerial)
-		if err := WriteUICRSerial(serial, savedSerial); err != nil {
-			return fmt.Errorf("restore UICR serial after recover: %w", err)
-		}
-		fmt.Printf("  UICR serial restored and verified\n")
 	}
 
 	fmt.Println("Resetting device...")
@@ -258,7 +235,7 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 	return nil
 }
 
-func checkProvisionedUICR(jlinkSerial string) bool {
+func hasUICRCache(jlinkSerial string) bool {
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
 			time.Sleep(500 * time.Millisecond)

@@ -17,6 +17,12 @@ type PhaseInfo struct {
 	BinaryName   string
 	Capabilities Capabilities
 
+	// RequiresEraseAll: this phase needs --recover (ERASEALL) before flashing (e.g. Provision).
+	RequiresEraseAll bool
+	// CausesAPROTECT: this phase's firmware enables APPROTECT after boot.
+	// The orchestrator will auto-insert a re-provision step before the next phase.
+	CausesAPROTECT bool
+
 	AppHex     []byte
 	NetHex     []byte
 	GoldenJSON []byte

@@ -29,6 +29,13 @@ type RunContext struct {
 	Verbose        bool
 	ServerURL      string
 
+	// Pipeline identity propagation (set by orchestrator after Provision phase)
+	PipelineChipUID string
+	PipelineSerial  string
+
+	// Resolved identity (populated by Preflight)
+	Identity *DeviceIdentity
+
 	RunDir string
 	RunID  string
 	Meta   map[string]string
@@ -60,21 +67,22 @@ func (ctx *RunContext) Preflight() (TestResult, error) {
 		err := fmt.Errorf("no DUTIdentifier instrument — cannot verify provisioning")
 		return SetupResult("preflight", "FAIL", err.Error(), ms), err
 	}
-	id := ctx.Instruments.DUTIdentifier
 
-	if !id.IsProvisioned() {
+	identity, err := ResolveIdentity(ctx.Instruments.DUTIdentifier, ctx.PipelineChipUID, ctx.PipelineSerial)
+	if err != nil {
 		ms := int(time.Since(t0).Milliseconds())
-		err := fmt.Errorf("device must be provisioned before running this phase")
 		return SetupResult("preflight", "FAIL", err.Error(), ms), err
 	}
-	serial := id.ReadSerial()
+
+	ctx.Identity = identity
+
 	if ctx.Instruments.Programmer != nil {
 		ctx.Instruments.Programmer.Reset()
 	}
 	ms := int(time.Since(t0).Milliseconds())
 	return SetupMeasured("preflight", "PASS",
 		ms, 0, 10000, "ms",
-		fmt.Sprintf("Device provisioned — %s (J-Link: %s)", serial, ctx.JLink),
+		fmt.Sprintf("Device %s — %s (via %s, J-Link: %s)", identity.ChipUID, identity.Serial, identity.Source, ctx.JLink),
 		ms), nil
 }
 

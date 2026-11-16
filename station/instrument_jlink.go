@@ -163,8 +163,8 @@ func (d *JLinkDUTIdentifier) ReadFICR() HardwareIDs {
 	return ReadFICRInfo(d.serial)
 }
 
-func (d *JLinkDUTIdentifier) IsProvisioned() bool {
-	return checkProvisionedUICR(d.serial)
+func (d *JLinkDUTIdentifier) HasUICRCache() bool {
+	return hasUICRCache(d.serial)
 }
 
 // JLinkUART implements UARTTransport using J-Link VCOM.

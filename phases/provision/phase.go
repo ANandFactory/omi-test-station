@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"omi-test-station/station"
 )
@@ -31,6 +32,7 @@ func (p *provisionPhase) Info() station.PhaseInfo {
 			Programmer:    station.Required,
 			DUTIdentifier: station.Required,
 		},
+		RequiresEraseAll: true,
 	}
 }
 
@@ -59,6 +61,18 @@ func (p *provisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult, err
 	result.Results = append(result.Results, testResults...)
 	if err != nil {
 		return result, err
+	}
+
+	// Cache the provisioned identity locally for FICR-first lookup
+	if chipUID := meta["chip_uid"]; chipUID != "" {
+		if serial := meta["provision_serial"]; serial != "" {
+			station.SaveCachedDevice(station.CachedDevice{
+				ChipUID:    chipUID,
+				Serial:     serial,
+				DeviceUUID: meta["device_uuid"],
+				CachedAt:   time.Now().UTC().Format(time.RFC3339),
+			})
+		}
 	}
 
 	return result, nil

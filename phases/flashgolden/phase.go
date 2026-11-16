@@ -30,7 +30,8 @@ func (p *flashGoldenPhase) Info() station.PhaseInfo {
 		Purpose:    "Flash Golden — Production Firmware Flash",
 		BinaryName: "omi-flash-golden",
 		Capabilities: station.Capabilities{
-			Programmer: station.Required,
+			Programmer:    station.Required,
+			DUTIdentifier: station.Required,
 		},
 		AppHex:     appHex,
 		NetHex:     netHex,
@@ -47,7 +48,13 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 
 	ctx.DetectJLinkIfNeeded()
 
-	// Need to set firmware for hash verification
+	// Preflight: verify device identity via FICR + platform chain
+	preflight, err := ctx.Preflight()
+	result.Results = append(result.Results, preflight)
+	if err != nil {
+		return result, err
+	}
+
 	station.SetFirmware(info.AppHex, info.NetHex)
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
@@ -65,17 +72,6 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 		fwSizeKB, 1, 2048, "KB",
 		fmt.Sprintf("SHA256 match (app=%s net=%s)", station.AppHash, station.NetHash),
 		0))
-
-	preFlashSerial := ""
-	if ctx.JLink != "" {
-		t0read := time.Now()
-		preFlashSerial = station.ReadUICRSerial(ctx.JLink)
-		readMs := int(time.Since(t0read).Milliseconds())
-		result.Results = append(result.Results, station.SetupMeasured("uicr_read_pre", "PASS",
-			readMs, 0, 5000, "ms",
-			fmt.Sprintf("Pre-flash UICR serial: %s (read in %dms)", preFlashSerial, readMs),
-			readMs))
-	}
 
 	fmt.Printf("Flashing golden production firmware...\n")
 	flashArgs := []string{"--preserve-uicr", "--no-recover"}
@@ -119,30 +115,22 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 		})
 	}
 
+	// UICR cache check — informational only, not a pass/fail gate
 	if ctx.JLink != "" {
 		uicrStart := time.Now()
 		postFlashSerial := station.ReadUICRSerial(ctx.JLink)
 		uicrMs := int(time.Since(uicrStart).Milliseconds())
-		if postFlashSerial != "" && postFlashSerial == preFlashSerial {
+		if postFlashSerial != "" {
 			result.Results = append(result.Results, station.TestResult{
-				TestID: "uicr_preserved", Verdict: "PASS",
-				Measured: postFlashSerial, LowerLimit: preFlashSerial, UpperLimit: preFlashSerial,
-				Comparator: "EQ", Units: "serial", DurationMs: uicrMs,
-				Detail: "UICR provisioned serial intact after golden flash",
-			})
-		} else if postFlashSerial != "" {
-			result.Results = append(result.Results, station.TestResult{
-				TestID: "uicr_preserved", Verdict: "FAIL",
-				Measured: postFlashSerial, LowerLimit: preFlashSerial, UpperLimit: preFlashSerial,
-				Comparator: "EQ", Units: "serial", DurationMs: uicrMs,
-				Detail: fmt.Sprintf("UICR serial changed: %s → %s", preFlashSerial, postFlashSerial),
+				TestID: "uicr_cache", Verdict: "PASS",
+				Measured: postFlashSerial, Units: "serial", DurationMs: uicrMs,
+				Detail: "UICR serial cache intact after golden flash",
 			})
 		} else {
 			result.Results = append(result.Results, station.TestResult{
-				TestID: "uicr_preserved", Verdict: "FAIL",
-				Measured: "empty", LowerLimit: preFlashSerial, UpperLimit: preFlashSerial,
-				Comparator: "EQ", Units: "serial", DurationMs: uicrMs,
-				Detail: "UICR serial lost — device must be re-provisioned",
+				TestID: "uicr_cache", Verdict: "PASS",
+				Measured: "empty", Units: "serial", DurationMs: uicrMs,
+				Detail: "UICR cache empty (identity preserved in platform DB)",
 			})
 		}
 	}
@@ -152,4 +140,3 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 
 func (p *flashGoldenPhase) Doctor() {
 }
-

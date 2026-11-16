@@ -28,11 +28,13 @@ func (p *systemPhase) Info() station.PhaseInfo {
 		Purpose:    "System — BLE Feature Tests + OTA Validation",
 		BinaryName: "omi-system",
 		Capabilities: station.Capabilities{
-			Programmer:  station.Required,
-			BLE:         station.Required,
-			AudioOutput: station.Required,
-			Camera:      station.Optional,
+			Programmer:    station.Required,
+			DUTIdentifier: station.Required,
+			BLE:           station.Required,
+			AudioOutput:   station.Required,
+			Camera:        station.Optional,
 		},
+		CausesAPROTECT: true,
 	}
 }
 
@@ -44,6 +46,12 @@ func (p *systemPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error)
 	}
 
 	ctx.DetectJLinkIfNeeded()
+
+	preflight, err := ctx.Preflight()
+	result.Results = append(result.Results, preflight)
+	if err != nil {
+		return result, err
+	}
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
 		return result, fmt.Errorf("create run dir: %w", err)
