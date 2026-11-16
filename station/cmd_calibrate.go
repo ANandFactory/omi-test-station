@@ -5,8 +5,14 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	_ "image/jpeg"
 	"math"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -55,13 +61,9 @@ func CmdCalibrate(args []string) error {
 	offsetY := det.CenterY - float64(det.ImageH)/2
 	offsetMM := math.Sqrt(offsetX*offsetX+offsetY*offsetY) * det.ScaleMM()
 
-	fmt.Printf("\n  Board:  (%.0f, %.0f) r=%.0fpx  %.1fmm diameter\n",
-		det.CenterX, det.CenterY, det.Radius, det.DiameterPx()*det.ScaleMM())
-	fmt.Printf("  Offset: %.0fpx (%.1fmm) from image center\n",
-		math.Sqrt(offsetX*offsetX+offsetY*offsetY), offsetMM)
-
-	if math.Abs(offsetX) > 20 || math.Abs(offsetY) > 20 {
-		dirs := ""
+	centered := math.Abs(offsetX) <= 20 && math.Abs(offsetY) <= 20
+	var dirs string
+	if !centered {
 		if offsetY > 20 {
 			dirs += "UP "
 		} else if offsetY < -20 {
@@ -72,7 +74,21 @@ func CmdCalibrate(args []string) error {
 		} else if offsetX < -20 {
 			dirs += "RIGHT "
 		}
-		fmt.Printf("  Adjust: move camera %s(offset: %.0f, %.0f px)\n", dirs, offsetX, offsetY)
+		dirs = strings.TrimSpace(dirs)
+	}
+
+	annPath := strings.TrimSuffix(capturePath, ".jpg") + "_annotated.jpg"
+	if err := annotateCalibrateCapture(capturePath, annPath, det, centered, dirs); err == nil {
+		fmt.Printf("  Annotated: %s\n", annPath)
+	}
+
+	fmt.Printf("\n  Board:  (%.0f, %.0f) r=%.0fpx  %.1fmm diameter\n",
+		det.CenterX, det.CenterY, det.Radius, det.DiameterPx()*det.ScaleMM())
+	fmt.Printf("  Offset: %.0fpx (%.1fmm) from image center\n",
+		math.Sqrt(offsetX*offsetX+offsetY*offsetY), offsetMM)
+
+	if !centered {
+		fmt.Printf("  Adjust: move camera %s (offset: %.0f, %.0f px)\n", dirs, offsetX, offsetY)
 	} else {
 		fmt.Printf("  Centered: within 20px tolerance\n")
 	}
@@ -161,6 +177,91 @@ func detectBoardViaAPI(imagePath string) (*BoardDetection, error) {
 			AccumThreshold: cal.AccumThreshold,
 		},
 	}, nil
+}
+
+func annotateCalibrateCapture(rawPath, annPath string, det *BoardDetection, centered bool, dirs string) error {
+	frame, err := loadJPEG(rawPath)
+	if err != nil {
+		return err
+	}
+	b := frame.Bounds()
+	dst := image.NewRGBA(b)
+	draw.Draw(dst, b, frame, b.Min, draw.Src)
+
+	cx := int(det.CenterX)
+	cy := int(det.CenterY)
+	r := int(det.Radius)
+	imgCX := b.Dx() / 2
+	imgCY := b.Dy() / 2
+
+	// Board circle (green)
+	drawCircleOnImage(dst, cx, cy, r, color.RGBA{0, 255, 0, 200}, 3)
+
+	// Board center crosshair (green)
+	for i := -15; i <= 15; i++ {
+		setPixelSafe(dst, cx+i, cy, color.RGBA{0, 255, 0, 255})
+		setPixelSafe(dst, cx, cy+i, color.RGBA{0, 255, 0, 255})
+	}
+
+	// Image center crosshair (white)
+	for i := -25; i <= 25; i++ {
+		for t := -1; t <= 1; t++ {
+			setPixelSafe(dst, imgCX+i, imgCY+t, color.RGBA{255, 255, 255, 200})
+			setPixelSafe(dst, imgCX+t, imgCY+i, color.RGBA{255, 255, 255, 200})
+		}
+	}
+
+	// Offset line from image center to board center (red if not centered, green if centered)
+	lineColor := color.RGBA{255, 60, 60, 220}
+	if centered {
+		lineColor = color.RGBA{0, 200, 0, 220}
+	}
+	drawLine(dst, imgCX, imgCY, cx, cy, lineColor, 2)
+
+	// Verdict bar at top
+	barH := b.Dy() / 40
+	if barH < 10 {
+		barH = 10
+	}
+	barColor := color.RGBA{0, 180, 0, 220}
+	if !centered {
+		barColor = color.RGBA{220, 160, 0, 220}
+	}
+	if det.Confidence < 0.4 {
+		barColor = color.RGBA{200, 0, 0, 220}
+	}
+	draw.Draw(dst, image.Rect(0, 0, b.Dx(), barH), &image.Uniform{barColor}, image.Point{}, draw.Over)
+
+	return SaveAnnotatedJPEG(dst, annPath)
+}
+
+func drawLine(dst *image.RGBA, x0, y0, x1, y1 int, c color.RGBA, thickness int) {
+	dx := math.Abs(float64(x1 - x0))
+	dy := math.Abs(float64(y1 - y0))
+	steps := int(math.Max(dx, dy))
+	if steps == 0 {
+		return
+	}
+	for i := 0; i <= steps; i++ {
+		t := float64(i) / float64(steps)
+		px := int(float64(x0) + t*float64(x1-x0))
+		py := int(float64(y0) + t*float64(y1-y0))
+		for tx := -thickness / 2; tx <= thickness/2; tx++ {
+			for ty := -thickness / 2; ty <= thickness/2; ty++ {
+				setPixelSafe(dst, px+tx, py+ty, c)
+			}
+		}
+	}
+}
+
+func loadJPEG(path string) (image.Image, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	return img, err
 }
 
 func resolveCalibrateCamera(cameraFlag, phoneFlag string) Camera {
