@@ -146,7 +146,7 @@ class CameraCapture(val context: Context) {
         Log.i(TAG, "Preview started — AF/AE metering center, torch=${torchEnabled}, ev=$exposureCompensation")
     }
 
-    fun setExposureCompensation(ev: Int) {
+    fun applyExposureCompensation(ev: Int) {
         exposureCompensation = ev
         val camera = cameraDevice ?: return
         val session = captureSession ?: return

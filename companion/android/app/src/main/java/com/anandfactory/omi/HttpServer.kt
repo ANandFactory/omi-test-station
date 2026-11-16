@@ -291,7 +291,7 @@ class HttpServer(
                     val ev = query["ev"]?.toIntOrNull()
                     val prevEv = cameraCapture.exposureCompensation
                     if (ev != null && ev != prevEv) {
-                        cameraCapture.setExposureCompensation(ev)
+                        cameraCapture.applyExposureCompensation(ev)
                         Thread.sleep(500)
                     }
                     if (torch && !cameraCapture.torchEnabled) {
@@ -304,7 +304,7 @@ class HttpServer(
                         cameraCapture.setTorch(false)
                     }
                     if (ev != null && ev != prevEv) {
-                        cameraCapture.setExposureCompensation(prevEv)
+                        cameraCapture.applyExposureCompensation(prevEv)
                     }
                     val jpegBytes = java.io.File(internalPath).readBytes()
                     BinaryResponse(200, "image/jpeg", jpegBytes)
