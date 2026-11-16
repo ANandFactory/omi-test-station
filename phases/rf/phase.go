@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"omi-test-station/station"
@@ -173,19 +172,7 @@ func enableBLEAdvertising(port string, baud int) {
 	if port == "" {
 		return
 	}
-	if runtime.GOOS == "darwin" {
-		pyScript := fmt.Sprintf(`
-import serial, time
-s = serial.Serial(%q, %d, timeout=5)
-time.sleep(0.5)
-s.read(s.in_waiting)
-s.write(b'ble on\r\n')
-time.sleep(2)
-s.read(s.in_waiting)
-s.close()
-`, port, baud)
-		exec.Command("python3", "-I", "-c", pyScript).Run()
-	}
+	station.SendUARTCommand(port, baud, "ble on")
 }
 
 func parseBLESuiteResults(wats map[string]interface{}) []station.TestResult {

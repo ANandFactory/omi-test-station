@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -114,207 +114,33 @@ type Gate struct {
 	Verdict string `json:"verdict"`
 }
 
-
-
-func runPhaseTestPyUART(port string, baud, timeoutSecs int, cfg UARTConfig) ([]string, []TestResult, map[string]string, error) {
-	if len(cfg.Commands) == 0 {
-		return nil, nil, nil, fmt.Errorf("no UART commands configured")
-	}
-	cmd := cfg.Commands[0]
-	fmt.Printf("Sending: %s\n", cmd)
-
-	pyScript := fmt.Sprintf(`
-import serial, time, sys
-print("[pyuart] opening %s @ %d", file=sys.stderr, flush=True)
-try:
-    s = serial.Serial(%q, %d, timeout=5)
-except Exception as e:
-    print(f"[pyuart] OPEN FAILED: {e}", file=sys.stderr, flush=True)
-    sys.exit(1)
-print("[pyuart] port open, sending command", file=sys.stderr, flush=True)
-time.sleep(0.5)
-s.read(s.in_waiting)
-s.write(b'\r\n')
-time.sleep(0.3)
-s.read(s.in_waiting)
-s.write((%q + '\n').encode())
-deadline = time.time() + %d
-total_bytes = 0
-while time.time() < deadline:
-    chunk = s.read(4096)
-    if chunk:
-        total_bytes += len(chunk)
-        sys.stdout.buffer.write(chunk)
-        sys.stdout.buffer.flush()
-        if b'%s' in chunk:
-            break
-    else:
-        time.sleep(0.1)
-print(f"[pyuart] done, {total_bytes} bytes read", file=sys.stderr, flush=True)
-s.close()
-`, port, baud, port, baud, cmd, timeoutSecs, cfg.EndPrefix)
-
-	pyCmd := exec.Command("python3", "-I", "-c", pyScript)
-	stdout, err := pyCmd.StdoutPipe()
+// SendUARTCommand opens a serial port, sends a single command, waits for any response, and closes.
+func SendUARTCommand(port string, baud int, cmd string) error {
+	mode := &serial.Mode{BaudRate: baud}
+	ser, err := serial.Open(port, mode)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("pyuart pipe: %w", err)
+		return fmt.Errorf("open %s: %w", port, err)
 	}
-	pyCmd.Stderr = os.Stderr
-	if err := pyCmd.Start(); err != nil {
-		return nil, nil, nil, fmt.Errorf("pyuart start: %w", err)
+	defer ser.Close()
+
+	if runtime.GOOS == "darwin" {
+		ser.SetDTR(false)
+		ser.SetRTS(false)
+	} else {
+		ser.SetDTR(true)
+		ser.SetRTS(true)
 	}
+	ser.SetReadTimeout(2 * time.Second)
 
-	var rawLines []string
-	var results []TestResult
-	meta := map[string]string{}
-	started := false
-	reader := bufio.NewReader(stdout)
+	time.Sleep(500 * time.Millisecond)
+	buf := make([]byte, 4096)
+	ser.Read(buf)
 
-	for {
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			break
-		}
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		rawLines = append(rawLines, line)
+	ser.Write([]byte(cmd + "\r\n"))
+	time.Sleep(2 * time.Second)
+	ser.Read(buf)
 
-		if cfg.StartMark != "" && line == cfg.StartMark {
-			started = true
-			continue
-		}
-		if cfg.EndPrefix != "" && strings.HasPrefix(line, cfg.EndPrefix) {
-			break
-		}
-		if !started && cfg.StartMark != "" {
-			continue
-		}
-		if strings.HasPrefix(line, "RESULT|") {
-			if r, ok := parseResultLine(line); ok {
-				results = append(results, r)
-			}
-		} else if cfg.MetaPrefix != "" && strings.HasPrefix(line, cfg.MetaPrefix) {
-			meta = parseMetaLine(line)
-		}
-	}
-
-	pyCmd.Wait()
-	return rawLines, results, meta, nil
-}
-
-// runPhaseTestPyUARTMulti handles multi-command UART tests on macOS with optional audio.
-// Sends each command via a separate pyUART subprocess, playing audio via the AudioOutput
-// instrument when AudioMap matches. Needed for acoustic/SLT phases on Mac Mini.
-func runPhaseTestPyUARTMulti(port string, baud, timeoutSecs int, cfg UARTConfig, audio AudioOutput) ([]string, []TestResult, map[string]string, error) {
-	if len(cfg.Commands) == 0 {
-		return nil, nil, nil, fmt.Errorf("no UART commands configured")
-	}
-
-	var allRawLines []string
-	var allResults []TestResult
-	meta := map[string]string{}
-
-	perCmdTimeout := timeoutSecs / len(cfg.Commands)
-	if perCmdTimeout < 30 {
-		perCmdTimeout = 30
-	}
-
-	for _, cmd := range cfg.Commands {
-		var player *AudioPlayer
-		if cfg.AudioMap != nil {
-			for prefix, ap := range cfg.AudioMap {
-				if strings.HasPrefix(cmd, prefix) {
-					fmt.Printf("  Playing %s...\n", ap.Name)
-					p, err := StartAudioWithInstrument(ap, audio)
-					if err != nil {
-						fmt.Printf("  WARNING: audio playback failed: %v\n", err)
-					} else {
-						player = p
-						time.Sleep(500 * time.Millisecond)
-					}
-					break
-				}
-			}
-		}
-
-		fmt.Printf("Sending: %s\n", cmd)
-		pyScript := fmt.Sprintf(`
-import serial, time, sys
-s = serial.Serial(%q, %d, timeout=5)
-time.sleep(0.3)
-s.read(s.in_waiting)
-s.write((%q + '\n').encode())
-deadline = time.time() + %d
-while time.time() < deadline:
-    chunk = s.read(4096)
-    if chunk:
-        sys.stdout.buffer.write(chunk)
-        sys.stdout.buffer.flush()
-        if b'RESULT|' in chunk:
-            time.sleep(0.5)
-            rest = s.read(s.in_waiting)
-            if rest:
-                sys.stdout.buffer.write(rest)
-                sys.stdout.buffer.flush()
-            break
-    else:
-        time.sleep(0.1)
-s.close()
-`, port, baud, cmd, perCmdTimeout)
-
-		pyCmd := exec.Command("python3", "-I", "-c", pyScript)
-		stdout, err := pyCmd.StdoutPipe()
-		if err != nil {
-			if player != nil {
-				player.Stop()
-			}
-			return allRawLines, allResults, meta, fmt.Errorf("pyuart pipe: %w", err)
-		}
-		pyCmd.Stderr = os.Stderr
-		if err := pyCmd.Start(); err != nil {
-			if player != nil {
-				player.Stop()
-			}
-			return allRawLines, allResults, meta, fmt.Errorf("pyuart start: %w", err)
-		}
-
-		reader := bufio.NewReader(stdout)
-		for {
-			line, err := reader.ReadString('\n')
-			if err != nil {
-				break
-			}
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			allRawLines = append(allRawLines, line)
-
-			resultLine := line
-			if idx := strings.Index(line, "RESULT|"); idx >= 0 {
-				resultLine = line[idx:]
-			}
-			if strings.HasPrefix(resultLine, "RESULT|") {
-				if r, ok := parseResultLine(resultLine); ok {
-					allResults = append(allResults, r)
-				}
-			} else if cfg.MetaPrefix != "" && strings.HasPrefix(line, cfg.MetaPrefix) {
-				meta = parseMetaLine(line)
-			}
-		}
-
-		pyCmd.Wait()
-
-		if player != nil {
-			player.Stop()
-		}
-
-		time.Sleep(500 * time.Millisecond)
-	}
-
-	return allRawLines, allResults, meta, nil
+	return nil
 }
 
 func runPhaseTestDirect(port string, baud, timeoutSecs int, cfg UARTConfig, audio AudioOutput) ([]string, []TestResult, map[string]string, error) {
@@ -325,8 +151,14 @@ func runPhaseTestDirect(port string, baud, timeoutSecs int, cfg UARTConfig, audi
 	}
 	defer ser.Close()
 
-	ser.SetDTR(true)
-	ser.SetRTS(true)
+	// macOS J-Link VCOM: DTR/RTS must be false to avoid resetting nRF53
+	if runtime.GOOS == "darwin" {
+		ser.SetDTR(false)
+		ser.SetRTS(false)
+	} else {
+		ser.SetDTR(true)
+		ser.SetRTS(true)
+	}
 	ser.SetReadTimeout(2 * time.Second)
 
 	buf := make([]byte, 4096)

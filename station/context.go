@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
+
+	"go.bug.st/serial"
 )
 
 type RunContext struct {
@@ -172,43 +172,45 @@ func (ctx *RunContext) WaitForUARTShell(maxWait time.Duration) error {
 	}
 	fmt.Printf("  Waiting for UART shell on %s...\n", ctx.UARTPort)
 	t0 := time.Now()
+	deadline := t0.Add(maxWait)
+	attempt := 0
 
-	pyScript := fmt.Sprintf(`
-import serial, time, sys
-port = %q
-baud = %d
-deadline = time.time() + %f
-attempt = 0
-while time.time() < deadline:
-    attempt += 1
-    try:
-        s = serial.Serial(port, baud, timeout=1)
-        s.dtr = False
-        s.rts = False
-        time.sleep(0.2)
-        s.read(s.in_waiting)
-        s.write(b'\r\n')
-        time.sleep(0.3)
-        resp = s.read(s.in_waiting)
-        s.close()
-        if len(resp) > 0:
-            print(f"ready after {attempt} attempts ({time.time()-deadline+%f:.1f}s)")
-            sys.exit(0)
-    except Exception:
-        pass
-    time.sleep(0.5)
-print(f"no response after {attempt} attempts", file=sys.stderr)
-sys.exit(1)
-`, ctx.UARTPort, ctx.Baud, maxWait.Seconds(), maxWait.Seconds())
+	for time.Now().Before(deadline) {
+		attempt++
+		func() {
+			mode := &serial.Mode{BaudRate: ctx.Baud}
+			ser, err := serial.Open(ctx.UARTPort, mode)
+			if err != nil {
+				return
+			}
+			defer ser.Close()
 
-	out, err := exec.Command("python3", "-I", "-c", pyScript).CombinedOutput()
-	elapsed := time.Since(t0)
-	if err != nil {
-		fmt.Printf("  UART shell not ready after %s\n", elapsed.Truncate(time.Millisecond))
-		return fmt.Errorf("UART shell not ready after %s", maxWait)
+			ser.SetDTR(false)
+			ser.SetRTS(false)
+			ser.SetReadTimeout(1 * time.Second)
+
+			time.Sleep(200 * time.Millisecond)
+			buf := make([]byte, 4096)
+			ser.Read(buf)
+
+			ser.Write([]byte("\r\n"))
+			time.Sleep(300 * time.Millisecond)
+			n, _ := ser.Read(buf)
+			if n > 0 {
+				elapsed := time.Since(t0)
+				fmt.Printf("  UART shell ready after %d attempts (%.1fs)\n", attempt, elapsed.Seconds())
+				deadline = time.Time{}
+			}
+		}()
+		if deadline.IsZero() {
+			return nil
+		}
+		time.Sleep(500 * time.Millisecond)
 	}
-	fmt.Printf("  UART shell %s\n", strings.TrimSpace(string(out)))
-	return nil
+
+	elapsed := time.Since(t0)
+	fmt.Printf("  UART shell not ready after %s\n", elapsed.Truncate(time.Millisecond))
+	return fmt.Errorf("UART shell not ready after %s", maxWait)
 }
 
 func (ctx *RunContext) ReprobeUART() error {
@@ -226,14 +228,7 @@ func (ctx *RunContext) ReprobeUART() error {
 }
 
 func (ctx *RunContext) RunUARTTest(cfg UARTConfig) ([]string, []TestResult, map[string]string, error) {
-	audio := ctx.Instruments.Audio
-	if runtime.GOOS == "darwin" {
-		if len(cfg.Commands) > 1 && len(cfg.AudioMap) > 0 {
-			return runPhaseTestPyUARTMulti(ctx.UARTPort, ctx.Baud, ctx.Timeout, cfg, audio)
-		}
-		return runPhaseTestPyUART(ctx.UARTPort, ctx.Baud, ctx.Timeout, cfg)
-	}
-	return runPhaseTestDirect(ctx.UARTPort, ctx.Baud, ctx.Timeout, cfg, audio)
+	return runPhaseTestDirect(ctx.UARTPort, ctx.Baud, ctx.Timeout, cfg, ctx.Instruments.Audio)
 }
 
 func (ctx *RunContext) ExtractScripts(fsys embed.FS, prefix string) (string, func(), error) {
