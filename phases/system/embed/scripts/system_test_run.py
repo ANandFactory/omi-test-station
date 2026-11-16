@@ -7,6 +7,7 @@ time sync, battery) and saves full results with UART logs and BLE capture data.
 Usage:
     python3 system_test_run.py [--run-id RUN_ID] [--fw-version 3.0.21]
 """
+
 import argparse
 import asyncio
 import base64
@@ -94,7 +95,7 @@ RAW_AUDIO_TIMESTAMP_BYTES = 4
 MAX_WRITE_SIZE = 440
 RAW_AUDIO_PACKET_BYTES = RAW_AUDIO_TIMESTAMP_BYTES + MAX_WRITE_SIZE
 
-OMI_FEATURE_OFFLINE_STORAGE = (1 << 6)
+OMI_FEATURE_OFFLINE_STORAGE = 1 << 6
 
 REFERENCE_KEYWORDS = ["goal", "personal computers", "proud", "family", "friends", "ship"]
 
@@ -107,11 +108,13 @@ def _start_audio_playback(wav_path):
     if AUDIO_BACKEND == "android" and OMI_BINARY:
         return subprocess.Popen(
             [OMI_BINARY, "play-audio", wav_path],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
     return subprocess.Popen(
         ["afplay", wav_path],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
 
 
@@ -123,7 +126,8 @@ def _stop_audio_playback(proc):
         if AUDIO_BACKEND == "android" and OMI_BINARY:
             subprocess.run(
                 [OMI_BINARY, "stop-audio"],
-                capture_output=True, timeout=5,
+                capture_output=True,
+                timeout=5,
             )
 
 
@@ -149,7 +153,8 @@ def decode_opus_frames_to_wav(frames_data, output_path):
             wf.writeframes(pcm)
     duration = decoded * OPUS_FRAME_SAMPLES / OPUS_SAMPLE_RATE
     return {
-        "decoded": decoded, "errors": errors,
+        "decoded": decoded,
+        "errors": errors,
         "duration_s": round(duration, 2),
         "file": output_path,
         "size_bytes": os.path.getsize(output_path),
@@ -159,15 +164,33 @@ def decode_opus_frames_to_wav(frames_data, output_path):
 def _transcribe_local(wav_path, language="en"):
     """Fallback transcription using local mlx_whisper (Apple Silicon)."""
     import shutil
+
     if not shutil.which("mlx_whisper"):
-        return {"text": "", "word_count": 0, "error": "No transcription binary (OMI_BINARY not set, mlx_whisper not found)"}
+        return {
+            "text": "",
+            "word_count": 0,
+            "error": "No transcription binary (OMI_BINARY not set, mlx_whisper not found)",
+        }
     try:
         import tempfile, glob
+
         with tempfile.TemporaryDirectory() as tmpdir:
             result = subprocess.run(
-                ["mlx_whisper", wav_path, "--model", "mlx-community/whisper-small-mlx",
-                 "--language", language, "--output-format", "json", "--output-dir", tmpdir],
-                capture_output=True, text=True, timeout=120,
+                [
+                    "mlx_whisper",
+                    wav_path,
+                    "--model",
+                    "mlx-community/whisper-small-mlx",
+                    "--language",
+                    language,
+                    "--output-format",
+                    "json",
+                    "--output-dir",
+                    tmpdir,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
             )
             if result.returncode != 0:
                 return {"text": "", "word_count": 0, "error": "mlx_whisper failed: %s" % result.stderr[:200]}
@@ -188,10 +211,7 @@ def transcribe_wav(wav_path, language="en"):
     """Transcribe WAV via platform STT, falling back to local mlx_whisper."""
     if OMI_BINARY:
         try:
-            result = subprocess.run(
-                [OMI_BINARY, "transcribe", wav_path],
-                capture_output=True, text=True, timeout=60
-            )
+            result = subprocess.run([OMI_BINARY, "transcribe", wav_path], capture_output=True, text=True, timeout=60)
             if result.returncode == 0:
                 data = json.loads(result.stdout)
                 text = data.get("text", "").strip()
@@ -226,8 +246,14 @@ def compute_wer(reference_text, hypothesis_text):
     hyp = hypothesis_text.lower().split()
     n, m = len(ref), len(hyp)
     if n == 0:
-        return {"wer": 1.0 if m > 0 else 0.0, "substitutions": 0, "insertions": m, "deletions": 0,
-                "ref_words": 0, "hyp_words": m}
+        return {
+            "wer": 1.0 if m > 0 else 0.0,
+            "substitutions": 0,
+            "insertions": m,
+            "deletions": 0,
+            "ref_words": 0,
+            "hyp_words": m,
+        }
     d = [[0] * (m + 1) for _ in range(n + 1)]
     for i in range(n + 1):
         d[i][0] = i
@@ -244,15 +270,22 @@ def compute_wer(reference_text, hypothesis_text):
         if i > 0 and j > 0 and d[i][j] == d[i - 1][j - 1] + (0 if ref[i - 1] == hyp[j - 1] else 1):
             if ref[i - 1] != hyp[j - 1]:
                 subs += 1
-            i -= 1; j -= 1
+            i -= 1
+            j -= 1
         elif j > 0 and d[i][j] == d[i][j - 1] + 1:
-            ins += 1; j -= 1
+            ins += 1
+            j -= 1
         else:
-            dels += 1; i -= 1
+            dels += 1
+            i -= 1
     return {
         "wer": round(d[n][m] / n, 4),
-        "substitutions": subs, "insertions": ins, "deletions": dels,
-        "ref_words": n, "hyp_words": m, "edit_distance": d[n][m],
+        "substitutions": subs,
+        "insertions": ins,
+        "deletions": dels,
+        "ref_words": n,
+        "hyp_words": m,
+        "edit_distance": d[n][m],
     }
 
 
@@ -267,7 +300,7 @@ def keyword_breakdown(text, keywords):
         context = ""
         if found:
             for i, w in enumerate(words):
-                if kw_lower in " ".join(words[max(0, i - 1):i + 2]).lower():
+                if kw_lower in " ".join(words[max(0, i - 1) : i + 2]).lower():
                     start = max(0, i - 3)
                     end = min(len(words), i + 4)
                     context = "..." + " ".join(words[start:end]) + "..."
@@ -339,7 +372,7 @@ def parse_ring_data(raw_data):
     frames = []
     offset = 0
     while offset + RAW_AUDIO_PACKET_BYTES <= len(raw_data):
-        pkt_data = raw_data[offset + RAW_AUDIO_TIMESTAMP_BYTES:offset + RAW_AUDIO_PACKET_BYTES]
+        pkt_data = raw_data[offset + RAW_AUDIO_TIMESTAMP_BYTES : offset + RAW_AUDIO_PACKET_BYTES]
         pos = 0
         while pos < len(pkt_data) - 1:
             frame_len = pkt_data[pos]
@@ -350,7 +383,7 @@ def parse_ring_data(raw_data):
             # means the frame data belongs to the next record
             if pos + 1 + frame_len >= len(pkt_data):
                 break
-            frames.append(bytes(pkt_data[pos + 1:pos + 1 + frame_len]))
+            frames.append(bytes(pkt_data[pos + 1 : pos + 1 + frame_len]))
             pos += 1 + frame_len
         offset += RAW_AUDIO_PACKET_BYTES
     return frames
@@ -419,8 +452,12 @@ class SystemTestRun:
             for x in range(max(0, best_x - nb), min(w, best_x + nb + 1)):
                 bp = baseline_img.getpixel((x, y))
                 fp = frame_img.getpixel((x, y))
-                br_sum += bp[0]; bg_sum += bp[1]; bb_sum += bp[2]
-                fr_sum += fp[0]; fg_sum += fp[1]; fb_sum += fp[2]
+                br_sum += bp[0]
+                bg_sum += bp[1]
+                bb_sum += bp[2]
+                fr_sum += fp[0]
+                fg_sum += fp[1]
+                fb_sum += fp[2]
                 n += 1
 
         if n == 0:
@@ -453,7 +490,49 @@ class SystemTestRun:
             "delta_r": dr,
             "delta_g": dg,
             "delta_b": db,
+            "peak_x": best_x,
+            "peak_y": best_y,
         }
+
+    def _annotate_led_frame(self, baseline_path, frame_path, analysis, verdict):
+        """Draw LED detection overlay on the frame and save as _annotated.jpg."""
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            return None
+
+        img = Image.open(frame_path).convert("RGB")
+        d = ImageDraw.Draw(img)
+        w, h = img.size
+        px, py = analysis.get("peak_x", w // 2), analysis.get("peak_y", h // 2)
+        brightness = analysis.get("brightness", 0)
+        dominant = analysis.get("dominant", "?")
+
+        # Verdict bar at top
+        bar_h = max(h // 40, 8)
+        bar_color = (0, 180, 0) if verdict == "PASS" else (200, 0, 0)
+        d.rectangle([0, 0, w, bar_h], fill=bar_color)
+
+        # Circle around peak LED location
+        radius = 30
+        d.ellipse([px - radius, py - radius, px + radius, py + radius], outline=(0, 255, 0), width=3)
+
+        # Crosshair at peak
+        d.line([px - 15, py, px + 15, py], fill=(0, 255, 0), width=2)
+        d.line([px, py - 15, px, py + 15], fill=(0, 255, 0), width=2)
+
+        # Color swatch showing dominant channel
+        swatch_size = max(w // 20, 24)
+        margin = swatch_size // 3
+        sx = w - swatch_size - margin
+        sy = bar_h + margin
+        swatch_colors = {"R": (255, 0, 0), "G": (0, 255, 0), "B": (0, 100, 255)}
+        sc = swatch_colors.get(dominant, (128, 128, 128))
+        d.rectangle([sx, sy, sx + swatch_size, sy + swatch_size], fill=sc, outline=(255, 255, 255), width=2)
+
+        ann_path = frame_path.replace(".jpg", "_annotated.jpg")
+        img.save(ann_path, "JPEG", quality=85)
+        return ann_path
 
     async def test_offline_storage_prep(self):
         """Prepare offline storage — probe SD card and clear storage."""
@@ -535,8 +614,10 @@ class SystemTestRun:
             ring_status = parse_ring_status(status_data) if status_data else None
             if ring_status:
                 field2 = "unread_packets" if use_ring else "file_count"
-                print(f"  [OFFLINE] Status: {field2}={ring_status['unread_packets']}, "
-                      f"used={ring_status['used_bytes']}, free={ring_status['free_bytes']}")
+                print(
+                    f"  [OFFLINE] Status: {field2}={ring_status['unread_packets']}, "
+                    f"used={ring_status['used_bytes']}, free={ring_status['free_bytes']}"
+                )
 
             if use_ring:
                 await self._probe_ring_buffer(write_char, ack_event, ring_info_result, last_ack_status, ring_status)
@@ -608,8 +689,10 @@ class SystemTestRun:
                 print("  [OFFLINE] Ring info probe timed out (no response from firmware)")
             return
 
-        print(f"  [OFFLINE] SD ready (ring: read={probe_info['read_seq']} write={probe_info['write_seq']}, "
-              f"cap={probe_info.get('capacity_packets', '?')})")
+        print(
+            f"  [OFFLINE] SD ready (ring: read={probe_info['read_seq']} write={probe_info['write_seq']}, "
+            f"cap={probe_info.get('capacity_packets', '?')})"
+        )
         self._offline_ready = True
 
     async def _probe_multi_file(self, write_char, ack_event, file_list_result, ring_status):
@@ -628,7 +711,9 @@ class SystemTestRun:
         resp = file_list_result[0]
         if resp is None:
             if ring_status and ring_status["used_bytes"] > 0:
-                print(f"  [OFFLINE] No file list response but status shows {ring_status['used_bytes']} bytes used — SD hardware present")
+                print(
+                    f"  [OFFLINE] No file list response but status shows {ring_status['used_bytes']} bytes used — SD hardware present"
+                )
                 self._offline_ready = True
             else:
                 print("  [OFFLINE] No file list response and no data on SD — SD not available")
@@ -676,8 +761,7 @@ class SystemTestRun:
         if txn.get("text"):
             self.reference_transcription = txn
             print(f"  [REF] Full 30s: {txn['word_count']} words")
-        for label, path, attr in [("10s", SPEECH_WAV_10s, "ref_online"),
-                                   ("15s", SPEECH_WAV_15s, "ref_offline")]:
+        for label, path, attr in [("10s", SPEECH_WAV_10s, "ref_online"), ("15s", SPEECH_WAV_15s, "ref_offline")]:
             if os.path.exists(path):
                 for attempt in range(2):
                     t = transcribe_wav(path)
@@ -688,7 +772,9 @@ class SystemTestRun:
                     err = t.get("error", "empty text")
                     if attempt == 0:
                         print(f"  [REF] {label}: retry ({err})")
-                        import time; time.sleep(2)
+                        import time
+
+                        time.sleep(2)
                     else:
                         print(f"  [REF] {label}: FAILED ({err})")
         if not self.ref_online and self.reference_transcription:
@@ -725,9 +811,9 @@ class SystemTestRun:
                 subprocess.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
                 await asyncio.sleep(1)
                 subprocess.run(
-                    ["nrfjprog", "--reset", "-f", "NRF53", "--snr", JLINK_SN,
-                     "--coprocessor", "CP_APPLICATION"],
-                    capture_output=True)
+                    ["nrfjprog", "--reset", "-f", "NRF53", "--snr", JLINK_SN, "--coprocessor", "CP_APPLICATION"],
+                    capture_output=True,
+                )
                 subprocess.run(["pkill", "-9", "-f", "nrfjprog"], capture_output=True)
                 subprocess.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
                 await asyncio.sleep(3)
@@ -752,11 +838,13 @@ class SystemTestRun:
             candidates = {d.address: d for d in devices if d.name and d.name in PRODUCTION_BLE_NAMES}
         else:
             candidates = {}
+
             def cb(device, ad):
                 adv_name = getattr(ad, 'local_name', None)
                 name = adv_name or device.name
                 if name and name in PRODUCTION_BLE_NAMES:
                     candidates[device.address] = device
+
             scanner = BleakScanner(detection_callback=cb)
             await scanner.start()
             deadline = time.time() + 12
@@ -784,6 +872,7 @@ class SystemTestRun:
         and retry up to 3 times with BLE address refresh between attempts.
         """
         from ble_compat import BleakClient
+
         for attempt in range(3):
             try:
                 client = BleakClient(self.device_address, timeout=timeout)
@@ -818,6 +907,7 @@ class SystemTestRun:
         dest = os.path.join(self.run_dir, name)
         if src_path:
             import shutil
+
             shutil.copy2(src_path, dest)
         elif isinstance(data, (dict, list)):
             with open(dest, 'w') as f:
@@ -881,6 +971,7 @@ class SystemTestRun:
 
     async def test_ble_advertising(self):
         from ble_compat import BleakScanner
+
         r = TestResult(name="ble_advertising")
         t0 = time.time()
         candidates = {}
@@ -895,6 +986,7 @@ class SystemTestRun:
                     elif dev.address not in candidates:
                         rejected[dev.address] = dev.name
         else:
+
             def cb(device, advertisement_data):
                 adv_name = getattr(advertisement_data, 'local_name', None)
                 name = adv_name or device.name
@@ -943,9 +1035,12 @@ class SystemTestRun:
                 "units": "dBm",
                 "lower_limit": -90,
                 "upper_limit": 0,
-                "address": found.address, "name": found.name, "rssi": rssi,
+                "address": found.address,
+                "name": found.name,
+                "rssi": rssi,
             }
             from ble_compat import BleakClient
+
             try:
                 for _attempt in range(3):
                     self.client = BleakClient(found, timeout=30)
@@ -967,6 +1062,7 @@ class SystemTestRun:
                     found = None
                     # Re-scan to get fresh BLEDevice
                     from ble_compat import BleakScanner as _BS
+
                     _cands = {}
                     if os.environ.get("BLE_BACKEND") == "http":
                         _devs = await _BS.discover(timeout=12)
@@ -974,10 +1070,12 @@ class SystemTestRun:
                             if _d.name and _d.name in PRODUCTION_BLE_NAMES:
                                 _cands[_d.address] = _d
                     else:
+
                         def _rcb(dev, ad):
                             n = getattr(ad, 'local_name', None) or dev.name
                             if n and n in PRODUCTION_BLE_NAMES:
                                 _cands[dev.address] = dev
+
                         _sc = _BS(detection_callback=_rcb)
                         await _sc.start()
                         _dl = time.time() + 12
@@ -986,7 +1084,8 @@ class SystemTestRun:
                         await _sc.stop()
                     for _d in _cands.values():
                         if _d.name == "Omi":
-                            found = _d; break
+                            found = _d
+                            break
                     if found is None and _cands:
                         found = next(iter(_cands.values()))
                     if found is None:
@@ -1007,16 +1106,21 @@ class SystemTestRun:
         r = TestResult(name="ble_gatt_discovery")
         t0 = time.time()
         if not await self._ensure_connected():
-            r.verdict = "SKIP"; r.details = "No connection"
+            r.verdict = "SKIP"
+            r.details = "No connection"
             r.metrics = {"group": "BLE Connectivity"}
             r.duration_ms = int((time.time() - t0) * 1000)
-            self.add_result(r); return
+            self.add_result(r)
+            return
 
         try:
             expected = {
-                "audio": AUDIO_SERVICE_UUID, "settings": SETTINGS_SERVICE_UUID,
-                "features": FEATURES_SERVICE_UUID, "time_sync": TIME_SYNC_SERVICE_UUID,
-                "dis": DIS_SERVICE_UUID, "bas": BAS_SERVICE_UUID,
+                "audio": AUDIO_SERVICE_UUID,
+                "settings": SETTINGS_SERVICE_UUID,
+                "features": FEATURES_SERVICE_UUID,
+                "time_sync": TIME_SYNC_SERVICE_UUID,
+                "dis": DIS_SERVICE_UUID,
+                "bas": BAS_SERVICE_UUID,
                 "storage": STORAGE_SERVICE_UUID,
             }
             found_svcs = {}
@@ -1039,14 +1143,17 @@ class SystemTestRun:
             for svc in self.client.services:
                 svc_info = {"uuid": svc.uuid, "chars": []}
                 for ch in svc.characteristics:
-                    svc_info["chars"].append({
-                        "uuid": ch.uuid,
-                        "properties": ch.properties,
-                    })
+                    svc_info["chars"].append(
+                        {
+                            "uuid": ch.uuid,
+                            "properties": ch.properties,
+                        }
+                    )
                 gatt_dump.append(svc_info)
             self.save_artifact("gatt_services.json", gatt_dump)
         except Exception as e:
-            r.verdict = "FAIL"; r.details = str(e)
+            r.verdict = "FAIL"
+            r.details = str(e)
         r.duration_ms = int((time.time() - t0) * 1000)
         self.add_result(r)
 
@@ -1054,10 +1161,12 @@ class SystemTestRun:
         r = TestResult(name="ble_dis")
         t0 = time.time()
         if not await self._ensure_connected():
-            r.verdict = "SKIP"; r.details = "No connection"
+            r.verdict = "SKIP"
+            r.details = "No connection"
             r.metrics = {"group": "BLE Connectivity"}
             r.duration_ms = int((time.time() - t0) * 1000)
-            self.add_result(r); return
+            self.add_result(r)
+            return
 
         try:
             model = (await self.client.read_gatt_char(DIS_MODEL_UUID)).decode("utf-8").rstrip("\x00")
@@ -1073,26 +1182,33 @@ class SystemTestRun:
                 "units": "fields",
                 "lower_limit": 4,
                 "upper_limit": 4,
-                "model": model, "manufacturer": manuf, "fw_rev": fw_rev, "hw_rev": hw_rev,
+                "model": model,
+                "manufacturer": manuf,
+                "fw_rev": fw_rev,
+                "hw_rev": hw_rev,
             }
             if fw_rev:
                 self.fw_version = fw_rev
         except Exception as e:
-            r.verdict = "FAIL"; r.details = str(e)
+            r.verdict = "FAIL"
+            r.details = str(e)
             r.metrics = {"group": "BLE Connectivity"}
         r.duration_ms = int((time.time() - t0) * 1000)
         self.add_result(r)
 
     async def test_ble_audio_stream(self):
         from opus_walltime_decoder import WalltimeAudioCapture
+
         r = TestResult(name="ble_audio_stream")
         t0 = time.time()
 
         if not await self._ensure_connected():
-            r.verdict = "SKIP"; r.details = "No connection"
+            r.verdict = "SKIP"
+            r.details = "No connection"
             r.metrics = {"group": "Audio Path — Online"}
             r.duration_ms = int((time.time() - t0) * 1000)
-            self.add_result(r); return
+            self.add_result(r)
+            return
 
         capture = WalltimeAudioCapture()
         collect_s = 10
@@ -1201,18 +1317,28 @@ class SystemTestRun:
                         wer_result = compute_wer(ref["text"], txn["text"])
                         r.metrics["wer"] = wer_result
                         r.metrics["wer_ref_source"] = "10s" if self.ref_online else "30s"
-                        print(f"  [WER] {wer_result['wer']*100:.1f}% (S={wer_result['substitutions']} I={wer_result['insertions']} D={wer_result['deletions']})")
+                        print(
+                            f"  [WER] {wer_result['wer']*100:.1f}% (S={wer_result['substitutions']} I={wer_result['insertions']} D={wer_result['deletions']})"
+                        )
                     print(f"  [TRANSCRIPTION] {detail}")
                     if txn.get("text"):
                         print(f"  [TEXT] {txn['text'][:120]}...")
 
-            self.save_artifact("ble_audio_capture.json",
-                               [{"pkt_id": m["pkt_id"], "size": m["size"],
-                                 "ts_offset": round(m["ts"] - capture.capture_start, 4) if capture.capture_start else 0}
-                                for m in capture.frame_meta])
+            self.save_artifact(
+                "ble_audio_capture.json",
+                [
+                    {
+                        "pkt_id": m["pkt_id"],
+                        "size": m["size"],
+                        "ts_offset": round(m["ts"] - capture.capture_start, 4) if capture.capture_start else 0,
+                    }
+                    for m in capture.frame_meta
+                ],
+            )
 
         except Exception as e:
-            r.verdict = "FAIL"; r.details = str(e)
+            r.verdict = "FAIL"
+            r.details = str(e)
             r.metrics = {"group": "Audio Path — Online"}
             wt_r = None
             wer_result = None
@@ -1246,7 +1372,9 @@ class SystemTestRun:
             kr.verdict = "PASS" if found_count >= 2 else "FAIL"
             matched = [k["keyword"] for k in kw_detail if k["found"]]
             missed = [k["keyword"] for k in kw_detail if not k["found"]]
-            kr.details = f"Matched: {', '.join(matched) or 'none'}" + (f" | Missed: {', '.join(missed)}" if missed else "")
+            kr.details = f"Matched: {', '.join(matched) or 'none'}" + (
+                f" | Missed: {', '.join(missed)}" if missed else ""
+            )
             kr.metrics = {
                 "group": "Audio Path — Online",
                 "measured": found_count,
@@ -1267,23 +1395,28 @@ class SystemTestRun:
         t0 = time.time()
 
         if not self._offline_ready:
-            r.verdict = "FAIL"; r.details = "Offline storage not prepared (SD not available or feature disabled)"
+            r.verdict = "FAIL"
+            r.details = "Offline storage not prepared (SD not available or feature disabled)"
             r.metrics = {"group": "Audio Path — Offline"}
             r.duration_ms = int((time.time() - t0) * 1000)
-            self.add_result(r); return
+            self.add_result(r)
+            return
 
         if not is_ring_buffer_firmware(self.fw_version):
             r.verdict = "SKIP"
             r.details = f"FW {self.fw_version} uses multi-file protocol (sync requires ring-buffer FW >= 3.0.20)"
             r.metrics = {"group": "Audio Path — Offline"}
             r.duration_ms = int((time.time() - t0) * 1000)
-            self.add_result(r); return
+            self.add_result(r)
+            return
 
         if not await self._ensure_connected():
-            r.verdict = "SKIP"; r.details = "No connection"
+            r.verdict = "SKIP"
+            r.details = "No connection"
             r.metrics = {"group": "Audio Path — Offline"}
             r.duration_ms = int((time.time() - t0) * 1000)
-            self.add_result(r); return
+            self.add_result(r)
+            return
 
         try:
             write_char = None
@@ -1297,10 +1430,12 @@ class SystemTestRun:
                             read_char = ch
 
             if not write_char or not read_char:
-                r.verdict = "FAIL"; r.details = "Storage service not found after reconnect"
+                r.verdict = "FAIL"
+                r.details = "Storage service not found after reconnect"
                 r.metrics = {"group": "Audio Path — Offline"}
                 r.duration_ms = int((time.time() - t0) * 1000)
-                self.add_result(r); return
+                self.add_result(r)
+                return
 
             ack_event = asyncio.Event()
             notify_buffer = bytearray()
@@ -1350,19 +1485,25 @@ class SystemTestRun:
                     await asyncio.sleep(2)
 
             if not info:
-                r.verdict = "FAIL"; r.details = "Storage service not responding (SD may not be ready)"
+                r.verdict = "FAIL"
+                r.details = "Storage service not responding (SD may not be ready)"
                 r.metrics = {"group": "Audio Path — Offline"}
                 r.duration_ms = int((time.time() - t0) * 1000)
-                self.add_result(r); return
+                self.add_result(r)
+                return
 
             pending = info["write_seq"] - info["read_seq"]
-            print(f"  [SYNC] Ring: {pending} packets pending (capacity={info['capacity_packets']}, pkt_size={info['packet_size']})")
+            print(
+                f"  [SYNC] Ring: {pending} packets pending (capacity={info['capacity_packets']}, pkt_size={info['packet_size']})"
+            )
 
             if info["write_seq"] == info["read_seq"]:
-                r.verdict = "FAIL"; r.details = "No data recorded to SD card (ring empty after offline recording)"
+                r.verdict = "FAIL"
+                r.details = "No data recorded to SD card (ring empty after offline recording)"
                 r.metrics = {"group": "Audio Path — Offline"}
                 r.duration_ms = int((time.time() - t0) * 1000)
-                self.add_result(r); return
+                self.add_result(r)
+                return
 
             start_seq = info["read_seq"]
             read_begin_event.clear()
@@ -1375,10 +1516,12 @@ class SystemTestRun:
                 await asyncio.wait_for(sync_done_event.wait(), timeout=60)
             except asyncio.TimeoutError:
                 if len(notify_buffer) == 0:
-                    r.verdict = "FAIL"; r.details = "Storage sync timed out (no data received)"
+                    r.verdict = "FAIL"
+                    r.details = "Storage sync timed out (no data received)"
                     r.metrics = {"group": "Audio Path — Offline"}
                     r.duration_ms = int((time.time() - t0) * 1000)
-                    self.add_result(r); return
+                    self.add_result(r)
+                    return
 
             raw_bytes = bytes(notify_buffer)
             print(f"  [SYNC] Synced {len(raw_bytes):,} bytes from SD card")
@@ -1404,10 +1547,12 @@ class SystemTestRun:
             print(f"  [SYNC] Extracted {len(frames)} Opus frames from ring data")
 
             if not frames:
-                r.verdict = "FAIL"; r.details = f"Synced {len(raw_bytes)} bytes but no Opus frames extracted"
+                r.verdict = "FAIL"
+                r.details = f"Synced {len(raw_bytes)} bytes but no Opus frames extracted"
                 r.metrics = {"group": "Audio Path — Offline", "measured": 0, "units": "frames", "lower_limit": 10}
                 r.duration_ms = int((time.time() - t0) * 1000)
-                self.add_result(r); return
+                self.add_result(r)
+                return
 
             wav_path = os.path.join(self.run_dir, "offline_audio.wav")
             dec_result = decode_opus_frames_to_wav(frames, wav_path)
@@ -1432,14 +1577,18 @@ class SystemTestRun:
                 ref_text_offline = ref.get("text", "") if ref else ""
                 if ref and txn.get("text"):
                     wer_result = compute_wer(ref["text"], txn["text"])
-                    print(f"  [WER] {wer_result['wer']*100:.1f}% (S={wer_result['substitutions']} I={wer_result['insertions']} D={wer_result['deletions']})")
+                    print(
+                        f"  [WER] {wer_result['wer']*100:.1f}% (S={wer_result['substitutions']} I={wer_result['insertions']} D={wer_result['deletions']})"
+                    )
                 print(f"  [TRANSCRIPTION] {txn_detail}")
                 if txn.get("text"):
                     print(f"  [TEXT] {txn['text'][:120]}...")
 
             r.verdict = "PASS" if dec_result["decoded"] > 10 else "FAIL"
-            r.details = (f"{dec_result['decoded']} frames, {dec_result.get('duration_s',0)}s audio, "
-                         f"{len(raw_bytes):,} bytes synced")
+            r.details = (
+                f"{dec_result['decoded']} frames, {dec_result.get('duration_s',0)}s audio, "
+                f"{len(raw_bytes):,} bytes synced"
+            )
             r.metrics = {
                 "group": "Audio Path — Offline",
                 "measured": dec_result["decoded"],
@@ -1458,7 +1607,8 @@ class SystemTestRun:
             }
 
         except Exception as e:
-            r.verdict = "FAIL"; r.details = str(e)
+            r.verdict = "FAIL"
+            r.details = str(e)
             r.metrics = {"group": "Audio Path — Offline"}
             wer_result = None
             kw_detail = []
@@ -1489,7 +1639,9 @@ class SystemTestRun:
             kr.verdict = "PASS" if found_count >= 2 else "FAIL"
             matched = [k["keyword"] for k in kw_detail if k["found"]]
             missed = [k["keyword"] for k in kw_detail if not k["found"]]
-            kr.details = f"Matched: {', '.join(matched) or 'none'}" + (f" | Missed: {', '.join(missed)}" if missed else "")
+            kr.details = f"Matched: {', '.join(matched) or 'none'}" + (
+                f" | Missed: {', '.join(missed)}" if missed else ""
+            )
             kr.metrics = {
                 "group": "Audio Path — Offline",
                 "measured": found_count,
@@ -1508,10 +1660,12 @@ class SystemTestRun:
         r = TestResult(name="ble_time_sync")
         t0 = time.time()
         if not await self._ensure_connected():
-            r.verdict = "SKIP"; r.details = "No connection"
+            r.verdict = "SKIP"
+            r.details = "No connection"
             r.metrics = {"group": "System Services"}
             r.duration_ms = int((time.time() - t0) * 1000)
-            self.add_result(r); return
+            self.add_result(r)
+            return
 
         try:
             now_epoch = int(time.time())
@@ -1528,10 +1682,13 @@ class SystemTestRun:
                 "units": "seconds drift",
                 "lower_limit": 0,
                 "upper_limit": 2,
-                "written": now_epoch, "read": read_epoch, "diff_s": diff,
+                "written": now_epoch,
+                "read": read_epoch,
+                "diff_s": diff,
             }
         except Exception as e:
-            r.verdict = "FAIL"; r.details = str(e)
+            r.verdict = "FAIL"
+            r.details = str(e)
             r.metrics = {"group": "System Services"}
         r.duration_ms = int((time.time() - t0) * 1000)
         self.add_result(r)
@@ -1539,7 +1696,8 @@ class SystemTestRun:
     def _capture_camera_frame(self, output_path):
         """Capture a frame from companion camera. Returns bytes or raises."""
         import urllib.request
-        camera_url = "http://localhost:8585/camera/capture?crop=22"
+
+        camera_url = "http://localhost:8585/camera/capture?crop=30"
         req = urllib.request.urlopen(camera_url, timeout=10)
         frame_data = req.read()
         with open(output_path, "wb") as f:
@@ -1592,6 +1750,7 @@ class SystemTestRun:
                     else:
                         r.verdict = "PASS"
                         r.details = f"Blue LED detected (brightness={brightness:.0f}, dominant={dominant})"
+                    self._annotate_led_frame(baseline_path, connected_path, analysis, r.verdict)
             else:
                 r.verdict = "PASS"
                 r.details = f"Camera capture OK ({len(frame_data)} bytes), no baseline for delta analysis"
@@ -1663,6 +1822,7 @@ class SystemTestRun:
                     else:
                         r.verdict = "PASS"
                         r.details = f"Red LED detected (brightness={brightness:.0f}, dominant={dominant})"
+                    self._annotate_led_frame(baseline_path, disconnected_path, analysis, r.verdict)
             else:
                 r.verdict = "PASS"
                 r.details = f"Camera capture OK ({len(frame_data)} bytes), no baseline for delta analysis"
@@ -1790,10 +1950,12 @@ class SystemTestRun:
         r = TestResult(name="ble_battery")
         t0 = time.time()
         if not await self._ensure_connected():
-            r.verdict = "SKIP"; r.details = "No connection"
+            r.verdict = "SKIP"
+            r.details = "No connection"
             r.metrics = {"group": "System Services"}
             r.duration_ms = int((time.time() - t0) * 1000)
-            self.add_result(r); return
+            self.add_result(r)
+            return
 
         try:
             bat = (await self.client.read_gatt_char(BAS_LEVEL_UUID))[0]
@@ -1808,7 +1970,8 @@ class SystemTestRun:
                 "battery_percent": bat,
             }
         except Exception as e:
-            r.verdict = "FAIL"; r.details = str(e)
+            r.verdict = "FAIL"
+            r.details = str(e)
             r.metrics = {"group": "System Services"}
         finally:
             if self.client and self.client.is_connected:
@@ -1830,6 +1993,7 @@ class SystemTestRun:
             for fname, label in [
                 ("led_baseline.jpg", "LED Baseline (boot)"),
                 ("led_connected.jpg", "LED Connected (blue)"),
+                ("led_connected_annotated.jpg", "LED Connected (annotated)"),
             ]:
                 b64 = self._file_to_base64(fname)
                 if b64:
@@ -1838,6 +2002,7 @@ class SystemTestRun:
             for fname, label in [
                 ("led_baseline.jpg", "LED Baseline (boot)"),
                 ("led_disconnected.jpg", "LED Disconnected (red)"),
+                ("led_disconnected_annotated.jpg", "LED Disconnected (annotated)"),
             ]:
                 b64 = self._file_to_base64(fname)
                 if b64:
@@ -1919,6 +2084,7 @@ class SystemTestRun:
         self.save_artifact("system_results.json", results_payload)
 
         from station_config import station_fields, detect_device_id, device_fields
+
         stn = station_fields()
         dev = device_fields()
         dev_id = dev.get("chip_uid") or dev.get("device_id") or detect_device_id()
@@ -1938,7 +2104,9 @@ class SystemTestRun:
             "device_id": dev_id,
             "hardware_ids": hw_ids,
             "board": BOARD_NAME,
-            "firmware": f"v{self.fw_version}" if self.fw_version and not self.fw_version.startswith("MFG") else self.fw_version,
+            "firmware": (
+                f"v{self.fw_version}" if self.fw_version and not self.fw_version.startswith("MFG") else self.fw_version
+            ),
             "release_version": stn.get("release_version", f"v{self.fw_version}" if self.fw_version else ""),
             "app_hash": "",
             "host": stn["host"],
@@ -1950,7 +2118,9 @@ class SystemTestRun:
             "product_name": "Omi CV1 Wearable",
             "overall": overall,
             "verdict": overall,
-            "passed": passed, "failed": failed, "skipped": skipped,
+            "passed": passed,
+            "failed": failed,
+            "skipped": skipped,
             "total": len(self.results),
             "elapsed_s": elapsed_s,
             "attachments": self._top_attachments(),
@@ -2062,8 +2232,12 @@ decoded {dec.get('decoded',0)} Opus frames.</p>
                 txn = r.metrics.get("transcription", {})
                 if txn.get("text"):
                     offline_html += self._render_transcript_comparison(
-                        "Offline Audio (SD→BLE)", txn, self.ref_offline or self.reference_transcription,
-                        r.metrics.get("wer"), r.metrics.get("keyword_breakdown"))
+                        "Offline Audio (SD→BLE)",
+                        txn,
+                        self.ref_offline or self.reference_transcription,
+                        r.metrics.get("wer"),
+                        r.metrics.get("keyword_breakdown"),
+                    )
 
         # Online transcription with comparison
         online_txn_html = ""
@@ -2072,8 +2246,12 @@ decoded {dec.get('decoded',0)} Opus frames.</p>
                 txn = r.metrics.get("transcription", {})
                 if txn.get("text"):
                     online_txn_html += self._render_transcript_comparison(
-                        "Online Audio (BLE Stream)", txn, self.ref_online or self.reference_transcription,
-                        r.metrics.get("wer"), r.metrics.get("keyword_breakdown"))
+                        "Online Audio (BLE Stream)",
+                        txn,
+                        self.ref_online or self.reference_transcription,
+                        r.metrics.get("wer"),
+                        r.metrics.get("keyword_breakdown"),
+                    )
 
         rows = ""
         for r in self.results:
@@ -2163,7 +2341,9 @@ async def main():
 
     print("=" * 60)
     print(f"System Test Run — {run_id}")
-    print(f"Lifecycle: connect → time sync → blue → audio → SD prep → disconnect → red → record → reconnect → sync → OTA")
+    print(
+        f"Lifecycle: connect → time sync → blue → audio → SD prep → disconnect → red → record → reconnect → sync → OTA"
+    )
     print(f"Date: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}")
     print(f"Output: {run_dir}")
     print("=" * 60)
@@ -2175,6 +2355,7 @@ async def main():
     run.test_boot_log()
 
     import subprocess as _sp
+
     if os.environ.get("BLE_BACKEND") == "http":
         print("\n  Re-establishing ADB forward + resetting device...")
         _sp.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
@@ -2188,8 +2369,10 @@ async def main():
             _bt_check = _sp.run(["blueutil", "--power"], capture_output=True, text=True)
             if _bt_check.stdout.strip() == "1":
                 break
-    _sp.run(["nrfjprog", "--reset", "-f", "NRF53", "--snr", JLINK_SN,
-             "--coprocessor", "CP_APPLICATION"], capture_output=True)
+    _sp.run(
+        ["nrfjprog", "--reset", "-f", "NRF53", "--snr", JLINK_SN, "--coprocessor", "CP_APPLICATION"],
+        capture_output=True,
+    )
     _sp.run(["pkill", "-9", "-f", "nrfjprog"], capture_output=True)
     _sp.run(["pkill", "-9", "-f", "jlinkarm"], capture_output=True)
     await asyncio.sleep(1)
@@ -2198,8 +2381,9 @@ async def main():
     led_baseline_path = os.path.join(run_dir, "led_baseline.jpg")
     try:
         import urllib.request
+
         _sp.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
-        req = urllib.request.urlopen("http://localhost:8585/camera/capture?crop=22", timeout=10)
+        req = urllib.request.urlopen("http://localhost:8585/camera/capture?crop=30", timeout=10)
         with open(led_baseline_path, "wb") as f:
             f.write(req.read())
         print("  LED baseline captured (LEDs off during early boot)")
