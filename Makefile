@@ -46,9 +46,9 @@ station_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONF
 # Station identity — injected at build time via -ldflags
 # Defaults enable zero-friction local dev: `make local-run PHASE=fct` just works.
 # Override for production: make local-build PHASE=fct STATION_ID=FCT-SZ-01 ...
-STATION_ID       ?= DEV
-STATION_LOCATION ?= local
-STATION_OPERATOR ?= dev
+STATION_ID       ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('id','DEV'))" 2>/dev/null || echo "DEV")
+STATION_LOCATION ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('location','local'))" 2>/dev/null || echo "local")
+STATION_OPERATOR ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('operator','dev'))" 2>/dev/null || echo "dev")
 BUILD_MODE       ?=
 ANF_BASE_URL     ?=
 ANF_TOKEN        ?=
