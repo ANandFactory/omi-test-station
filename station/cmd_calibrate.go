@@ -1,26 +1,19 @@
 package station
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"math"
+	"mime/multipart"
+	"net/http"
+	"os"
 	"path/filepath"
 	"time"
 )
-
-func OpenCVInstallGuide() string {
-	return `This binary does not include OpenCV support.
-The 'calibrate' command requires a build with OpenCV enabled.
-
-Contact your build provider for a binary built with GOCV=1,
-or install OpenCV and rebuild from source:
-
-  macOS:   brew install opencv@4
-  Ubuntu:  sudo apt install libopencv-dev
-  Build:   make local-build PHASE=<phase> GOCV=1`
-}
 
 func CmdCalibrate(args []string) error {
 	fs := flag.NewFlagSet("calibrate", flag.ExitOnError)
@@ -29,9 +22,9 @@ func CmdCalibrate(args []string) error {
 	stationCfg := fs.String("station-config", "", "Station config JSON (loads camera + calibration)")
 	save := fs.String("save", "", "Save calibration to this station.json")
 	reset := fs.Bool("reset", false, "Ignore saved calibration, re-tune from scratch")
+	local := fs.Bool("local", false, "Use local OpenCV instead of platform API (requires GOCV=1 build)")
 	fs.Parse(args)
 
-	// Load station config if provided
 	var cal *VisionCalibration
 	var existingCfg *StationConfig
 	cfgPath := *stationCfg
@@ -52,7 +45,6 @@ func CmdCalibrate(args []string) error {
 		}
 	}
 
-	// Open camera
 	cam := resolveCalibrateCamera(*camera, *phone)
 	if cam == nil {
 		return fmt.Errorf("no camera available — use --camera or --phone")
@@ -63,32 +55,35 @@ func CmdCalibrate(args []string) error {
 	}
 	defer cam.Close()
 
-	// Capture
 	capturePath := filepath.Join(".", fmt.Sprintf("align_%s.jpg", time.Now().Format("20060102-150405")))
 	fmt.Printf("Capturing ...\n")
 	if _, err := CaptureAndDecode(cam, capturePath); err != nil {
 		return fmt.Errorf("capture: %w", err)
 	}
 
-	// Detect board
 	fmt.Printf("Detecting board ...\n")
 	ext := filepath.Ext(capturePath)
 	base := capturePath[:len(capturePath)-len(ext)]
 	annotatedPath := base + "_annotated" + ext
 
-	if !HasOpenCV() {
-		fmt.Printf("\n%s\n", OpenCVInstallGuide())
-		return fmt.Errorf("OpenCV not available")
+	var det *BoardDetection
+	var err error
+
+	if *local {
+		if !HasOpenCV() {
+			return fmt.Errorf("--local requires OpenCV build (GOCV=1)")
+		}
+		det, err = DetectBoardAnnotatedWithCalibration(capturePath, annotatedPath, cal)
+	} else {
+		det, err = detectBoardViaAPI(capturePath)
 	}
 
-	det, err := DetectBoardAnnotatedWithCalibration(capturePath, annotatedPath, cal)
 	if err != nil {
 		fmt.Printf("\n  FAIL  board not detected: %v\n", err)
 		fmt.Printf("  Check: camera sees the board, silver ring is visible, lighting is even\n")
 		return err
 	}
 
-	// Alignment report
 	offsetX := det.CenterX - float64(det.ImageW)/2
 	offsetY := det.CenterY - float64(det.ImageH)/2
 	offsetMM := math.Sqrt(offsetX*offsetX+offsetY*offsetY) * det.ScaleMM()
@@ -121,9 +116,14 @@ func CmdCalibrate(args []string) error {
 	if cal != nil {
 		usedCal = "from station config"
 	}
+	if !*local {
+		usedCal = "via platform API"
+	}
 	fmt.Printf("  Params: canny=%d accum=%d (%s)\n",
 		det.Params.CannyThreshold, det.Params.AccumThreshold, usedCal)
-	fmt.Printf("  Image: %s\n", annotatedPath)
+	if *local {
+		fmt.Printf("  Image: %s\n", annotatedPath)
+	}
 
 	if det.Confidence < 0.4 {
 		fmt.Println("\n  FAIL — reposition camera and retry")
@@ -135,12 +135,16 @@ func CmdCalibrate(args []string) error {
 		fmt.Println("\n  PASS")
 	}
 
-	// Print calibration
-	newCal := det.ToCalibration(30)
+	newCal := &VisionCalibration{
+		CannyThreshold: det.Params.CannyThreshold,
+		AccumThreshold: det.Params.AccumThreshold,
+		BoardRadiusPx:  int(det.Radius),
+		ScaleMMPerPx:   det.ScaleMM(),
+		CameraCrop:     30,
+	}
 	calJSON, _ := json.MarshalIndent(newCal, "  ", "  ")
 	fmt.Printf("\n  Calibration:\n  %s\n", string(calJSON))
 
-	// Save if requested
 	if *save != "" && det.Confidence >= 0.7 {
 		cfg := StationConfig{}
 		if existingCfg != nil {
@@ -158,6 +162,111 @@ func CmdCalibrate(args []string) error {
 	}
 
 	return nil
+}
+
+type calibrateAPIResponse struct {
+	Circles []struct {
+		X          float64 `json:"x"`
+		Y          float64 `json:"y"`
+		Radius     float64 `json:"radius"`
+		Confidence float64 `json:"confidence"`
+	} `json:"circles"`
+	Calibration struct {
+		CenterX        float64 `json:"center_x"`
+		CenterY        float64 `json:"center_y"`
+		BoardRadiusPx  float64 `json:"board_radius_px"`
+		BoardDiamMM    int     `json:"board_diameter_mm"`
+		ScaleMMPerPx   float64 `json:"scale_mm_per_px"`
+		CannyThreshold int     `json:"canny_threshold"`
+		AccumThreshold int     `json:"accum_threshold"`
+		ImageW         int     `json:"image_w"`
+		ImageH         int     `json:"image_h"`
+	} `json:"calibration"`
+	LatencyMs int    `json:"latency_ms"`
+	Error     string `json:"error,omitempty"`
+}
+
+func detectBoardViaAPI(imagePath string) (*BoardDetection, error) {
+	baseURL := EffectiveBaseURL()
+	token := ANFToken
+	if token == "" {
+		token = os.Getenv("ANF_TOKEN")
+	}
+	if baseURL == "" || token == "" {
+		return nil, fmt.Errorf("platform API requires ANF_BASE_URL and ANF_TOKEN (set via env or platform build)")
+	}
+
+	f, err := os.Open(imagePath)
+	if err != nil {
+		return nil, fmt.Errorf("open image: %w", err)
+	}
+	defer f.Close()
+
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	part, err := w.CreateFormFile("file", filepath.Base(imagePath))
+	if err != nil {
+		return nil, fmt.Errorf("create form: %w", err)
+	}
+	if _, err := io.Copy(part, f); err != nil {
+		return nil, fmt.Errorf("copy image: %w", err)
+	}
+	w.WriteField("station_id", StationID)
+	w.WriteField("program_id", ANFProgramID)
+	w.Close()
+
+	url := baseURL + "/api/v1/calibrate"
+	fmt.Printf("  POST %s (%d bytes)...\n", url, buf.Len())
+
+	req, err := http.NewRequest("POST", url, &buf)
+	if err != nil {
+		return nil, fmt.Errorf("create request: %w", err)
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("API request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read response: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("API returned %d: %s", resp.StatusCode, string(body))
+	}
+
+	var apiResp calibrateAPIResponse
+	if err := json.Unmarshal(body, &apiResp); err != nil {
+		return nil, fmt.Errorf("parse response: %w", err)
+	}
+	if apiResp.Error != "" {
+		return nil, fmt.Errorf("API error: %s", apiResp.Error)
+	}
+	if len(apiResp.Circles) == 0 {
+		return nil, fmt.Errorf("no board detected by platform API")
+	}
+
+	c := apiResp.Calibration
+	fmt.Printf("  API responded in %dms\n", apiResp.LatencyMs)
+
+	return &BoardDetection{
+		CenterX:    c.CenterX,
+		CenterY:    c.CenterY,
+		Radius:     c.BoardRadiusPx,
+		Confidence: apiResp.Circles[0].Confidence,
+		ImageW:     c.ImageW,
+		ImageH:     c.ImageH,
+		Params: DetectParams{
+			CannyThreshold: c.CannyThreshold,
+			AccumThreshold: c.AccumThreshold,
+		},
+	}, nil
 }
 
 func resolveCalibrateCamera(cameraFlag, phoneFlag string) Camera {

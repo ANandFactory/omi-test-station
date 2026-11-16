@@ -113,11 +113,18 @@ func CmdDoctor() {
 		return fmt.Sprintf("APP sha256:%s… NET sha256:%s… — verified", AppHash[:16], NetHash[:16]), 0
 	})
 
-	check("OpenCV (vision)", func() (string, int) {
+	check("Vision (calibrate)", func() (string, int) {
 		if HasOpenCV() {
-			return "available — calibrate command ready", 0
+			return "OpenCV available — calibrate supports both API and local mode", 0
 		}
-		return "not included — need OpenCV build for 'calibrate' command", 1
+		token := ANFToken
+		if token == "" {
+			token = os.Getenv("ANF_TOKEN")
+		}
+		if token != "" && EffectiveBaseURL() != "" {
+			return "platform API — calibrate uses server-side detection", 0
+		}
+		return "no platform token — calibrate needs ANF_TOKEN or --local with OpenCV build", 1
 	})
 
 	check("nrfjprog", func() (string, int) {
