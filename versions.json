@@ -1,13 +1,13 @@
 {
   "phases": {
-    "provision": "3.0.4",
-    "fct": "3.0.4",
-    "rf": "3.0.4",
-    "acoustic": "3.0.4",
-    "slt": "3.0.4",
-    "system": "3.0.4",
-    "flash-golden": "3.0.4",
-    "mfg": "3.0.4"
+    "provision": "3.0.5",
+    "fct": "3.0.5",
+    "rf": "3.0.5",
+    "acoustic": "3.0.5",
+    "slt": "3.0.5",
+    "system": "3.0.5",
+    "flash-golden": "3.0.5",
+    "mfg": "3.0.5"
   },
   "companion": "1.2.0",
   "ai": {
