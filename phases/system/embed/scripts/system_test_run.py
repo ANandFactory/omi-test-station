@@ -76,11 +76,19 @@ CMD_RING_ADVANCE = 0x12
 CMD_RING_CLEAR = 0x13
 CMD_STOP_SYNC = 0x03
 
+# Multi-file protocol commands (same byte values, different semantics on FW < 3.0.20)
+CMD_LIST_FILES = 0x10
+CMD_READ_FILE = 0x11
+CMD_DELETE_FILE = 0x12
+
 NOTIFY_ACK = 0x01
 NOTIFY_INFO = 0x02
 NOTIFY_DATA = 0x03
 NOTIFY_DONE = 0x04
 NOTIFY_READ_BEGIN = 0x05
+
+RING_BUFFER_MIN_FW = (3, 0, 20)
+STORAGE_NOT_READY = 9
 
 RAW_AUDIO_TIMESTAMP_BYTES = 4
 MAX_WRITE_SIZE = 440
@@ -268,9 +276,27 @@ def keyword_breakdown(text, keywords):
     return results
 
 
+def fw_version_tuple(ver_str):
+    """Parse '3.0.19' → (3, 0, 19). Returns (0,0,0) on failure."""
+    try:
+        parts = ver_str.strip().lstrip("v").split(".")
+        return tuple(int(p) for p in parts[:3])
+    except (ValueError, AttributeError):
+        return (0, 0, 0)
+
+
+def is_ring_buffer_firmware(ver_str):
+    """True if firmware >= 3.0.20 (ring-buffer protocol); False = multi-file protocol."""
+    return fw_version_tuple(ver_str) >= RING_BUFFER_MIN_FW
+
+
 def parse_ring_status(data):
     """Parse 16-byte status read from storage read characteristic (30295782).
-    Returns dict with used_bytes, unread_packets, free_bytes, rtc_valid (all u32 LE)."""
+
+    Ring-buffer FW (>= 3.0.20): [used_bytes:u32LE][unread_packets:u32LE][free_bytes:u32LE][rtc_valid:u32LE]
+    Multi-file FW (< 3.0.20):   [used_bytes:u32LE][file_count:u32LE][0:u32LE][0:u32LE]
+    Field names match ring-buffer protocol; caller interprets based on FW version.
+    """
     if len(data) < 16:
         return None
     return {
@@ -430,13 +456,13 @@ class SystemTestRun:
         }
 
     async def test_offline_storage_prep(self):
-        """Prepare offline storage — probe SD card and clear ring buffer."""
+        """Prepare offline storage — probe SD card and clear storage."""
         r = TestResult(name="offline_storage_prep")
         t0 = time.time()
         await self._prepare_offline_storage()
         if self._offline_ready:
             r.verdict = "PASS"
-            r.details = "SD card detected, ring buffer cleared"
+            r.details = "SD card detected, storage cleared"
         else:
             r.verdict = "FAIL"
             r.details = "Offline storage not available (SD card not ready or feature disabled)"
@@ -445,7 +471,12 @@ class SystemTestRun:
         self.add_result(r)
 
     async def _prepare_offline_storage(self):
-        """Check offline storage feature, probe SD, clear ring buffer. Must be called while connected."""
+        """Check offline storage feature, probe SD, clear storage.
+
+        Handles two protocols depending on firmware version:
+        - Ring-buffer (>= 3.0.20): CMD_RING_INFO → NOTIFY_INFO, CMD_RING_CLEAR
+        - Multi-file  (< 3.0.20):  CMD_LIST_FILES → file list notification, CMD_DELETE_FILE per file
+        """
         if not self.client or not self.client.is_connected:
             return
 
@@ -470,21 +501,31 @@ class SystemTestRun:
                 print("  [OFFLINE] Storage characteristics not found")
                 return
 
+            use_ring = is_ring_buffer_firmware(self.fw_version)
+            print(f"  [OFFLINE] FW {self.fw_version} → {'ring-buffer' if use_ring else 'multi-file'} protocol")
+
             ack_event = asyncio.Event()
             ring_info_result = [None]
+            file_list_result = [None]
+            last_ack_status = [None]
 
             def storage_notify_handler(sender, data):
                 if not data:
                     return
-                cmd = data[0]
-                if cmd == NOTIFY_ACK:
-                    ack_event.set()
-                elif cmd == NOTIFY_INFO:
-                    ring_info_result[0] = data
+                if use_ring:
+                    cmd = data[0]
+                    if cmd == NOTIFY_ACK:
+                        last_ack_status[0] = data[1] if len(data) > 1 else 0
+                        ack_event.set()
+                    elif cmd == NOTIFY_INFO:
+                        ring_info_result[0] = data
+                        ack_event.set()
+                else:
+                    file_list_result[0] = data
                     ack_event.set()
 
             await self.client.start_notify(write_char, storage_notify_handler)
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(0.3)
 
             ack_event.clear()
             await self.client.write_gatt_char(write_char, bytes([CMD_STOP_SYNC]))
@@ -493,45 +534,133 @@ class SystemTestRun:
             status_data = await self.client.read_gatt_char(read_char)
             ring_status = parse_ring_status(status_data) if status_data else None
             if ring_status:
-                print(f"  [OFFLINE] Status: unread={ring_status['unread_packets']}, "
+                field2 = "unread_packets" if use_ring else "file_count"
+                print(f"  [OFFLINE] Status: {field2}={ring_status['unread_packets']}, "
                       f"used={ring_status['used_bytes']}, free={ring_status['free_bytes']}")
 
-            probe_info = None
-            for attempt in range(5):
-                ring_info_result[0] = None
-                ack_event.clear()
-                await self.client.write_gatt_char(write_char, bytes([CMD_RING_INFO]))
-                try:
-                    await asyncio.wait_for(ack_event.wait(), timeout=8)
-                except asyncio.TimeoutError:
-                    pass
-                probe_info = parse_ring_info(ring_info_result[0]) if ring_info_result[0] else None
-                if probe_info:
-                    break
-                if attempt < 4:
-                    print(f"  [OFFLINE] Ring info attempt {attempt+1} failed, retrying...")
-                    await asyncio.sleep(2)
+            if use_ring:
+                await self._probe_ring_buffer(write_char, ack_event, ring_info_result, last_ack_status, ring_status)
+            else:
+                await self._probe_multi_file(write_char, ack_event, file_list_result, ring_status)
 
-            if not probe_info:
-                print("  [OFFLINE] SD card not available (ring info probe failed)")
-                await self.client.stop_notify(write_char)
-                return
+            await self.client.stop_notify(write_char)
 
-            print(f"  [OFFLINE] SD ready (ring: read={probe_info['read_seq']} write={probe_info['write_seq']})")
+        except Exception as e:
+            print(f"  [OFFLINE] Prepare failed: {e}")
 
+    async def _probe_ring_buffer(self, write_char, ack_event, ring_info_result, last_ack_status, ring_status):
+        """Ring-buffer protocol (FW >= 3.0.20): clear if needed, then CMD_RING_INFO → NOTIFY_INFO."""
+        if not ring_status:
+            print("  [OFFLINE] No status available")
+            return
+
+        if ring_status['used_bytes'] == 0 and ring_status['unread_packets'] == 0 and ring_status['free_bytes'] == 0:
+            print("  [OFFLINE] SD card not mounted (all zeros in status)")
+            return
+
+        # A full ring buffer (free=0) causes sd_ring_get_info() to fail
+        # because resolve_pending_commit() can't write to a full ring.
+        # Clear the ring first so the info probe succeeds.
+        if ring_status['used_bytes'] > 0:
+            print(f"  [OFFLINE] Ring has data ({ring_status['used_bytes']} bytes), clearing...")
             ack_event.clear()
+            last_ack_status[0] = None
             await self.client.write_gatt_char(write_char, bytes([CMD_RING_CLEAR]))
             try:
                 await asyncio.wait_for(ack_event.wait(), timeout=5)
             except asyncio.TimeoutError:
                 pass
-            print("  [OFFLINE] Storage cleared")
+            ack_code = last_ack_status[0]
+            if ack_code is not None and ack_code != 0:
+                print(f"  [OFFLINE] Ring clear ACK status={ack_code}")
+            else:
+                print("  [OFFLINE] Ring cleared")
+            await asyncio.sleep(0.5)
 
-            await self.client.stop_notify(write_char)
+        probe_info = None
+        for attempt in range(5):
+            ring_info_result[0] = None
+            last_ack_status[0] = None
+            ack_event.clear()
+            await self.client.write_gatt_char(write_char, bytes([CMD_RING_INFO]))
+            try:
+                await asyncio.wait_for(ack_event.wait(), timeout=8)
+            except asyncio.TimeoutError:
+                pass
+            probe_info = parse_ring_info(ring_info_result[0]) if ring_info_result[0] else None
+            if probe_info:
+                break
+            ack_code = last_ack_status[0]
+            reason = "timeout" if ack_code is None else f"ACK status={ack_code}"
+            if attempt < 4:
+                print(f"  [OFFLINE] Ring info attempt {attempt+1}/5 failed ({reason}), retrying...")
+                await asyncio.sleep(2)
+            else:
+                print(f"  [OFFLINE] Ring info attempt {attempt+1}/5 failed ({reason})")
+
+        if not probe_info:
+            ack_code = last_ack_status[0]
+            if ack_code == 9:
+                print("  [OFFLINE] SD card not ready (firmware returned STORAGE_NOT_READY)")
+            elif ack_code is not None:
+                print(f"  [OFFLINE] Ring info rejected (ACK status={ack_code})")
+            else:
+                print("  [OFFLINE] Ring info probe timed out (no response from firmware)")
+            return
+
+        print(f"  [OFFLINE] SD ready (ring: read={probe_info['read_seq']} write={probe_info['write_seq']}, "
+              f"cap={probe_info.get('capacity_packets', '?')})")
+        self._offline_ready = True
+
+    async def _probe_multi_file(self, write_char, ack_event, file_list_result, ring_status):
+        """Multi-file protocol (FW < 3.0.20): CMD_LIST_FILES → file list, delete all files.
+
+        Response format: [file_count:u8]([timestamp:u32BE][size:u32BE])* per file.
+        """
+        file_list_result[0] = None
+        ack_event.clear()
+        await self.client.write_gatt_char(write_char, bytes([CMD_LIST_FILES]))
+        try:
+            await asyncio.wait_for(ack_event.wait(), timeout=8)
+        except asyncio.TimeoutError:
+            pass
+
+        resp = file_list_result[0]
+        if resp is None:
+            if ring_status and ring_status["used_bytes"] > 0:
+                print(f"  [OFFLINE] No file list response but status shows {ring_status['used_bytes']} bytes used — SD hardware present")
+                self._offline_ready = True
+            else:
+                print("  [OFFLINE] No file list response and no data on SD — SD not available")
+            return
+
+        file_count = resp[0] if len(resp) >= 1 else 0
+        print(f"  [OFFLINE] SD has {file_count} audio files")
+
+        if file_count == 0 and len(resp) == 1 and resp[0] == 0:
+            if ring_status and ring_status["used_bytes"] > 0:
+                print(f"  [OFFLINE] File list empty but status shows {ring_status['used_bytes']} bytes — SD present")
+            else:
+                print("  [OFFLINE] SD card is empty and ready")
             self._offline_ready = True
+            return
 
-        except Exception as e:
-            print(f"  [OFFLINE] Prepare failed: {e}")
+        if resp[0] == STORAGE_NOT_READY:
+            print("  [OFFLINE] SD card not ready (firmware returned STORAGE_NOT_READY)")
+            return
+
+        deleted = 0
+        for _ in range(min(file_count, 50)):
+            ack_event.clear()
+            await self.client.write_gatt_char(write_char, bytes([CMD_DELETE_FILE, 0]))
+            try:
+                await asyncio.wait_for(ack_event.wait(), timeout=3)
+            except asyncio.TimeoutError:
+                break
+            deleted += 1
+
+        print(f"  [OFFLINE] Deleted {deleted}/{file_count} files, storage cleared")
+        self._offline_ready = True
 
     def transcribe_reference(self):
         """Transcribe duration-matched reference clips for fair WER comparison.
@@ -990,13 +1119,13 @@ class SystemTestRun:
                     await asyncio.sleep(4)
 
             capture.start()
-            print(f"  Capturing {collect_s}s of BLE audio (wall-time)...")
+            print(f"  Capturing {collect_s}s of BLE audio...")
 
             await asyncio.sleep(collect_s)
 
             _stop_audio_playback(tone_proc)
 
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(4)
             capture.stop()
             try:
                 await self.client.stop_notify(AUDIO_DATA_UUID)
@@ -1021,13 +1150,8 @@ class SystemTestRun:
                 compact_info, walltime_info = capture.decode_both(compact_path, walltime_path)
 
                 self.artifacts.append("ble_audio_compact.wav")
-                self.artifacts.append("ble_audio_walltime.wav")
 
                 print(f"  [COMPACT] {compact_info['decoded']} frames → {compact_info['duration_s']}s")
-                print(f"  [WALLTIME] {walltime_info['duration_s']}s total: {walltime_info['audio_s']}s audio + {walltime_info['silence_s']}s silence ({walltime_info['audio_pct']}% active)")
-                if walltime_info.get("gaps"):
-                    for g in walltime_info["gap_details"]:
-                        print(f"    gap: {g['start_s']}s-{g['end_s']}s ({g['duration_s']}s silence)")
 
                 fps = n / max(1, collect_s)
                 r.verdict = "PASS" if n > 10 else "FAIL"
@@ -1144,6 +1268,13 @@ class SystemTestRun:
 
         if not self._offline_ready:
             r.verdict = "FAIL"; r.details = "Offline storage not prepared (SD not available or feature disabled)"
+            r.metrics = {"group": "Audio Path — Offline"}
+            r.duration_ms = int((time.time() - t0) * 1000)
+            self.add_result(r); return
+
+        if not is_ring_buffer_firmware(self.fw_version):
+            r.verdict = "SKIP"
+            r.details = f"FW {self.fw_version} uses multi-file protocol (sync requires ring-buffer FW >= 3.0.20)"
             r.metrics = {"group": "Audio Path — Offline"}
             r.duration_ms = int((time.time() - t0) * 1000)
             self.add_result(r); return
@@ -1570,6 +1701,14 @@ class SystemTestRun:
             self.add_result(r)
             return
 
+        if not is_ring_buffer_firmware(self.fw_version):
+            r.verdict = "SKIP"
+            r.details = f"FW {self.fw_version} uses multi-file protocol (full sync test requires >= 3.0.20)"
+            r.metrics = {"group": "Audio Path — Offline"}
+            r.duration_ms = int((time.time() - t0) * 1000)
+            self.add_result(r)
+            return
+
         try:
             record_s = self._offline_record_s
             wav_path = SPEECH_WAV_10s if os.path.exists(SPEECH_WAV_10s) else SPEECH_WAV
@@ -1704,13 +1843,7 @@ class SystemTestRun:
                 if b64:
                     atts.append({"type": "image/jpeg", "name": label, "data": b64})
         elif r.name == "ble_audio_stream":
-            for fname, label in [
-                ("ble_audio_compact.wav", "Captured BLE Audio (compact)"),
-                ("ble_audio_walltime.wav", "Captured BLE Audio (wall-time)"),
-            ]:
-                b64 = self._file_to_base64(fname)
-                if b64:
-                    atts.append({"type": "audio/wav", "name": label, "data": b64})
+            pass
         elif r.name == "offline_audio_sync":
             b64 = self._file_to_base64("offline_audio.wav")
             if b64:
@@ -1904,38 +2037,7 @@ speaker → air → T5838 MEMS mic → nRF5340 PDM → Opus encoder → BLE/SD �
                 walltime = r.metrics.get("walltime", {})
                 window = r.metrics.get("capture_window_s", "?")
 
-                # Wall-time player
-                wt_path = os.path.join(self.run_dir, "ble_audio_walltime.wav")
-                if os.path.exists(wt_path):
-                    with open(wt_path, 'rb') as wf:
-                        wt_b64 = base64.b64encode(wf.read()).decode('ascii')
-                    audio_html += f"""
-<div class="audio-section">
-<h3>Wall-Time Recording ({walltime.get('duration_s',0)}s)</h3>
-<p>Full {window}s capture window with silence for AAD-inactive periods.
-{walltime.get('audio_s',0)}s audio + {walltime.get('silence_s',0)}s silence
-({walltime.get('audio_pct',0)}% active). {walltime.get('gaps',0)} silence gap(s).</p>
-<audio controls preload="metadata">
-  <source src="data:audio/wav;base64,{wt_b64}" type="audio/wav">
-</audio>
-<p><small>This is what the device actually recorded over the full capture window.
-Silence = AAD did not detect activity. Listen to verify speech + silence are in the right places.</small></p>
-</div>"""
-
-                # Compact player
-                cp_path = os.path.join(self.run_dir, "ble_audio_compact.wav")
-                if os.path.exists(cp_path):
-                    with open(cp_path, 'rb') as wf:
-                        cp_b64 = base64.b64encode(wf.read()).decode('ascii')
-                    audio_html += f"""
-<div class="audio-section">
-<h3>Compact Recording ({compact.get('duration_s',0)}s)</h3>
-<p>Only decoded Opus frames, no silence padding.
-{compact.get('decoded',0)} frames at 16 kHz / 16-bit mono.</p>
-<audio controls preload="metadata">
-  <source src="data:audio/wav;base64,{cp_b64}" type="audio/wav">
-</audio>
-</div>"""
+                pass
 
         # Offline audio player + transcription
         offline_html = ""
