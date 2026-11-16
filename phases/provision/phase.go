@@ -1,20 +1,15 @@
 package provision
 
 import (
-	"embed"
-	"encoding/json"
+	"context"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
+	anf "anandfactory/sdk"
 	"omi-test-station/station"
 )
-
-//go:embed embed/scripts
-var scriptsFS embed.FS
 
 type provisionPhase struct{}
 
@@ -50,20 +45,13 @@ func (p *provisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult, err
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
-	scriptsDir, cleanup, err := ctx.ExtractScripts(scriptsFS, "embed/scripts")
-	if err != nil {
-		return result, fmt.Errorf("extract scripts: %w", err)
-	}
-	defer cleanup()
-
-	testResults, meta, err := runProvision(ctx, scriptsDir)
+	testResults, meta, err := runProvision(ctx)
 	result.Meta = meta
 	result.Results = append(result.Results, testResults...)
 	if err != nil {
 		return result, err
 	}
 
-	// Cache the provisioned identity locally for FICR-first lookup
 	if chipUID := meta["chip_uid"]; chipUID != "" {
 		if serial := meta["provision_serial"]; serial != "" {
 			station.SaveCachedDevice(station.CachedDevice{
@@ -82,7 +70,7 @@ func (p *provisionPhase) Doctor() {
 	checkDeps()
 }
 
-func runProvision(ctx *station.RunContext, scriptsDir string) ([]station.TestResult, map[string]string, error) {
+func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]string, error) {
 	fmt.Printf("=== Device Provisioning ===\n")
 	fmt.Printf("  Program: %s\n", station.ProgramVersionString())
 	fmt.Printf("  Station: %s\n", station.StationVersionString())
@@ -96,184 +84,204 @@ func runProvision(ctx *station.RunContext, scriptsDir string) ([]station.TestRes
 		return nil, nil, fmt.Errorf("no J-Link probe detected")
 	}
 
+	var results []station.TestResult
+	meta := map[string]string{}
+
+	// Step 1: Check existing state
+	existingSerial := station.ReadUICRSerial(jlink)
+
+	// Step 2: Recover both cores (unlocks APPROTECT, erases UICR)
+	t0 := time.Now()
+	fmt.Println("Recovering application core...")
+	out, err := station.RunNrfjprog("--recover", "--coprocessor", "CP_APPLICATION", "-f", "NRF53", "--snr", jlink)
+	station.KillJLink()
+	if err != nil {
+		results = append(results, station.TestResult{
+			TestID: "recover_app", Verdict: "FAIL",
+			Detail: fmt.Sprintf("App core recover failed: %s", strings.TrimSpace(out)),
+		})
+		return results, meta, fmt.Errorf("app core recover: %w", err)
+	}
+	recoverAppMs := int(time.Since(t0).Milliseconds())
+
+	fmt.Println("Recovering network core...")
+	t1 := time.Now()
+	out, err = station.RunNrfjprog("--recover", "--coprocessor", "CP_NETWORK", "-f", "NRF53", "--snr", jlink)
+	station.KillJLink()
+	if err != nil {
+		results = append(results, station.TestResult{
+			TestID: "recover_net", Verdict: "FAIL",
+			Detail: fmt.Sprintf("Net core recover failed: %s", strings.TrimSpace(out)),
+		})
+		return results, meta, fmt.Errorf("net core recover: %w", err)
+	}
+	recoverNetMs := int(time.Since(t1).Milliseconds())
+
+	results = append(results, station.SetupMeasured("recover", "PASS",
+		recoverAppMs+recoverNetMs, 0, 60000, "ms",
+		fmt.Sprintf("Both cores recovered in %dms", recoverAppMs+recoverNetMs),
+		recoverAppMs+recoverNetMs))
+
+	// Step 3: Disable APPROTECT
+	station.RunNrfjprog("--memwr", "0x00FF8000", "--val", "0x50FA50FA", "-f", "NRF53", "--snr", jlink)
+	station.KillJLink()
+	station.RunNrfjprog("--memwr", "0x00FF8004", "--val", "0x50FA50FA", "-f", "NRF53", "--snr", jlink)
+	station.KillJLink()
+	station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", jlink)
+	station.KillJLink()
+	time.Sleep(1 * time.Second)
+
+	// Step 4: Read chip UID from FICR
+	t2 := time.Now()
 	chipUID := station.ReadChipUID(jlink)
-	serial := station.ReadUICRSerial(jlink)
+	uidMs := int(time.Since(t2).Milliseconds())
+	if chipUID == "" {
+		results = append(results, station.TestResult{
+			TestID: "read_chip_uid", Verdict: "FAIL",
+			Detail: "Cannot read FICR.INFO.DEVICEID",
+		})
+		return results, meta, fmt.Errorf("cannot read chip UID")
+	}
+	results = append(results, station.SetupMeasured("read_chip_uid", "PASS",
+		uidMs, 0, 5000, "ms",
+		fmt.Sprintf("FICR.DEVICEID: %s", chipUID), uidMs))
+	meta["chip_uid"] = chipUID
+	meta["device_id"] = chipUID
 
-	if serial != "" {
-		fmt.Printf("  Chip UID:  %s\n", chipUID)
-		fmt.Printf("  Serial:    %s\n", serial)
-		fmt.Printf("  Status:    re-provisioning via platform API (recover → mint → write)\n\n")
+	// Step 5: Read FICR hardware info
+	ficrInfo := station.ReadFICRInfo(jlink)
+	ficrInfo.ChipUID = chipUID
+	if existingSerial != "" {
+		ficrInfo.Serial = existingSerial
+	}
+
+	fmt.Printf("  Chip UID:  %s\n", chipUID)
+	if existingSerial != "" {
+		fmt.Printf("  Previous:  %s (re-provisioning)\n", existingSerial)
 	} else {
-		fmt.Printf("  Chip UID:  %s\n", chipUID)
-		fmt.Printf("  Serial:    (not provisioned)\n")
-		fmt.Printf("  Status:    new device — provisioning via platform API\n\n")
+		fmt.Printf("  Status:    new device\n")
 	}
 
-	pyRunsDir, _ := filepath.Abs(filepath.Dir(ctx.RunDir))
-	scriptPath := filepath.Join(scriptsDir, "provision.py")
-	pyArgs := []string{"-I", scriptPath}
-
-	env := os.Environ()
-	existing := map[string]bool{}
-	for _, e := range env {
-		if i := strings.IndexByte(e, '='); i > 0 {
-			existing[e[:i]] = true
-		}
+	// Step 6: Call platform API to mint serial
+	t3 := time.Now()
+	client := station.Platform()
+	if client == nil {
+		results = append(results, station.TestResult{
+			TestID: "platform_provision", Verdict: "FAIL",
+			Detail: "No platform client — ANF_TOKEN not set",
+		})
+		return results, meta, fmt.Errorf("platform client not configured (ANF_TOKEN required)")
 	}
+
 	stationUUID := station.ANFStationUUID
 	if stationUUID == "" {
 		stationUUID = station.StationID
 	}
-	envVars := map[string]string{
-		"OMI_STATION_ID":       stationUUID,
-		"OMI_STATION_LOCATION": station.StationLocation,
-		"OMI_OPERATOR":         station.StationOperator,
-		"OMI_PROGRAM_ID":       station.ANFProgramID,
-		"OMI_PRODUCT_ID":       station.ANFProductID,
-		"OMI_REVISION_ID":      station.ANFRevisionID,
-		"OMI_BASE_URL":         station.ANFBaseURL,
-		"OMI_AGE_PUBLIC_KEY":   station.ANFPublicKey,
-		"OMI_AUTH_TOKEN":       station.ANFToken,
-		"OMI_PROGRAM_VERSION":  station.ProgramVersionString(),
-		"OMI_RELEASE_VERSION":  station.ReleaseVersionString(),
-		"OMI_STATION_VERSION":  station.StationVersionString(),
-		"OMI_RUNS_DIR":         pyRunsDir,
+
+	hwIDs := map[string]string{
+		"chip_uid": chipUID,
 	}
-	for k, v := range envVars {
-		if v != "" && !existing[k] {
-			env = append(env, k+"="+v)
-		}
+	if ficrInfo.FICRPart != "" {
+		hwIDs["ficr_part"] = ficrInfo.FICRPart
+	}
+	if ficrInfo.FICRVariant != "" {
+		hwIDs["ficr_variant"] = ficrInfo.FICRVariant
+	}
+	if ficrInfo.FICRPackage != "" {
+		hwIDs["ficr_package"] = ficrInfo.FICRPackage
+	}
+	if ficrInfo.BTAddr != "" {
+		hwIDs["bt_addr"] = ficrInfo.BTAddr
 	}
 
-	cmd := exec.Command("python3", pyArgs...)
-	cmd.Env = env
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	cmd.Dir = scriptsDir
-
-	pyErr := cmd.Run()
-
-	results, meta := readProvisionResults(pyRunsDir, ctx.RunDir)
-
-	if pyErr != nil {
-		if len(results) == 0 {
-			results = append(results, station.TestResult{
-				TestID: "provision", Verdict: "FAIL", Detail: pyErr.Error(),
-			})
-		}
-		return results, meta, pyErr
+	params := anf.ProvisionParams{
+		ProductID:    station.ANFProductID,
+		PersistentID: chipUID,
+		RevisionID:   station.ANFRevisionID,
+		ProgramID:    station.ANFProgramID,
+		HardwareIDs:  hwIDs,
 	}
 
-	if len(results) == 0 {
+	provResult, err := client.StationProvision(context.Background(), stationUUID, params)
+	apiMs := int(time.Since(t3).Milliseconds())
+	if err != nil {
+		results = append(results, station.SetupMeasured("platform_provision", "FAIL",
+			apiMs, 0, 30000, "ms",
+			fmt.Sprintf("API call failed: %v", err), apiMs))
+		return results, meta, fmt.Errorf("provision API: %w", err)
+	}
+
+	serial := provResult.Serial
+	if serial == "" && provResult.Device != nil {
+		serial = provResult.Device.Serial
+	}
+	if serial == "" {
 		results = append(results, station.TestResult{
-			TestID: "provision", Verdict: "PASS", Detail: "Device provisioned successfully",
+			TestID: "platform_provision", Verdict: "FAIL",
+			Detail: "API returned empty serial",
 		})
+		return results, meta, fmt.Errorf("provision API returned empty serial")
 	}
+
+	deviceUUID := ""
+	if provResult.Device != nil {
+		deviceUUID = provResult.Device.ID
+	}
+
+	results = append(results, station.SetupMeasured("platform_provision", "PASS",
+		apiMs, 0, 30000, "ms",
+		fmt.Sprintf("Serial minted: %s", serial), apiMs))
+
+	meta["provision_serial"] = serial
+	meta["device_uuid"] = deviceUUID
+	if provResult.ActivationCode != "" {
+		meta["activation_code"] = provResult.ActivationCode
+	}
+
+	fmt.Printf("  Serial:    %s\n", serial)
+	fmt.Printf("  Device:    %s\n", deviceUUID)
+
+	// Step 7: Write serial to UICR
+	t4 := time.Now()
+	if err := station.WriteUICRSerial(jlink, serial); err != nil {
+		writeMs := int(time.Since(t4).Milliseconds())
+		results = append(results, station.SetupMeasured("uicr_write", "FAIL",
+			writeMs, 0, 10000, "ms",
+			fmt.Sprintf("UICR write failed: %v", err), writeMs))
+		return results, meta, fmt.Errorf("UICR write: %w", err)
+	}
+	writeMs := int(time.Since(t4).Milliseconds())
+	results = append(results, station.SetupMeasured("uicr_write", "PASS",
+		writeMs, 0, 10000, "ms",
+		fmt.Sprintf("Serial written to UICR: %s", serial), writeMs))
+
+	// Step 8: Verify readback
+	t5 := time.Now()
+	readback := station.ReadUICRSerial(jlink)
+	verifyMs := int(time.Since(t5).Milliseconds())
+	if readback != serial {
+		results = append(results, station.TestResult{
+			TestID: "uicr_verify", Verdict: "FAIL",
+			Measured: readback, LowerLimit: serial, UpperLimit: serial,
+			Comparator: "EQ", Units: "serial", DurationMs: verifyMs,
+			Detail: fmt.Sprintf("Readback mismatch: got %q, expected %q", readback, serial),
+		})
+		return results, meta, fmt.Errorf("UICR verify: got %q, expected %q", readback, serial)
+	}
+	results = append(results, station.TestResult{
+		TestID: "uicr_verify", Verdict: "PASS",
+		Measured: readback, LowerLimit: serial, UpperLimit: serial,
+		Comparator: "EQ", Units: "serial", DurationMs: verifyMs,
+		Detail: "UICR readback matches minted serial",
+	})
+
+	fmt.Printf("\n  Provisioning complete: %s → %s\n", chipUID, serial)
 
 	return results, meta, nil
 }
 
-type pyProvisionResults struct {
-	Results []struct {
-		TestID     string `json:"test_id"`
-		Verdict    string `json:"verdict"`
-		Measured   any    `json:"measured"`
-		LowerLimit any    `json:"lower_limit"`
-		UpperLimit any    `json:"upper_limit"`
-		Units      string `json:"units"`
-		DurationMs int    `json:"duration_ms"`
-		Detail     string `json:"detail"`
-	} `json:"results"`
-	ChipUID        string `json:"chip_uid"`
-	Serial         string `json:"serial"`
-	DeviceID       string `json:"device_id"`
-	ActivationCode string `json:"activation_code"`
-}
-
-func readProvisionResults(runsDir, runDir string) ([]station.TestResult, map[string]string) {
-	// Find the most recent PROVISION_* directory in runsDir
-	entries, err := os.ReadDir(runsDir)
-	if err != nil {
-		return nil, nil
-	}
-
-	var provDir string
-	for i := len(entries) - 1; i >= 0; i-- {
-		e := entries[i]
-		if e.IsDir() && strings.HasPrefix(e.Name(), "PROVISION_") {
-			provDir = filepath.Join(runsDir, e.Name())
-			break
-		}
-	}
-	if provDir == "" {
-		return nil, nil
-	}
-
-	data, err := os.ReadFile(filepath.Join(provDir, "provision_results.json"))
-	if err != nil {
-		return nil, nil
-	}
-
-	var parsed pyProvisionResults
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		return nil, nil
-	}
-
-	var results []station.TestResult
-	for _, r := range parsed.Results {
-		results = append(results, station.TestResult{
-			TestID:     r.TestID,
-			Verdict:    r.Verdict,
-			Measured:   r.Measured,
-			LowerLimit: r.LowerLimit,
-			UpperLimit: r.UpperLimit,
-			Units:      r.Units,
-			DurationMs: r.DurationMs,
-			Detail:     r.Detail,
-		})
-	}
-
-	meta := map[string]string{}
-	if parsed.ChipUID != "" {
-		meta["device_id"] = parsed.ChipUID
-	} else if parsed.DeviceID != "" {
-		meta["device_id"] = parsed.DeviceID
-	}
-	if parsed.Serial != "" {
-		meta["provision_serial"] = parsed.Serial
-	}
-	if parsed.ChipUID != "" {
-		meta["chip_uid"] = parsed.ChipUID
-	}
-	if parsed.ActivationCode != "" {
-		meta["activation_code"] = parsed.ActivationCode
-	}
-
-	// Move provision results into the phase run dir so the merger can find them
-	srcResults := filepath.Join(provDir, "provision_results.json")
-	dstResults := filepath.Join(runDir, "provision_results.json")
-	if data, err := os.ReadFile(srcResults); err == nil {
-		os.WriteFile(dstResults, data, 0644)
-	}
-	srcManifest := filepath.Join(provDir, "manifest.json")
-	dstManifest := filepath.Join(runDir, "manifest.json")
-	if data, err := os.ReadFile(srcManifest); err == nil {
-		os.WriteFile(dstManifest, data, 0644)
-	}
-	// Clean up the Python script's run directory
-	os.RemoveAll(provDir)
-
-	return results, meta
-}
-
 func checkDeps() {
-	out, err := exec.Command("python3", "--version").CombinedOutput()
-	if err != nil {
-		fmt.Println("  [WARN] python3 not found")
-	} else {
-		fmt.Printf("  [OK] %s\n", strings.TrimSpace(string(out)))
-	}
-	_, err = exec.Command("which", "nrfjprog").CombinedOutput()
+	_, err := exec.Command("which", "nrfjprog").CombinedOutput()
 	if err != nil {
 		fmt.Println("  [WARN] nrfjprog not found (required for device provisioning)")
 	} else {
