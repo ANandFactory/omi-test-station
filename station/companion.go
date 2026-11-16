@@ -58,19 +58,35 @@ func EnsureCompanionApp(phoneSerial string) error {
 		fmt.Printf("  [companion] Already installed (v%s)\n", installedVersion)
 	}
 
-	// 3. Start the app
-	out, err := adb("shell", "am", "start", "-n", companionActivity).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("start companion app: %w\n%s", err, out)
+	// 3. Grant permissions (needed before first launch on Android 12+)
+	for _, perm := range []string{
+		"ACCESS_FINE_LOCATION", "BLUETOOTH_SCAN", "BLUETOOTH_CONNECT",
+		"CAMERA", "POST_NOTIFICATIONS",
+	} {
+		adb("shell", "pm", "grant", companionPackage, "android.permission."+perm).CombinedOutput()
 	}
 
-	// 4. Set up ADB port forward
+	// 4. Start the app — use -S (force-stop first) and --include-stopped-packages
+	// Android 16+ keeps sideloaded apps in "stopped" state until user-initiated launch.
+	// First try the foreground service directly (bypasses stopped-activity restriction).
+	out, err := adb("shell", "am", "startservice",
+		"-n", companionPackage+"/.CompanionService",
+		"--ei", "port", fmt.Sprintf("%d", companionPort)).CombinedOutput()
+	if err != nil || strings.Contains(string(out), "Error") {
+		// Fallback: try activity launch (works on pre-Android 16)
+		out, err = adb("shell", "am", "start", "-n", companionActivity).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("start companion app: %w\n%s", err, out)
+		}
+	}
+
+	// 5. Set up ADB port forward
 	out, err = adb("forward", fmt.Sprintf("tcp:%d", companionPort), fmt.Sprintf("tcp:%d", companionPort)).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("adb forward: %w\n%s", err, out)
 	}
 
-	// 5. Wait for /health to respond
+	// 6. Wait for /health to respond
 	fmt.Print("  [companion] Waiting for HTTP server...")
 	for i := 0; i < 15; i++ {
 		time.Sleep(time.Second)
