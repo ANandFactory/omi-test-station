@@ -116,6 +116,7 @@ func CmdLEDAnalyze(args []string) error {
 	framePath := fs.String("frame", "", "Frame image (LED on)")
 	outputDir := fs.String("output-dir", ".", "Output directory for annotated image")
 	expectedColor := fs.String("expected", "", "Expected dominant color: R, G, or B")
+	cropPercent := fs.Int("crop", 40, "Center crop percentage (0=full frame)")
 	fs.Parse(args)
 
 	if *baselinePath == "" || *framePath == "" {
@@ -131,7 +132,16 @@ func CmdLEDAnalyze(args []string) error {
 		return fmt.Errorf("load frame: %w", err)
 	}
 
-	analysis := AnalyzeLEDFrame(baseline, frame)
+	roi := frame.Bounds()
+	if *cropPercent > 0 && *cropPercent < 100 {
+		b := frame.Bounds()
+		cw := b.Dx() * *cropPercent / 100
+		ch := b.Dy() * *cropPercent / 100
+		cx := b.Min.X + b.Dx()/2
+		cy := b.Min.Y + b.Dy()/2
+		roi = image.Rect(cx-cw/2, cy-ch/2, cx+cw/2, cy+ch/2)
+	}
+	analysis := AnalyzeLEDFrameInBounds(baseline, frame, roi)
 
 	verdict := "PASS"
 	if analysis.Brightness < LEDBrightnessThreshold {
