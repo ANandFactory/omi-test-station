@@ -19,8 +19,15 @@ Each binary is standalone — ship only the one needed for each station.
 ## Quick Start
 
 ```bash
+# 1. Install dependencies
 make setup                # install Python + Go dependencies
-make build-all            # build all 5 binaries
+
+# 2. Create config (required — no fallback)
+cp config.yaml.example config.yaml
+# Edit config.yaml: set station identity, instruments, calibration for your station
+
+# 3. Build
+make build-all            # build all binaries
 
 # FCT station
 ./build/omi-fct flash     # flash FCT firmware
@@ -32,6 +39,8 @@ make build-all            # build all 5 binaries
 ./build/omi-system run    # run BLE host + OTA chain tests
 ./build/omi-system all    # full pipeline
 ```
+
+> **Note:** `config.yaml` is required. It contains station identity, instruments, calibration, platform IDs, and build versions. Without it, `make` and the binaries will not work correctly. Copy from `config.yaml.example` and customize for your station.
 
 ## Build with Station Identity
 

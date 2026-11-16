@@ -127,16 +127,9 @@ func InitViper() {
 	setNonEmpty("platform.stt_provider", ANFSTTProvider)
 	setNonEmpty("platform.vision_provider", ANFVisionProvider)
 
-	// 2. Config file (config.yaml in CWD, falls back to config.yaml.example)
-	configFile := ""
-	for _, name := range []string{"config.yaml", "config.yml", "config.yaml.example"} {
-		if _, err := os.Stat(name); err == nil {
-			configFile = name
-			break
-		}
-	}
-	if configFile != "" {
-		viper.SetConfigFile(configFile)
+	// 2. Config file (config.yaml in CWD — required, no fallback)
+	if _, err := os.Stat("config.yaml"); err == nil {
+		viper.SetConfigFile("config.yaml")
 		if err := viper.ReadInConfig(); err != nil {
 			fmt.Fprintf(os.Stderr, "WARNING: config file error: %v\n", err)
 		}

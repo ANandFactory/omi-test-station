@@ -7,7 +7,7 @@
 #   make local-run PHASE=fct     Build + run FCT
 #   make local-run-all           Run all phases
 
-CONFIG_FILE  := $(firstword $(wildcard config.yaml) config.yaml.example)
+CONFIG_FILE  := config.yaml
 GOMOD        := omi-test-station
 BUILDDIR     := build
 OUTPUT_PATH  ?= $(ANF_OUTPUT_PATH)
