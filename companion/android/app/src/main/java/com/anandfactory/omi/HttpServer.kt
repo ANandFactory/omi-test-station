@@ -288,6 +288,12 @@ class HttpServer(
                 method == "GET" && path == "/camera/capture" -> {
                     val crop = query["crop"]?.toIntOrNull() ?: 0
                     val torch = query["torch"]?.toBooleanStrictOrNull() ?: false
+                    val ev = query["ev"]?.toIntOrNull()
+                    val prevEv = cameraCapture.exposureCompensation
+                    if (ev != null && ev != prevEv) {
+                        cameraCapture.setExposureCompensation(ev)
+                        Thread.sleep(500)
+                    }
                     if (torch && !cameraCapture.torchEnabled) {
                         cameraCapture.setTorch(true)
                         Thread.sleep(300)
@@ -296,6 +302,9 @@ class HttpServer(
                     cameraCapture.captureToFile(internalPath, crop)
                     if (torch && cameraCapture.torchEnabled) {
                         cameraCapture.setTorch(false)
+                    }
+                    if (ev != null && ev != prevEv) {
+                        cameraCapture.setExposureCompensation(prevEv)
                     }
                     val jpegBytes = java.io.File(internalPath).readBytes()
                     BinaryResponse(200, "image/jpeg", jpegBytes)

@@ -33,6 +33,9 @@ class CameraCapture(val context: Context) {
     private var jpegHeight = 0
     private var sensorArraySize: Rect? = null
     var torchEnabled: Boolean = false
+    var exposureCompensation: Int = 0
+    private var aeCompensationRange: android.util.Range<Int>? = null
+    private var aeCompensationStep: Float = 1f/6f
 
     fun start() {
         handlerThread = HandlerThread("CameraThread").also { it.start() }
@@ -72,6 +75,10 @@ class CameraCapture(val context: Context) {
 
         val characteristics = cameraManager.getCameraCharacteristics(cameraId)
         sensorArraySize = characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        aeCompensationRange = characteristics.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+        val stepRational = characteristics.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+        if (stepRational != null) aeCompensationStep = stepRational.toFloat()
+        Log.i(TAG, "AE compensation range: $aeCompensationRange step: $aeCompensationStep")
         val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?: throw RuntimeException("No stream configuration")
 
@@ -133,6 +140,28 @@ class CameraCapture(val context: Context) {
         val regions = centerMeteringRegion()
         val previewRequest = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
             addTarget(previewSurface!!)
+            applyCommonSettings(this, regions)
+        }
+        captureSession?.setRepeatingRequest(previewRequest.build(), null, handler)
+        Log.i(TAG, "Preview started — AF/AE metering center, torch=${torchEnabled}, ev=$exposureCompensation")
+    }
+
+    fun setExposureCompensation(ev: Int) {
+        exposureCompensation = ev
+        val camera = cameraDevice ?: return
+        val session = captureSession ?: return
+        val surface = previewSurface ?: return
+        val regions = centerMeteringRegion()
+        val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+            addTarget(surface)
+            applyCommonSettings(this, regions)
+        }
+        session.setRepeatingRequest(request.build(), null, handler)
+        Log.i(TAG, "EV compensation set to $ev (${ev * aeCompensationStep} EV)")
+    }
+
+    private fun applyCommonSettings(builder: CaptureRequest.Builder, regions: Array<MeteringRectangle>) {
+        builder.apply {
             set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
             set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
             set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
@@ -140,13 +169,16 @@ class CameraCapture(val context: Context) {
             if (torchEnabled) {
                 set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
             }
+            if (exposureCompensation != 0) {
+                val range = aeCompensationRange
+                val clamped = if (range != null) exposureCompensation.coerceIn(range.lower, range.upper) else exposureCompensation
+                set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, clamped)
+            }
             if (regions.isNotEmpty()) {
                 set(CaptureRequest.CONTROL_AF_REGIONS, regions)
                 set(CaptureRequest.CONTROL_AE_REGIONS, regions)
             }
         }
-        captureSession?.setRepeatingRequest(previewRequest.build(), null, handler)
-        Log.i(TAG, "Preview started — AF/AE metering center, torch=${torchEnabled}")
     }
 
     fun setTorch(enabled: Boolean) {
@@ -157,17 +189,7 @@ class CameraCapture(val context: Context) {
         val regions = centerMeteringRegion()
         val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
             addTarget(surface)
-            set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-            set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-            set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
-            set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
-            if (torchEnabled) {
-                set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
-            }
-            if (regions.isNotEmpty()) {
-                set(CaptureRequest.CONTROL_AF_REGIONS, regions)
-                set(CaptureRequest.CONTROL_AE_REGIONS, regions)
-            }
+            applyCommonSettings(this, regions)
         }
         session.setRepeatingRequest(request.build(), null, handler)
         Log.i(TAG, "Torch ${if (enabled) "ON" else "OFF"}")
@@ -200,17 +222,7 @@ class CameraCapture(val context: Context) {
         val regions = centerMeteringRegion()
         val captureRequest = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
             addTarget(reader.surface)
-            set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-            set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-            set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
-            set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
-            if (torchEnabled) {
-                set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
-            }
-            if (regions.isNotEmpty()) {
-                set(CaptureRequest.CONTROL_AF_REGIONS, regions)
-                set(CaptureRequest.CONTROL_AE_REGIONS, regions)
-            }
+            applyCommonSettings(this, regions)
         }
 
         session.capture(captureRequest.build(), object : CameraCaptureSession.CaptureCallback() {
