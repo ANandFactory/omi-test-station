@@ -12,28 +12,29 @@ import (
 )
 
 type RunContext struct {
-	JLink        string
-	UARTPort     string
-	Baud         int
-	Timeout      int
-	DutID        string
-	Board        string
-	OutputDir    string
-	NoFlash      bool
-	NoUpload     bool
-	NoEncrypt    bool
+	JLink          string
+	UARTPort       string
+	Baud           int
+	Timeout        int
+	DutID          string
+	Board          string
+	OutputDir      string
+	NoFlash        bool
+	NoUpload       bool
+	NoEncrypt      bool
 	PreserveUICR   bool
 	ContinueOnFail bool
 	FWVersion      string
 	Pipeline       bool
-	Verbose      bool
-	ServerURL    string
+	Verbose        bool
+	ServerURL      string
 
 	RunDir string
 	RunID  string
 	Meta   map[string]string
 
-	Instruments *InstrumentSet
+	Instruments       *InstrumentSet
+	VisionCalibration *VisionCalibration
 }
 
 func (ctx *RunContext) DetectJLinkIfNeeded() {

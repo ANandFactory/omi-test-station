@@ -92,6 +92,11 @@ func RunSingle(phase Phase) {
 			fmt.Fprintf(os.Stderr, "stop-audio: %v\n", err)
 			os.Exit(1)
 		}
+	case "calibrate":
+		if err := CmdCalibrate(args); err != nil {
+			fmt.Fprintf(os.Stderr, "align: %v\n", err)
+			os.Exit(1)
+		}
 	case "ports":
 		if err := CmdPorts(); err != nil {
 			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
@@ -250,6 +255,11 @@ func RunMultiV2(binaryName string, phases []Phase) {
 			fmt.Fprintf(os.Stderr, "stop-audio: %v\n", err)
 			os.Exit(1)
 		}
+	case "calibrate":
+		if err := CmdCalibrate(args); err != nil {
+			fmt.Fprintf(os.Stderr, "align: %v\n", err)
+			os.Exit(1)
+		}
 	case "ports":
 		if err := CmdPorts(); err != nil {
 			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
@@ -298,22 +308,22 @@ func parseRunFlags(args []string) *RunContext {
 	fs.Parse(args)
 
 	ctx := &RunContext{
-		JLink:        *jlink,
-		UARTPort:     *uart,
-		Baud:         *baud,
-		Timeout:      *timeout,
-		DutID:        *dutID,
-		Board:        *board,
-		OutputDir:    *outputDir,
+		JLink:          *jlink,
+		UARTPort:       *uart,
+		Baud:           *baud,
+		Timeout:        *timeout,
+		DutID:          *dutID,
+		Board:          *board,
+		OutputDir:      *outputDir,
 		NoFlash:        *noFlash,
 		NoUpload:       *noUpload,
 		NoEncrypt:      *noEncrypt,
 		PreserveUICR:   *preserveUICR,
 		ContinueOnFail: *continueOnFail,
-		FWVersion:    *fwVersion,
-		ServerURL:    *serverURL,
-		Verbose:      *verbose,
-		Meta:         map[string]string{},
+		FWVersion:      *fwVersion,
+		ServerURL:      *serverURL,
+		Verbose:        *verbose,
+		Meta:           map[string]string{},
 	}
 
 	// Priority: instrument flags > station-config JSON > legacy flags > auto-detect
@@ -357,6 +367,9 @@ func parseRunFlags(args []string) *RunContext {
 			os.Exit(1)
 		}
 		ctx.Instruments = set
+		if cfg.Instruments.Camera.Vision != nil {
+			ctx.VisionCalibration = cfg.Instruments.Camera.Vision
+		}
 		if cfg.Station.ID != "" && StationID == "" {
 			StationID = cfg.Station.ID
 		}
@@ -590,7 +603,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			DutID: ctx.DutID, Board: ctx.Board, OutputDir: ctx.OutputDir,
 			NoFlash: ctx.NoFlash, NoUpload: true, NoEncrypt: true,
 			PreserveUICR: ctx.PreserveUICR,
-			FWVersion: ctx.FWVersion, ServerURL: ctx.ServerURL,
+			FWVersion:    ctx.FWVersion, ServerURL: ctx.ServerURL,
 			Pipeline: true, Verbose: ctx.Verbose,
 			Meta:        map[string]string{},
 			Instruments: ctx.Instruments,
@@ -634,7 +647,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		failedName := phases[failedAt].Info().Name
 		for j := failedAt + 1; j < len(phases); j++ {
 			runs = append(runs, phaseRunResult{
-				Info: phases[j].Info(),
+				Info:  phases[j].Info(),
 				Error: fmt.Errorf("Skipped — %s failed", failedName),
 			})
 		}

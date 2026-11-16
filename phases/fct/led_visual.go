@@ -88,17 +88,33 @@ func runLEDVisualTest(ctx *station.RunContext) []station.TestResult {
 			detail = analysis.Detail()
 		}
 
+		var attachments []station.Attachment
+		boardRadius := 0
+		if ctx.VisionCalibration != nil {
+			boardRadius = ctx.VisionCalibration.BoardRadiusPx
+		}
+		annotated := station.AnnotateLEDCapture(frame, analysis, boardRadius)
+		annPath := filepath.Join(ctx.RunDir, fmt.Sprintf("led_%s_annotated.jpg", led.name))
+		if err := station.SaveAnnotatedJPEG(annotated, annPath); err == nil {
+			attachments = append(attachments, station.Attachment{
+				Type: "image/jpeg",
+				Name: fmt.Sprintf("led_%s_annotated.jpg", led.name),
+				Data: fmt.Sprintf("led_%s_annotated.jpg", led.name),
+			})
+		}
+
 		results = append(results, station.TestResult{
-			TestID:     led.testID,
-			Verdict:    verdict,
-			Measured:   analysis.Brightness,
-			LowerLimit: station.LEDBrightnessThreshold,
-			UpperLimit: "",
-			Comparator: "GTE",
-			Units:      "delta",
-			Detail:     detail,
-			Group:      "LED Visual",
-			DurationMs: durMs,
+			TestID:      led.testID,
+			Verdict:     verdict,
+			Measured:    analysis.Brightness,
+			LowerLimit:  station.LEDBrightnessThreshold,
+			UpperLimit:  "",
+			Comparator:  "GTE",
+			Units:       "delta",
+			Detail:      detail,
+			Group:       "LED Visual",
+			DurationMs:  durMs,
+			Attachments: attachments,
 		})
 
 		fmt.Printf("  %s: %s (brightness=%.0f, dominant=%s)\n",

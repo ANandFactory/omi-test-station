@@ -50,8 +50,17 @@ type BLEConfig struct {
 }
 
 type CameraConfig struct {
-	Type   string `json:"type"`
-	Device string `json:"device"`
+	Type   string           `json:"type"`
+	Device string           `json:"device"`
+	Vision *VisionCalibration `json:"vision,omitempty"`
+}
+
+type VisionCalibration struct {
+	CannyThreshold int     `json:"canny_threshold"`
+	AccumThreshold int     `json:"accum_threshold"`
+	BoardRadiusPx  int     `json:"board_radius_px"`
+	ScaleMMPerPx   float64 `json:"scale_mm_per_px"`
+	CameraCrop     int     `json:"camera_crop"`
 }
 
 type AudioConfig struct {
@@ -158,6 +167,14 @@ func LoadStationConfig(path string) (StationConfig, error) {
 		return cfg, fmt.Errorf("parse station config %s: %w", path, err)
 	}
 	return cfg, nil
+}
+
+func SaveStationConfig(path string, cfg StationConfig) error {
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0644)
 }
 
 // DefaultInstrumentSet creates a platform-appropriate InstrumentSet using auto-detection.

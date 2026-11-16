@@ -15,6 +15,18 @@ OUTPUT_PATH  ?= $(ANF_OUTPUT_PATH)
 GOOS         ?=
 GOARCH       ?=
 
+# GoCV/OpenCV support (board detection, camera alignment)
+# Set GOCV=1 to build with OpenCV support: make local-build PHASE=fct GOCV=1
+OPENCV4_PREFIX := $(shell brew --prefix opencv@4 2>/dev/null)
+ifeq ($(GOCV),1)
+  GO_TAGS       := -tags gocv
+  export CGO_ENABLED=1
+  export CGO_CPPFLAGS=-I$(OPENCV4_PREFIX)/include/opencv4
+  export CGO_LDFLAGS=-L$(OPENCV4_PREFIX)/lib
+else
+  GO_TAGS       :=
+endif
+
 # Read per-phase version: $(call phase_ver,<phase>)
 phase_ver = $(shell python3 -c "import json; print(json.load(open('$(VERSIONS_FILE)'))['phases'].get('$(1)','dev'))" 2>/dev/null || echo "dev")
 
@@ -223,27 +235,27 @@ local-run-all: run-all
 
 build-provision:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(call ldflags_for,provision)" -o $(BUILDDIR)/omi-provision ./cmd/omi-provision/
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,provision)" -o $(BUILDDIR)/omi-provision ./cmd/omi-provision/
 	@echo "Built: $(BUILDDIR)/omi-provision (v$(call phase_ver,provision))"
 
 build-fct:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(call ldflags_for,fct)" -o $(BUILDDIR)/omi-fct ./cmd/omi-fct/
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,fct)" -o $(BUILDDIR)/omi-fct ./cmd/omi-fct/
 	@echo "Built: $(BUILDDIR)/omi-fct (v$(call phase_ver,fct))"
 
 build-rf:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(call ldflags_for,rf)" -o $(BUILDDIR)/omi-rf ./cmd/omi-rf/
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,rf)" -o $(BUILDDIR)/omi-rf ./cmd/omi-rf/
 	@echo "Built: $(BUILDDIR)/omi-rf (v$(call phase_ver,rf))"
 
 build-acoustic:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(call ldflags_for,acoustic)" -o $(BUILDDIR)/omi-acoustic ./cmd/omi-acoustic/
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,acoustic)" -o $(BUILDDIR)/omi-acoustic ./cmd/omi-acoustic/
 	@echo "Built: $(BUILDDIR)/omi-acoustic (v$(call phase_ver,acoustic))"
 
 build-slt:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(call ldflags_for,slt)" -o $(BUILDDIR)/omi-slt ./cmd/omi-slt/
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,slt)" -o $(BUILDDIR)/omi-slt ./cmd/omi-slt/
 	@echo "Built: $(BUILDDIR)/omi-slt (v$(call phase_ver,slt))"
 
 build-system:
@@ -253,7 +265,7 @@ build-system:
 	SYS_APP_HASH=""; SYS_NET_HASH=""; \
 	if [ -n "$$SYS_APP_HEX" ]; then SYS_APP_HASH=$$(sha256sum "$$SYS_APP_HEX" 2>/dev/null || shasum -a 256 "$$SYS_APP_HEX" 2>/dev/null); SYS_APP_HASH=$${SYS_APP_HASH%% *}; fi; \
 	if [ -n "$$SYS_NET_HEX" ]; then SYS_NET_HASH=$$(sha256sum "$$SYS_NET_HEX" 2>/dev/null || shasum -a 256 "$$SYS_NET_HEX" 2>/dev/null); SYS_NET_HASH=$${SYS_NET_HASH%% *}; fi; \
-	go build -ldflags "$(call ldflags_for,system) \
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,system) \
 	  -X '$(GOMOD)/station.AppHash=$$SYS_APP_HASH' \
 	  -X '$(GOMOD)/station.NetHash=$$SYS_NET_HASH'" \
 	  -o $(BUILDDIR)/omi-system ./cmd/omi-system/
@@ -265,7 +277,7 @@ build-flash-golden:
 	FG_APP_HASH=$${FG_APP_HASH%% *}; \
 	FG_NET_HASH=$$(sha256sum phases/flashgolden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 phases/flashgolden/embed/merged_CPUNET.hex 2>/dev/null); \
 	FG_NET_HASH=$${FG_NET_HASH%% *}; \
-	go build -ldflags "$(call ldflags_for,flash-golden) \
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,flash-golden) \
 	  -X '$(GOMOD)/station.AppHash=$$FG_APP_HASH' \
 	  -X '$(GOMOD)/station.NetHash=$$FG_NET_HASH'" \
 	  -o $(BUILDDIR)/omi-flash-golden ./cmd/omi-flash-golden/
@@ -273,7 +285,7 @@ build-flash-golden:
 
 build-omi-1:
 	@mkdir -p $(BUILDDIR)
-	go build -ldflags "$(call ldflags_for,mfg)" \
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,mfg)" \
 		-o $(BUILDDIR)/omi-1 ./cmd/omi-1/
 	@echo "Built: $(BUILDDIR)/omi-1 (v$(call phase_ver,mfg))"
 

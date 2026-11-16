@@ -99,16 +99,32 @@ func runProductionLEDTest(ctx *RunContext, cam Camera) []TestResult {
 	fmt.Printf("  production LED: %s (brightness=%.0f, dominant=%s, R=%d G=%d B=%d)\n",
 		verdict, analysis.Brightness, analysis.Dominant, analysis.FrameR, analysis.FrameG, analysis.FrameB)
 
+	var attachments []Attachment
+	boardRadius := 0
+	if ctx.VisionCalibration != nil {
+		boardRadius = ctx.VisionCalibration.BoardRadiusPx
+	}
+	annotated := AnnotateLEDCapture(frame, analysis, boardRadius)
+	annPath := filepath.Join(ctx.RunDir, "led_advertising_annotated.jpg")
+	if err := SaveAnnotatedJPEG(annotated, annPath); err == nil {
+		attachments = append(attachments, Attachment{
+			Type: "image/jpeg",
+			Name: "led_advertising_annotated.jpg",
+			Data: "led_advertising_annotated.jpg",
+		})
+	}
+
 	return []TestResult{{
-		TestID:     "led_prod_blue",
-		Verdict:    verdict,
-		Measured:   analysis.Brightness,
-		LowerLimit: LEDBrightnessThreshold,
-		UpperLimit: "",
-		Comparator: "GTE",
-		Units:      "delta",
-		Detail:     detail,
-		Group:      "LED Visual",
-		DurationMs: durMs,
+		TestID:      "led_prod_blue",
+		Verdict:     verdict,
+		Measured:    analysis.Brightness,
+		LowerLimit:  LEDBrightnessThreshold,
+		UpperLimit:  "",
+		Comparator:  "GTE",
+		Units:       "delta",
+		Detail:      detail,
+		Group:       "LED Visual",
+		DurationMs:  durMs,
+		Attachments: attachments,
 	}}
 }
