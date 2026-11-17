@@ -116,7 +116,7 @@ ldflags_for = $(BASE_LDFLAGS) \
         firmware-build-fct firmware-build-rf firmware-build-acoustic firmware-build-slt firmware-build-all \
         platform-anf-status platform-anf-releases platform-anf-release platform-anf-release-all \
         platform-anf-push platform-anf-build platform-anf-download platform-anf-run \
-        platform-anf-programs-sync platform-anf-pipeline platform-anf-full-all platform-anf-upload \
+        platform-anf-programs-sync platform-anf-pipeline platform-anf-upload \
         report-preview
 
 # ============================================================================
@@ -148,8 +148,6 @@ help:
 	@echo "  make platform-anf-run PHASE=fct     Run downloaded binary"
 	@echo "  make platform-anf-pipeline PHASE=fct VERSION=v3.1.0"
 	@echo "                                      push → release → build → download → run"
-	@echo "  make platform-anf-full-all VERSION=v3.1.0"
-	@echo "                                      push → sync → release-all → build-all"
 	@echo "  make platform-anf-programs-sync              Sync build configs to platform"
 	@echo "  make platform-anf-upload RUN_DIR=runs/..."
 	@echo "                                      Upload test results"
@@ -646,16 +644,12 @@ platform-anf-release-all:
 	@REF=$$(ssh vps "cd $(ANF_VPS_BARE) && git rev-parse refs/heads/main" 2>/dev/null); \
 	test -n "$$REF" || { echo "ERROR: cannot resolve HEAD on VPS — push first"; exit 1; }; \
 	echo "Commit: $$REF"; \
-	for phase in $(ANF_PHASES) mfg; do \
-		pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)'))['platform']['programs']['$$phase'])" 2>/dev/null); \
-		test -n "$$pid" || continue; \
+	for phase in $(ANF_PHASES); do \
 		echo ""; echo "=== Releasing $$phase $(VERSION) ==="; \
-		OUT=$$($(ANF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" 2>&1); \
-		RID=$$(echo "$$OUT" | python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
-		if [ -z "$$RID" ]; then \
-			RID=$$($(ANF_CLI) releases list "$$pid" 2>/dev/null | grep "$(VERSION)" | awk '{print $$1}'); \
-		fi; \
-		test -n "$$RID" || { echo "  Skipped (create failed + not found)"; continue; }; \
+		pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)'))['platform']['programs']['$$phase'])" 2>/dev/null); \
+		RID=$$($(ANF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" 2>&1 \
+			| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
+		test -n "$$RID" || { echo "  Skipped (exists?)"; continue; }; \
 		$(ANF_CLI) releases update "$$RID" status=published && echo "  Published."; \
 	done
 	@echo ""; echo "=== All phases released: $(VERSION) ==="
@@ -702,26 +696,6 @@ platform-anf-full:
 	$(MAKE) platform-anf-build PHASE=$(PHASE)
 	$(MAKE) platform-anf-download PHASE=$(PHASE)
 	$(MAKE) platform-anf-run PHASE=$(PHASE)
-
-platform-anf-full-all:
-	@test -n "$(VERSION)" || { echo "Usage: make platform-anf-full-all VERSION=v3.1.0"; exit 1; }
-	@echo "=== Full platform cycle: all phases + mfg @ $(VERSION) ==="
-	$(MAKE) platform-anf-push
-	$(MAKE) platform-anf-programs-sync
-	$(MAKE) platform-anf-release-all VERSION=$(VERSION)
-	@echo ""
-	@echo "=== Building all phases ==="
-	@for phase in $(ANF_PHASES); do \
-		echo ""; echo "--- $$phase ---"; \
-		$(MAKE) platform-anf-build PHASE=$$phase || true; \
-	done
-	@pid=$(call program_id,mfg); \
-	if [ -n "$$pid" ]; then \
-		echo ""; echo "--- mfg ---"; \
-		$(MAKE) platform-anf-build PHASE=mfg || true; \
-	fi
-	@echo ""
-	@echo "=== All phases built @ $(VERSION) ==="
 
 platform-anf-programs-sync:
 	@echo "=== Syncing build configs to platform ==="
