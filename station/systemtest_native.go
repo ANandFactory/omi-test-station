@@ -2,6 +2,7 @@ package station
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -151,10 +152,14 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	// Phase 4: Connected LED
 	fmt.Println("\n[7/13] LED Blue (connected)")
 	st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
+	st.attachFile("led_visual_blue", "led_baseline.jpg", "image/jpeg", "LED Baseline")
+	st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
+		"led_connected_annotated.jpg", "led_connected.jpg")
 
 	// Phase 5: Online audio
 	fmt.Println("\n[8/13] Online Audio Stream (BLE)")
 	st.testBLEAudioStream()
+	st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
 
 	// Phase 5b: Offline storage prep
 	fmt.Println("\n[9/13] Offline Storage Prep")
@@ -182,6 +187,9 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	// Phase 7: Disconnect + Red LED (audio still playing)
 	fmt.Println("\n[10/13] LED Red (disconnect)")
 	st.testLEDRed(ledBaselinePath)
+	st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
+	st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
+		"led_disconnected_annotated.jpg", "led_disconnected.jpg")
 
 	// Phase 8: Offline recording (audio already playing, AAD awake)
 	fmt.Println("\n[11/13] Offline Recording")
@@ -197,6 +205,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	// Phase 10: Offline sync
 	fmt.Println("\n[13/13] Offline Audio Sync")
 	st.testOfflineAudioSync()
+	st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
 
 	// Disconnect
 	if st.conn != nil {
@@ -211,6 +220,54 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 
 func (st *NativeSystemTest) addResult(r TestResult) {
 	st.results = append(st.results, r)
+}
+
+func (st *NativeSystemTest) attachFile(testID, filename, mimeType, label string) {
+	path := filepath.Join(st.runDir, filename)
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return
+	}
+	b64 := base64.StdEncoding.EncodeToString(data)
+	for i := range st.results {
+		if st.results[i].TestID == testID {
+			st.results[i].Attachments = append(st.results[i].Attachments, Attachment{
+				Type: mimeType, Name: label, Data: b64,
+			})
+			return
+		}
+	}
+}
+
+func (st *NativeSystemTest) attachFileFirstOf(testID, mimeType, label string, filenames ...string) {
+	for _, fn := range filenames {
+		path := filepath.Join(st.runDir, fn)
+		data, err := os.ReadFile(path)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		b64 := base64.StdEncoding.EncodeToString(data)
+		for i := range st.results {
+			if st.results[i].TestID == testID {
+				st.results[i].Attachments = append(st.results[i].Attachments, Attachment{
+					Type: mimeType, Name: label, Data: b64,
+				})
+				return
+			}
+		}
+		return
+	}
+}
+
+func (st *NativeSystemTest) attachText(testID, label, text string) {
+	for i := range st.results {
+		if st.results[i].TestID == testID {
+			st.results[i].Attachments = append(st.results[i].Attachments, Attachment{
+				Type: "text/plain", Name: label, Data: text,
+			})
+			return
+		}
+	}
 }
 
 func (st *NativeSystemTest) saveArtifact(name string, data interface{}) {
@@ -1224,6 +1281,17 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 	}
 	kwR.Detail = detail
 	st.addResult(kwR)
+
+	// Transcription comparison attachment (matches Python _attachments_for_result)
+	label := "Transcription Comparison"
+	if prefix == "offline" {
+		label = "Offline Transcription Comparison"
+	}
+	compText := fmt.Sprintf("Reference:\n%s\n\nCaptured:\n%s", refText, txn.Text)
+	if wer > 0 {
+		compText += fmt.Sprintf("\n\nWER: %.1f%%", wer*100)
+	}
+	st.attachText(prefix+"_keyword_match", label, compText)
 }
 
 // computeWER computes Word Error Rate using Levenshtein distance on word arrays.

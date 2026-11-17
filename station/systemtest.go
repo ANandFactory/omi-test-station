@@ -3,6 +3,7 @@ package station
 import (
 	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -404,6 +405,20 @@ func writeNativeResults(runDir string, results []TestResult, meta map[string]str
 		overall = "FAIL"
 	}
 
+	var topAttachments []Attachment
+	for _, entry := range []struct{ file, mime, label string }{
+		{"system_overview.png", "image/png", "System Test Overview"},
+		{"ble_services.png", "image/png", "BLE Services Map"},
+	} {
+		raw, err := os.ReadFile(filepath.Join(runDir, entry.file))
+		if err == nil && len(raw) > 0 {
+			topAttachments = append(topAttachments, Attachment{
+				Type: entry.mime, Name: entry.label,
+				Data: base64.StdEncoding.EncodeToString(raw),
+			})
+		}
+	}
+
 	manifest := map[string]interface{}{
 		"timestamp":       time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		"stage":           "system",
@@ -423,6 +438,9 @@ func writeNativeResults(runDir string, results []TestResult, meta map[string]str
 		"failed":          failed,
 		"skipped":         skipped,
 		"total":           len(results),
+	}
+	if len(topAttachments) > 0 {
+		manifest["attachments"] = topAttachments
 	}
 	mdata, _ := json.MarshalIndent(manifest, "", "  ")
 	os.WriteFile(filepath.Join(runDir, "manifest.json"), mdata, 0644)
