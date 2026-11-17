@@ -670,6 +670,7 @@ platform-anf-run:
 	BIN=$$(find "$$DIR" -name "omi-$(PHASE)" -o -name "omi-1" | head -1); \
 	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; exit 1; }; \
 	chmod +x "$$BIN"; \
+	if [ -f config.yaml ]; then cp config.yaml "$$(dirname $$BIN)/config.yaml"; fi; \
 	echo "=== Running $$(basename $$BIN) ==="; \
 	cd "$$(dirname $$BIN)" && "./$$(basename $$BIN)" run
 
