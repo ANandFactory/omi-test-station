@@ -1704,7 +1704,7 @@ class SystemTestRun:
                 analysis = self._analyze_led_frame(baseline_path, connected_path, expected_color="B")
                 if analysis is None:
                     r.verdict = "SKIP"
-                    r.details = "LED analysis unavailable (OMI_BINARY not set)"
+                    r.details = "LED analysis unavailable" if OMI_BINARY else "LED analysis unavailable (OMI_BINARY not set)"
                     r.metrics = {"group": "LED Visual"}
                 else:
                     brightness = analysis["brightness"]
@@ -1786,7 +1786,7 @@ class SystemTestRun:
                 analysis = self._analyze_led_frame(baseline_path, disconnected_path, expected_color="R")
                 if analysis is None:
                     r.verdict = "SKIP"
-                    r.details = "LED analysis unavailable (OMI_BINARY not set)"
+                    r.details = "LED analysis unavailable" if OMI_BINARY else "LED analysis unavailable (OMI_BINARY not set)"
                     r.metrics = {"group": "LED Visual"}
                 else:
                     brightness = analysis["brightness"]
