@@ -39,6 +39,7 @@ _AUDIO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio")
 SPEECH_WAV = os.path.join(_AUDIO_DIR, "conv_speech_30s.wav")
 SPEECH_WAV_10s = os.path.join(_AUDIO_DIR, "conv_speech_10s.wav")
 SPEECH_WAV_15s = os.path.join(_AUDIO_DIR, "conv_speech_15s.wav")
+AAD_WAKE_TONE = os.path.join(_AUDIO_DIR, "aad_wake_tone.wav")
 BOARD_NAME = "Omi CV1"
 
 # Only connect to production device names — reject FCT/test/dev names
@@ -1190,7 +1191,22 @@ class SystemTestRun:
                 print("  Waiting for Android media player to start...")
                 await asyncio.sleep(4)
 
+            # AAD wake gate: wait for the first BLE frame before starting
+            # the capture timer. After LED red's 30s silence, the mic is
+            # in AAD hardware sleep — the audio wakes it in <0.5s, but we
+            # must wait for confirmation before starting the timed window.
             capture.start()
+            _wake_t0 = time.time()
+            _wake_timeout = 10
+            while time.time() - _wake_t0 < _wake_timeout and capture.frame_count == 0:
+                await asyncio.sleep(0.2)
+            if capture.frame_count > 0:
+                _wake_elapsed = time.time() - _wake_t0
+                print(f"  AAD wake: first frame after {_wake_elapsed:.1f}s")
+                capture.reset()
+            else:
+                print(f"  WARNING: No frames after {_wake_timeout}s — capturing anyway")
+
             print(f"  Playing {os.path.basename(wav_to_play)}, capturing {collect_s}s ({audio_s}s audio + {collect_s - audio_s}s buffer)...")
 
             await asyncio.sleep(collect_s)
@@ -2579,10 +2595,12 @@ async def main():
     subprocess.run(["osascript", "-e", "set volume output volume 100"], capture_output=True)
     offline_wav = SPEECH_WAV_10s if os.path.exists(SPEECH_WAV_10s) else SPEECH_WAV
 
-    # Play a 2s burst to keep AAD awake through disconnect
-    print(f"\n  AAD keep-alive burst (2s audio)...")
+    # Play a 2s tone (not speech!) to keep AAD awake through disconnect.
+    # Using a sine tone avoids adding transcribable words to the SD recording.
+    _wake_wav = AAD_WAKE_TONE if os.path.exists(AAD_WAKE_TONE) else offline_wav
+    print(f"\n  AAD keep-alive burst (2s tone)...")
     _wake_proc = subprocess.Popen(
-        ["afplay", "-t", "2", offline_wav],
+        ["afplay", "-t", "2", _wake_wav],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     await asyncio.sleep(2.5)
