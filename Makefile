@@ -123,6 +123,7 @@ ldflags_for = $(BASE_LDFLAGS) \
         platform-anf-status platform-anf-releases platform-anf-release platform-anf-release-all \
         platform-anf-push platform-anf-build platform-anf-download platform-anf-run \
         platform-anf-programs-sync platform-anf-pipeline platform-anf-upload platform-anf-full \
+        platform-setup-builder \
         report-preview
 
 # ============================================================================
@@ -151,6 +152,26 @@ help:
 	@echo "  make doctor                         Check prerequisites"
 	@echo "  make mode                           Show current build mode + vars"
 	@echo "  make platform-anf-status            Programs + latest releases"
+	@echo "  make platform-anf-release PHASE=fct VERSION=v3.1.0"
+	@echo "                                      Create + publish release"
+	@echo "  make platform-anf-release-all VERSION=v3.1.0"
+	@echo "                                      Release all phases"
+	@echo "  make platform-anf-build PHASE=fct   Trigger build on platform"
+	@echo "  make platform-anf-download PHASE=fct"
+	@echo "                                      Download built binary"
+	@echo "  make platform-anf-run PHASE=fct     Run downloaded binary"
+	@echo "  make platform-anf-pipeline PHASE=fct VERSION=v3.1.0"
+	@echo "                                      push → release → build → download → run"
+	@echo "  make platform-setup-builder         Install cross-compile toolchains (all 3 OS)"
+	@echo "  make platform-anf-programs-sync              Sync build configs to platform"
+	@echo "  make platform-anf-upload RUN_DIR=runs/..."
+	@echo "                                      Upload test results"
+	@echo ""
+	@echo "─── Report ───"
+	@echo ""
+	@echo "  make report-preview                 Preview ANF report from latest run"
+	@echo "  make report-preview RUN_DIR=runs/..."
+	@echo "                                      Preview ANF report from specific run"
 	@echo ""
 	@echo "─── Firmware ───"
 	@echo ""
@@ -539,6 +560,13 @@ update-golden-fw:
 	echo "=== Golden firmware updated to v$(VERSION) ==="
 
 # ============================================================================
+#  Builder Setup (cross-compile toolchains for all 3 platforms)
+# ============================================================================
+
+platform-setup-builder:
+	@scripts/builder/setup-cross-compile.sh --all
+
+# ============================================================================
 #  Platform Packaging (used by AF build server + local distribution)
 # ============================================================================
 #
@@ -577,23 +605,37 @@ define do_build
 	fi; \
 	_cgo=0; _cc=""; _cgo_flags=""; _tags=""; _strip=""; \
 	_host_os=$$(go env GOHOSTOS); _host_arch=$$(go env GOHOSTARCH); \
-	if [ "$(3)" = "$$_host_os" ] && [ "$(4)" = "$$_host_arch" ] && pkg-config --exists opus 2>/dev/null; then \
-		_cgo=1; _tags="-tags nolibopusfile"; echo "    (CGO enabled — native build with libopus)"; \
-	elif [ "$(3)" = "windows" ] && [ "$(4)" = "amd64" ] && \
-	     which x86_64-w64-mingw32-gcc >/dev/null 2>&1 && \
-	     [ -f /opt/opus-mingw64/lib/libopus.a ]; then \
-		_cgo=1; _cc="CC=x86_64-w64-mingw32-gcc"; \
-		_cgo_flags="PKG_CONFIG_PATH=/opt/opus-mingw64/lib/pkgconfig"; \
-		_tags="-tags nolibopusfile"; \
-		echo "    (CGO enabled — mingw cross-compile with static libopus)"; \
-	elif [ "$(3)" = "darwin" ] && [ "$(4)" = "arm64" ] && \
-	     which zig-cc-darwin-arm64 >/dev/null 2>&1 && \
-	     [ -f /opt/opus-darwin-arm64/lib/libopus.a ] && \
-	     [ -d /opt/macos-sdk/System/Library/Frameworks ]; then \
-		_cgo=1; _cc="CC=zig-cc-darwin-arm64"; \
-		_cgo_flags="PKG_CONFIG_PATH=/opt/opus-darwin-arm64/lib/pkgconfig"; \
-		_tags="-tags nolibopusfile"; _strip="-s -w"; \
-		echo "    (CGO enabled — zig cross-compile for macOS with static libopus)"; \
+	_setup="$(CURDIR)/scripts/builder/setup-cross-compile.sh"; \
+	if [ "$(3)" = "$$_host_os" ] && [ "$(4)" = "$$_host_arch" ]; then \
+		if ! pkg-config --exists opus 2>/dev/null && [ -x "$$_setup" ]; then \
+			echo "    Auto-installing libopus for native build..."; \
+			"$$_setup" --linux 2>&1 | sed 's/^/    /'; \
+		fi; \
+		if pkg-config --exists opus 2>/dev/null; then \
+			_cgo=1; _tags="-tags nolibopusfile"; echo "    (CGO enabled — native build with libopus)"; \
+		fi; \
+	elif [ "$(3)" = "windows" ] && [ "$(4)" = "amd64" ]; then \
+		if { ! which x86_64-w64-mingw32-gcc >/dev/null 2>&1 || [ ! -f /opt/opus-mingw64/lib/libopus.a ]; } && [ -x "$$_setup" ]; then \
+			echo "    Auto-installing Windows cross-compile deps..."; \
+			"$$_setup" --windows 2>&1 | sed 's/^/    /'; \
+		fi; \
+		if which x86_64-w64-mingw32-gcc >/dev/null 2>&1 && [ -f /opt/opus-mingw64/lib/libopus.a ]; then \
+			_cgo=1; _cc="CC=x86_64-w64-mingw32-gcc"; \
+			_cgo_flags="PKG_CONFIG_PATH=/opt/opus-mingw64/lib/pkgconfig"; \
+			_tags="-tags nolibopusfile"; \
+			echo "    (CGO enabled — mingw cross-compile with static libopus)"; \
+		fi; \
+	elif [ "$(3)" = "darwin" ] && [ "$(4)" = "arm64" ]; then \
+		if { ! which zig-cc-darwin-arm64 >/dev/null 2>&1 || [ ! -f /opt/opus-darwin-arm64/lib/libopus.a ] || [ ! -d /opt/macos-sdk/System/Library/Frameworks ]; } && [ -x "$$_setup" ]; then \
+			echo "    Auto-installing macOS cross-compile deps..."; \
+			"$$_setup" --darwin 2>&1 | sed 's/^/    /'; \
+		fi; \
+		if which zig-cc-darwin-arm64 >/dev/null 2>&1 && [ -f /opt/opus-darwin-arm64/lib/libopus.a ] && [ -d /opt/macos-sdk/System/Library/Frameworks ]; then \
+			_cgo=1; _cc="CC=zig-cc-darwin-arm64"; \
+			_cgo_flags="PKG_CONFIG_PATH=/opt/opus-darwin-arm64/lib/pkgconfig"; \
+			_tags="-tags nolibopusfile"; _strip="-s -w"; \
+			echo "    (CGO enabled — zig cross-compile for macOS with static libopus)"; \
+		fi; \
 	fi; \
 	env $$_cc $$_cgo_flags GOOS=$(3) GOARCH=$(4) CGO_ENABLED=$$_cgo \
 	go build $$_tags -ldflags "$$_strip $(call ldflags_for,$(5)) $$_extra_ldflags" \

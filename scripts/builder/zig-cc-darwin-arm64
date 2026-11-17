@@ -1,0 +1,19 @@
+#!/bin/bash
+# Cross-compiler wrapper: zig cc targeting macOS/arm64
+# Filters Go linker flags unsupported by zig's Mach-O linker.
+# Installed to /usr/local/bin/ by: make platform-setup-builder
+args=()
+for arg in "$@"; do
+  case "$arg" in
+    -Wl,-x) ;;
+    -Wl,--compress-debug-sections=*) ;;
+    -Qunused-arguments) ;;
+    -arch) ;;
+    arm64) ;;
+    *) args+=("$arg") ;;
+  esac
+done
+exec zig cc -target aarch64-macos \
+  -F/opt/macos-sdk/System/Library/Frameworks \
+  -L/opt/macos-sdk/usr/lib \
+  "${args[@]}"
