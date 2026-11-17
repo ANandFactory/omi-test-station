@@ -582,8 +582,11 @@ func buildFirmwareHashes() map[string]string {
 }
 
 func ProgramVersionString() string {
-	phase := ActivePhase()
-	name := fmt.Sprintf("omi-%s", phase.ID)
+	name := ANFProgramName
+	if name == "" {
+		phase := ActivePhase()
+		name = fmt.Sprintf("omi-%s", phase.ID)
+	}
 	if Version != "" {
 		return name + " v" + strings.TrimPrefix(Version, "v")
 	}

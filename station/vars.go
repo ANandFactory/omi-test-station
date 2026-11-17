@@ -14,15 +14,22 @@ var (
 	NetHash         string // sha256 of embedded NET hex
 	Version         string // program + station version (e.g. "2.1.0")
 
-	// Platform
-	BuildMode      string // "platform" enables ANF_ features; empty or "local" = dev mode
-	ANFBaseURL     string // platform base URL (e.g. "https://platform.anandfactory.com")
-	ANFProgramID   string // AnandFactory program UUID
-	ANFToken       string // platform auth token
-	ANFPublicKey   string // age X25519 public key for result encryption
-	ANFProductID   string // product UUID (provisioning)
-	ANFRevisionID  string // revision UUID (provisioning)
-	ANFStationUUID string // platform station UUID (for provision API)
-	ANFSTTProvider    string // AI STT provider UUID for transcription
-	ANFVisionProvider string // AI vision provider UUID for board detection
+	// Platform — injected by AnandFactory builder via env vars
+	BuildMode          string // "platform" enables ANF_ features; empty or "local" = dev mode
+	ANFBaseURL         string // platform base URL
+	ANFUploadURL       string // upload endpoint URL
+	ANFToken           string // station auth token (st_ prefix)
+	ANFPublicKey       string // age X25519 public key for result encryption
+	ANFBuildTime       string // build timestamp (RFC3339)
+	ANFProductID       string // product UUID
+	ANFProductName     string // product name (e.g. "Omi CV1")
+	ANFRevisionID      string // revision UUID
+	ANFRevisionName    string // revision name (e.g. "CV1 Rev A")
+	ANFProgramID       string // program UUID
+	ANFProgramName     string // program name (e.g. "MFG")
+	ANFProgramVersion  string // release version from platform (e.g. "v3.0.9")
+	ANFProgramReleaseID string // release UUID
+	ANFStationUUID     string // platform station UUID (for provision API)
+	ANFSTTProvider     string // AI STT provider UUID for transcription
+	ANFVisionProvider  string // AI vision provider UUID for board detection
 )

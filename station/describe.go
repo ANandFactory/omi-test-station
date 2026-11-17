@@ -43,8 +43,23 @@ func CmdDescribe() {
 	// Mode
 	fmt.Println("\nPlatform:")
 	fmt.Printf("  Mode:        %s\n", FirstNonEmpty(BuildMode, "local"))
+	if ANFProductName != "" {
+		fmt.Printf("  Product:     %s\n", ANFProductName)
+	}
+	if ANFRevisionName != "" {
+		fmt.Printf("  Revision:    %s\n", ANFRevisionName)
+	}
+	if ANFProgramName != "" {
+		fmt.Printf("  Program:     %s\n", ANFProgramName)
+	}
 	if ANFProgramID != "" {
 		fmt.Printf("  Program ID:  %s\n", ANFProgramID)
+	}
+	if ANFProgramVersion != "" {
+		fmt.Printf("  Version:     %s\n", ANFProgramVersion)
+	}
+	if ANFProgramReleaseID != "" {
+		fmt.Printf("  Release ID:  %s\n", ANFProgramReleaseID)
 	}
 	if StationID != "" {
 		fmt.Printf("  Station:     %s\n", StationID)
@@ -54,6 +69,9 @@ func CmdDescribe() {
 	}
 	if StationOperator != "" {
 		fmt.Printf("  Operator:    %s\n", StationOperator)
+	}
+	if ANFBuildTime != "" {
+		fmt.Printf("  Built:       %s\n", ANFBuildTime)
 	}
 	if IsPlatformMode() {
 		if ANFPublicKey != "" {
@@ -65,6 +83,9 @@ func CmdDescribe() {
 			fmt.Printf("  Auth:        %s...%s\n", ANFToken[:8], ANFToken[len(ANFToken)-4:])
 		} else {
 			fmt.Printf("  Auth:        NOT CONFIGURED\n")
+		}
+		if ANFUploadURL != "" {
+			fmt.Printf("  Upload URL:  %s\n", ANFUploadURL)
 		}
 	}
 

@@ -386,7 +386,7 @@ func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		DeviceID:       deviceID,
 		SerialNumber:   serialNumber,
 		Board:          ctx.Board,
-		Firmware:       FirstNonEmpty(result.Meta["fw"], ProgramVersionString()),
+		Firmware:       ProgramVersionString(),
 		FWHash:         AppHash,
 		Host:           StationID,
 		Operator:       StationOperator,
@@ -823,13 +823,6 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 	mergedJSON, _ := json.MarshalIndent(mergedResults, "", "  ")
 	os.WriteFile(filepath.Join(runDir, "manufacturing_results.json"), mergedJSON, 0644)
 
-	fwVersion := GoldenFirmwareVersion()
-	if fwVersion != "" {
-		fwVersion = "v" + fwVersion
-	} else {
-		fwVersion = "MFG " + ReleaseVersionString()
-	}
-
 	manifest := RunManifest{
 		RunID:          runName,
 		Timestamp:      now.Format(time.RFC3339),
@@ -839,7 +832,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		DeviceID:       deviceID,
 		SerialNumber:   serialNumber,
 		Board:          ctx.Board,
-		Firmware:       fwVersion,
+		Firmware:       ProgramVersionString(),
 		Host:           StationID,
 		Operator:       StationOperator,
 		Location:       StationLocation,
