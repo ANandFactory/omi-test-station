@@ -1170,6 +1170,16 @@ class SystemTestRun:
         collect_s = 15
 
         try:
+            # Fresh reconnect — GATT handles go stale after the LED group's
+            # disconnect/reconnect cycle, causing silent notification failure.
+            if not await self._reconnect():
+                r.verdict = "FAIL"
+                r.details = "BLE reconnect failed before audio test"
+                r.metrics = {"group": "Audio Path — Online"}
+                r.duration_ms = int((time.time() - t0) * 1000)
+                self.add_result(r)
+                return
+
             for _attempt in range(2):
                 try:
                     codec_data = await self.client.read_gatt_char(AUDIO_CODEC_UUID)
@@ -1177,8 +1187,8 @@ class SystemTestRun:
                     await self.client.start_notify(AUDIO_DATA_UUID, capture.notification_handler)
                     break
                 except Exception as e:
-                    if _attempt == 0 and "Service Discovery" in str(e):
-                        print(f"  BLE service cache stale — reconnecting...")
+                    if _attempt == 0:
+                        print(f"  BLE service error — reconnecting: {e}")
                         if not await self._reconnect():
                             raise
                     else:
