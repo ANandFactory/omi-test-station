@@ -60,6 +60,7 @@ var productionBLENames = map[string]bool{"Omi": true, "Omi CV1": true}
 var referenceKeywords = []string{"goal", "personal computers", "proud", "family", "friends", "ship"}
 
 type NativeSystemTest struct {
+	ctx          *RunContext
 	runDir       string
 	ble          BLEHost
 	conn         BLEConnection
@@ -77,13 +78,14 @@ type NativeSystemTest struct {
 // RunNativeSystemTest executes the full system test suite in Go.
 func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, error) {
 	st := &NativeSystemTest{
-		runDir:    ctx.RunDir,
-		ble:       ctx.Instruments.BLE,
-		audio:     ctx.Instruments.Audio,
-		camera:    ctx.Instruments.Camera,
+		ctx:        ctx,
+		runDir:     ctx.RunDir,
+		ble:        ctx.Instruments.BLE,
+		audio:      ctx.Instruments.Audio,
+		camera:     ctx.Instruments.Camera,
 		programmer: ctx.Instruments.Programmer,
-		fwVersion: "3.0.21",
-		meta:      map[string]string{},
+		fwVersion:  "3.0.21",
+		meta:       map[string]string{},
 	}
 
 	os.MkdirAll(st.runDir, 0755)
@@ -104,14 +106,24 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	}
 	time.Sleep(1 * time.Second)
 
-	// LED baseline capture during early boot
+	// LED baseline capture during early boot (3x retry with companion health check)
 	var ledBaselinePath string
 	if st.camera != nil {
 		bPath := filepath.Join(st.runDir, "led_baseline.jpg")
-		if frame, err := st.camera.Capture(); err == nil && len(frame.Data) > 0 {
-			os.WriteFile(bPath, frame.Data, 0644)
-			ledBaselinePath = bPath
-			fmt.Println("  LED baseline captured")
+		for attempt := 0; attempt < 3; attempt++ {
+			if attempt > 0 {
+				fmt.Printf("  Baseline capture retry %d/3...\n", attempt+1)
+				if st.ctx.Instruments != nil {
+					st.ctx.Instruments.EnsureCompanion()
+				}
+				time.Sleep(2 * time.Second)
+			}
+			if frame, err := st.camera.Capture(); err == nil && len(frame.Data) > 0 {
+				os.WriteFile(bPath, frame.Data, 0644)
+				ledBaselinePath = bPath
+				fmt.Println("  LED baseline captured")
+				break
+			}
 		}
 	}
 	time.Sleep(10 * time.Second)
