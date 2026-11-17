@@ -84,12 +84,21 @@ async def _run_online_test_inner(speech_wav, capture_s, iteration):
     # Step 1: BLE scan + connect
     print("  [1] Scanning for Omi device...")
     if os.environ.get("BLE_BACKEND") == "http":
+        # Stop companion app to prevent auto-reconnect during scan
+        subprocess.run(["adb", "shell", "am", "force-stop", "com.anandfactory.omi"],
+                       capture_output=True, timeout=5)
         subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "disable"],
                        capture_output=True, timeout=10)
-        await asyncio.sleep(2)
+        await asyncio.sleep(8)
         subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "enable"],
                        capture_output=True, timeout=10)
         await asyncio.sleep(5)
+        # Restart companion for HTTP BLE access
+        subprocess.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
+        subprocess.run(["adb", "shell", "am", "start", "-n",
+                        "com.anandfactory.omi/.MainActivity"],
+                       capture_output=True, timeout=5)
+        await asyncio.sleep(3)
         devices = await BleakScanner.discover(timeout=12)
         candidates = [d for d in devices if d.name and d.name in PRODUCTION_BLE_NAMES]
     else:

@@ -1162,7 +1162,11 @@ class SystemTestRun:
             return
 
         capture = WalltimeAudioCapture()
-        collect_s = 10
+        # Play 10s WAV, capture for 15s (5s silence buffer).
+        # AAD wakes in <0.5s with Mac Mini speaker — no pre-wake needed.
+        # WER compared against the 10s reference transcript (exact match).
+        audio_s = 10
+        collect_s = 15
 
         try:
             for _attempt in range(2):
@@ -1178,35 +1182,22 @@ class SystemTestRun:
                             raise
                     else:
                         raise
-            tone_proc = None
-            if os.path.exists(SPEECH_WAV):
-                tone_proc = _start_audio_playback(SPEECH_WAV)
-                if AUDIO_BACKEND == "android":
-                    print("  Waiting for Android media player to start...")
-                    await asyncio.sleep(4)
 
-            # AAD wake gate: wait for the first BLE audio frame before
-            # starting the timed capture window. The mic may be in AAD
-            # hardware sleep if there was silence before this test.
+            # Play the 10s reference WAV — matches the WER reference exactly
+            wav_to_play = SPEECH_WAV_10s if os.path.exists(SPEECH_WAV_10s) else SPEECH_WAV
+            tone_proc = _start_audio_playback(wav_to_play)
+            if AUDIO_BACKEND == "android":
+                print("  Waiting for Android media player to start...")
+                await asyncio.sleep(4)
+
             capture.start()
-            _wake_t0 = time.time()
-            _wake_timeout = 10
-            while time.time() - _wake_t0 < _wake_timeout and capture.frame_count == 0:
-                await asyncio.sleep(0.2)
-            if capture.frame_count > 0:
-                _wake_elapsed = time.time() - _wake_t0
-                print(f"  AAD wake: first frame after {_wake_elapsed:.1f}s — starting {collect_s}s capture")
-                capture.reset()
-            else:
-                print(f"  WARNING: No frames after {_wake_timeout}s — capturing anyway")
-
-            print(f"  Capturing {collect_s}s of BLE audio...")
+            print(f"  Playing {os.path.basename(wav_to_play)}, capturing {collect_s}s ({audio_s}s audio + {collect_s - audio_s}s buffer)...")
 
             await asyncio.sleep(collect_s)
 
             _stop_audio_playback(tone_proc)
 
-            await asyncio.sleep(4)
+            await asyncio.sleep(2)
             capture.stop()
             try:
                 await self.client.stop_notify(AUDIO_DATA_UUID)
@@ -1550,7 +1541,8 @@ class SystemTestRun:
                 txn_valid, txn_detail = validate_transcription(txn, min_words=3, keywords=REFERENCE_KEYWORDS)
                 kw_detail = keyword_breakdown(txn.get("text", ""), REFERENCE_KEYWORDS)
                 captured_text = txn.get("text", "")
-                ref = self.ref_offline or self.reference_transcription
+                # Both online and offline play the 10s WAV — use the same ref
+                ref = self.ref_online or self.ref_offline or self.reference_transcription
                 ref_text_offline = ref.get("text", "") if ref else ""
                 if ref and txn.get("text"):
                     wer_result = compute_wer(ref["text"], txn["text"])
@@ -2542,7 +2534,7 @@ async def main():
     print("=" * 40)
 
     subprocess.run(["SwitchAudioSource", "-s", "Mac mini Speakers"], capture_output=True)
-    subprocess.run(["osascript", "-e", "set volume output volume 85"], capture_output=True)
+    subprocess.run(["osascript", "-e", "set volume output volume 100"], capture_output=True)
     run.transcribe_reference()
 
     print(f"\n[9/{total_steps}] Online Audio Stream (BLE)")
@@ -2561,42 +2553,49 @@ async def main():
     print(f"\n[10/{total_steps}] Offline Storage Prep (SD card probe)")
     await run.test_offline_storage_prep()
 
-    # Start 30s audio BEFORE disconnect — keeps AAD awake, SD powered
-    subprocess.run(["osascript", "-e", "set volume output volume 85"], capture_output=True)
-    offline_wav = SPEECH_WAV if os.path.exists(SPEECH_WAV) else (
-        SPEECH_WAV_15s if os.path.exists(SPEECH_WAV_15s) else SPEECH_WAV_10s)
-    print(f"\n  Starting audio before disconnect ({os.path.basename(offline_wav)})...")
-    run._offline_audio_proc = _start_audio_playback(offline_wav)
-    await asyncio.sleep(2)
+    # Offline audio technique: keep AAD awake through disconnect, then
+    # play the FULL 10s ref WAV after disconnect so ALL content goes to SD.
+    #
+    # Timeline:
+    #   0s   Play 2s wake burst (keeps AAD active, SD powered)
+    #   2s   Start BLE disconnect (~3s for radio kill)
+    #   5s   Disconnect done — play 10s ref WAV (AAD still active, within 10s hold)
+    #   15s  Audio ends, 5s silence buffer
+    #   20s  Reconnect + sync
+    #
+    # This gives a clean 10s recording on SD matching the 10s reference.
+    subprocess.run(["osascript", "-e", "set volume output volume 100"], capture_output=True)
+    offline_wav = SPEECH_WAV_10s if os.path.exists(SPEECH_WAV_10s) else SPEECH_WAV
 
-    # Verify mic is hearing audio (AAD wake gate) before disconnecting
-    if run.client and run.client.is_connected:
-        from opus_walltime_decoder import WalltimeAudioCapture
-        _aad_cap = WalltimeAudioCapture()
-        try:
-            await run.client.start_notify(AUDIO_DATA_UUID, _aad_cap.notification_handler)
-            _aad_cap.start()
-            _aad_deadline = time.time() + 8
-            while time.time() < _aad_deadline and _aad_cap.frame_count == 0:
-                await asyncio.sleep(0.2)
-            _aad_cap.stop()
-            await run.client.stop_notify(AUDIO_DATA_UUID)
-            if _aad_cap.frame_count > 0:
-                print(f"  AAD wake confirmed: {_aad_cap.frame_count} frames in {time.time() - (_aad_deadline - 8):.1f}s")
-            else:
-                print("  WARNING: No audio frames after 8s — AAD may be in deep sleep")
-        except Exception as e:
-            print(f"  AAD wake check skipped: {e}")
+    # Play a 2s burst to keep AAD awake through disconnect
+    print(f"\n  AAD keep-alive burst (2s audio)...")
+    _wake_proc = subprocess.Popen(
+        ["afplay", "-t", "2", offline_wav],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    await asyncio.sleep(2.5)
+    try:
+        _wake_proc.terminate()
+    except Exception:
+        pass
 
-    # Disconnect for offline recording — audio keeps playing to keep AAD awake
-    print("\n  Disconnecting BLE (audio still playing)...")
+    # Full BLE disconnect — disable ALL radios so companion can't auto-reconnect.
+    print("\n  Full BLE disconnect...")
     if run.client and run.client.is_connected:
         try:
             await run.client.disconnect()
         except Exception:
             pass
         run.client = None
-    print("  BLE disconnected — device recording to SD while audio plays")
+    subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "disable"],
+                   capture_output=True, timeout=10)
+    subprocess.run(["blueutil", "--power", "0"], capture_output=True)
+    print("  All BLE radios OFF — device now in offline recording mode")
+
+    # Play the full 10s ref WAV — AAD is still active (within 10s hold),
+    # SD is still powered. ALL 10s goes to SD for clean WER comparison.
+    print(f"  Playing {os.path.basename(offline_wav)} (full 10s → SD)...")
+    run._offline_audio_proc = _start_audio_playback(offline_wav)
 
     print(f"\n[11/{total_steps}] Offline Recording (device stores to SD card)")
     await run.test_offline_recording()
