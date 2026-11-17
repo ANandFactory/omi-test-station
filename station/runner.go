@@ -587,18 +587,26 @@ func ProgramVersionString() string {
 		phase := ActivePhase()
 		name = fmt.Sprintf("omi-%s", phase.ID)
 	}
-	if Version != "" {
-		return name + " v" + strings.TrimPrefix(Version, "v")
+	ver := ANFProgramVersion
+	if ver == "" {
+		ver = Version
+	}
+	if ver != "" {
+		return name + " v" + strings.TrimPrefix(ver, "v")
 	}
 	return name + " dev"
 }
 
 func ReleaseVersionString() string {
-	if Version != "" {
-		if Version[0] != 'v' {
-			return "v" + Version
+	ver := ANFProgramVersion
+	if ver == "" {
+		ver = Version
+	}
+	if ver != "" {
+		if ver[0] != 'v' {
+			return "v" + ver
 		}
-		return Version
+		return ver
 	}
 	return "dev"
 }
