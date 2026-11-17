@@ -1880,8 +1880,8 @@ class SystemTestRun:
         try:
             record_s = self._offline_record_s
             wav_path = SPEECH_WAV_10s if os.path.exists(SPEECH_WAV_10s) else SPEECH_WAV
-            print(f"  Waiting 5s for device to enter offline recording mode...")
-            await asyncio.sleep(5)
+            print(f"  Waiting 8s for device to enter offline recording mode...")
+            await asyncio.sleep(8)
             print(f"  Playing speech for {record_s}s (device recording to SD card)...")
             tone_proc = None
             if os.path.exists(wav_path):
@@ -1912,10 +1912,13 @@ class SystemTestRun:
             print("  Waiting for SD flush (8s)...")
             await asyncio.sleep(8)
 
+            subprocess.run(["blueutil", "--power", "1"], capture_output=True)
             if os.environ.get("BLE_BACKEND") == "http":
-                print("  Re-establishing ADB forward...")
+                print("  Re-establishing ADB forward + Android BLE...")
                 subprocess.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
-                await asyncio.sleep(2)
+                subprocess.run(["adb", "shell", "cmd", "bluetooth_manager", "enable"],
+                               capture_output=True, timeout=10)
+                await asyncio.sleep(5)
             else:
                 print("  BT toggle for reconnection...")
                 subprocess.run(["blueutil", "--power", "0"], capture_output=True)
