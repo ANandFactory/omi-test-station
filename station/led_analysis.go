@@ -46,11 +46,18 @@ func AnalyzeLEDFrameInBounds(baseline, frame image.Image, roi image.Rectangle) L
 	db := int(peak.frameB) - int(peak.baseB)
 	brightness := math.Sqrt(float64(dr*dr) + float64(dg*dg) + float64(db*db))
 
-	// Detect color from the glow ring (20-50px) where light is unsaturated.
-	// The LED center saturates the camera (all channels ≈ white).
-	dominant := glowRingDominant(baseline, frame, peak.x, peak.y)
-	if dominant == "" {
-		dominant = maxColorChannel(dr, dg, db)
+	// Use center deltas when the peak is not saturated (clear color signal).
+	// Only fall back to glow ring (20-50px out) when the center is clipped
+	// white — all channels high and close together (camera saturation).
+	centerDom := maxColorChannel(dr, dg, db)
+	dominant := centerDom
+	maxCh := maxAbs(dr, dg, db)
+	minCh := minPos(dr, dg, db)
+	if maxCh > 200 && minCh > 0 && float64(minCh)/float64(maxCh) > 0.7 {
+		ring := glowRingDominant(baseline, frame, peak.x, peak.y)
+		if ring != "" {
+			dominant = ring
+		}
 	}
 
 	return LEDAnalysis{
@@ -290,6 +297,37 @@ func glowRingDominant(baseline, frame image.Image, px, py int) string {
 		return ""
 	}
 	return maxColorChannel(int(dr), int(dg), int(db))
+}
+
+func maxAbs(a, b, c int) int {
+	m := a
+	if b > m {
+		m = b
+	}
+	if c > m {
+		m = c
+	}
+	return m
+}
+
+func minPos(a, b, c int) int {
+	if a < 0 {
+		a = 0
+	}
+	if b < 0 {
+		b = 0
+	}
+	if c < 0 {
+		c = 0
+	}
+	m := a
+	if b < m {
+		m = b
+	}
+	if c < m {
+		m = c
+	}
+	return m
 }
 
 func maxColorChannel(dr, dg, db int) string {
