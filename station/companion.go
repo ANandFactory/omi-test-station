@@ -102,6 +102,13 @@ func EnsureCompanionApp(phoneSerial string) error {
 	return fmt.Errorf("companion app did not respond within 15 seconds")
 }
 
+// StopCompanionApp force-stops the companion app and removes the ADB port forward.
+func StopCompanionApp(phoneSerial string) {
+	adb := adbCmd(phoneSerial)
+	adb("shell", "am", "force-stop", companionPackage).CombinedOutput()
+	adb("forward", "--remove", fmt.Sprintf("tcp:%d", companionPort)).CombinedOutput()
+}
+
 func adbCmd(serial string) func(args ...string) *exec.Cmd {
 	return func(args ...string) *exec.Cmd {
 		if serial != "" {

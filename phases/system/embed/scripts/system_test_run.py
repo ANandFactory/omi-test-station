@@ -2371,12 +2371,7 @@ async def main():
 
     run = SystemTestRun(run_dir, fw_version=args.fw_version)
 
-    # --- Companion setup (needed for LED camera + BLE proxy) ---
     import subprocess as _sp
-    if os.environ.get("BLE_BACKEND") == "http":
-        print("\n  [setup] Ensuring companion app is ready...")
-        _sp.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
-        run._ensure_companion_alive()
 
     # --- Phase 1: Boot ---
     print("\n[1/13] Boot Log")
@@ -2500,12 +2495,6 @@ async def main():
 
     manifest = run.save_manifest()
     report_path = run.generate_report(manifest)
-
-    # --- Companion teardown (stop to free camera/BLE resources) ---
-    if os.environ.get("BLE_BACKEND") == "http":
-        print("  [teardown] Stopping companion app...")
-        _sp.run(["adb", "shell", "am", "force-stop", "com.anandfactory.omi"],
-                capture_output=True, timeout=5)
 
     print("\n" + "=" * 60)
     print(f"RUN COMPLETE: {run_id}")

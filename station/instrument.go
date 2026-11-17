@@ -126,6 +126,8 @@ type InstrumentSet struct {
 	BLE           BLEHost
 	Camera        Camera
 	Audio         AudioOutput
+
+	CompanionPhone string // non-empty when companion app was started; used for teardown
 }
 
 // Capabilities describes what instruments a phase needs.
@@ -193,8 +195,13 @@ func (s *InstrumentSet) PhaseTeardown(ctx context.Context) {
 	time.Sleep(2 * time.Second)
 }
 
-// CloseAll closes all open instruments in reverse order.
+// CloseAll closes all open instruments in reverse order and stops the companion app.
 func (s *InstrumentSet) CloseAll() error {
+	if s.CompanionPhone != "" {
+		fmt.Println("  [teardown] Stopping companion app...")
+		StopCompanionApp(s.CompanionPhone)
+	}
+
 	all := s.allInstruments()
 	var errs []error
 	for i := len(all) - 1; i >= 0; i-- {

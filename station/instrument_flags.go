@@ -427,6 +427,7 @@ func (f *InstrumentFlags) BuildInstrumentSet(baud int) (*InstrumentSet, error) {
 		if err := EnsureCompanionApp(phoneSerial); err != nil {
 			return nil, fmt.Errorf("companion app setup failed: %w", err)
 		}
+		set.CompanionPhone = phoneSerial
 	}
 
 	// BLE
