@@ -1528,6 +1528,18 @@ class SystemTestRun:
             record_s = self._offline_record_s
             print(f"  [SYNC] Decoded: {dec_result['decoded']} frames → {dec_result.get('duration_s', 0)}s")
 
+            # Trim to capture window for WER comparison — the device records
+            # from disconnect to reconnect, which is longer than the audio.
+            # Only the first record_s seconds contain the reference content.
+            wer_wav_path = wav_path
+            trim_s = record_s
+            if dec_result.get("duration_s", 0) > trim_s + 2:
+                max_frames = int(trim_s / 0.02)  # 20ms per Opus frame
+                trimmed = frames[:max_frames]
+                wer_wav_path = os.path.join(self.run_dir, "offline_audio_trimmed.wav")
+                trim_result = decode_opus_frames_to_wav(trimmed, wer_wav_path)
+                print(f"  [SYNC] Trimmed for WER: {trim_result['decoded']} frames → {trim_result.get('duration_s', 0)}s (from {dec_result.get('duration_s', 0)}s)")
+
             txn = {"text": "", "word_count": 0}
             txn_valid = False
             txn_detail = "Not attempted"
@@ -1537,7 +1549,7 @@ class SystemTestRun:
             ref_text_offline = ""
             if dec_result.get("duration_s", 0) >= 1.0:
                 print("  [SYNC] Transcribing offline audio...")
-                txn = transcribe_wav(wav_path)
+                txn = transcribe_wav(wer_wav_path)
                 txn_valid, txn_detail = validate_transcription(txn, min_words=3, keywords=REFERENCE_KEYWORDS)
                 kw_detail = keyword_breakdown(txn.get("text", ""), REFERENCE_KEYWORDS)
                 captured_text = txn.get("text", "")
