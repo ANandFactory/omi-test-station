@@ -132,163 +132,6 @@ func WriteFlashResult(runDir, slug, version, verdict, detail string, durationMs 
 	os.WriteFile(filepath.Join(runDir, "_flash_golden_base_results.json"), data, 0644)
 }
 
-func MergeSystemResults(runDir, runID, fwVersion string, fwHashes map[string]string) error {
-	setupWorkspaceResults := ReadTestResults(filepath.Join(runDir, "_setup_workspace_extract_results.json"))
-	setupHashResults := ReadTestResults(filepath.Join(runDir, "_setup_firmware_hashes_results.json"))
-	flashGoldenResults := ReadTestResults(filepath.Join(runDir, "_flash_golden_base_results.json"))
-	bleResults := ReadTestResults(filepath.Join(runDir, "_ble_system_results.json"))
-	ledResults := ReadTestResults(filepath.Join(runDir, "_led_led_prod_blue_results.json"))
-	otaResults := ReadTestResults(filepath.Join(runDir, "_ota_system_results.json"))
-	teardownResults := ReadTestResults(filepath.Join(runDir, "_teardown_archive_checksums_results.json"))
-
-	if len(bleResults) == 0 && len(otaResults) == 0 && len(flashGoldenResults) == 0 {
-		return fmt.Errorf("no results from flash, BLE, or OTA")
-	}
-
-	var allResults []interface{}
-	allResults = append(allResults, setupWorkspaceResults...)
-	allResults = append(allResults, setupHashResults...)
-	allResults = append(allResults, flashGoldenResults...)
-	allResults = append(allResults, bleResults...)
-	allResults = append(allResults, ledResults...)
-	allResults = append(allResults, otaResults...)
-	allResults = append(allResults, teardownResults...)
-
-	passed, failed, skipped := 0, 0, 0
-	for _, r := range allResults {
-		rm, _ := r.(map[string]interface{})
-		switch rm["verdict"] {
-		case "PASS":
-			passed++
-		case "FAIL":
-			failed++
-		default:
-			skipped++
-		}
-	}
-
-	var groupOrder []string
-	seen := map[string]bool{}
-	for _, r := range allResults {
-		rm, _ := r.(map[string]interface{})
-		g, _ := rm["group"].(string)
-		if g != "" && !seen[g] {
-			seen[g] = true
-			groupOrder = append(groupOrder, g)
-		}
-	}
-
-	merged := map[string]interface{}{
-		"timestamp": time.Now().UTC().Format("2006-01-02T15:04:05Z"),
-		"results":   allResults,
-		"summary": map[string]interface{}{
-			"total":   len(allResults),
-			"passed":  passed,
-			"failed":  failed,
-			"skipped": skipped,
-		},
-		"group_order": groupOrder,
-	}
-
-	data, err := json.MarshalIndent(merged, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal: %w", err)
-	}
-	if err := os.WriteFile(filepath.Join(runDir, "system_results.json"), data, 0644); err != nil {
-		return err
-	}
-
-	overall := "PASS"
-	if failed > 0 {
-		overall = "FAIL"
-	}
-
-	bleMeta := ReadJSONFile(filepath.Join(runDir, "_ble_manifest.json"))
-	otaMeta := ReadJSONFile(filepath.Join(runDir, "_ota_manifest.json"))
-
-	fw := fwVersion
-	if bleMeta != nil {
-		if f, _ := bleMeta["firmware"].(string); f != "" {
-			fw = f
-		}
-	}
-	if otaMeta != nil {
-		if f, _ := otaMeta["firmware"].(string); f != "" && f != fw {
-			fw = fw + "," + f
-		}
-	}
-
-	base := bleMeta
-	if base == nil {
-		base = otaMeta
-	}
-	if base == nil {
-		base = map[string]interface{}{}
-	}
-
-	elapsed := 0.0
-	if e, ok := bleMeta["elapsed_s"].(float64); ok {
-		elapsed += e
-	}
-	if e, ok := otaMeta["elapsed_s"].(float64); ok {
-		elapsed += e
-	}
-
-	serialNumber, _ := base["serial"].(string)
-	if serialNumber == "" {
-		serialNumber, _ = base["serial_number"].(string)
-	}
-	hwIDs := base["hardware_ids"]
-
-	manifest := map[string]interface{}{
-		"run_id":          runID,
-		"timestamp":       time.Now().UTC().Format("2006-01-02T15:04:05Z"),
-		"program_id":      ANFProgramID,
-		"stage":           "system",
-		"purpose":         "Production firmware system tests — feature validation + OTA",
-		"firmware":        fw,
-		"device_id":       base["device_id"],
-		"serial_number":   serialNumber,
-		"hardware_ids":    hwIDs,
-		"board":           base["board"],
-		"host":            base["host"],
-		"location":        base["location"],
-		"station_id":      base["station_id"],
-		"operator":        base["operator"],
-		"part_number":     "OMI-CV1-NRF5340",
-		"product_name":    "Omi CV1 Wearable",
-		"release_version": ReleaseVersionString(),
-		"program_version": ProgramVersionString(),
-		"station_version": StationVersionString(),
-		"overall":         overall,
-		"verdict":         overall,
-		"passed":          passed,
-		"failed":          failed,
-		"skipped":         skipped,
-		"total":           len(allResults),
-		"elapsed_s":       elapsed,
-		"firmware_hashes": fwHashes,
-		"files": []map[string]string{
-			{"name": "system_results.json"},
-		},
-	}
-
-	mdata, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal manifest: %w", err)
-	}
-	if err := os.WriteFile(filepath.Join(runDir, "manifest.json"), mdata, 0644); err != nil {
-		return err
-	}
-
-	nSetup := len(setupWorkspaceResults) + len(setupHashResults)
-	nTeardown := len(teardownResults)
-	fmt.Printf("  Merged: %d setup + %d flash + %d feature + %d LED + %d OTA + %d teardown = %d total (%dP/%dF/%dS) → %s\n",
-		nSetup, len(flashGoldenResults), len(bleResults), len(ledResults), len(otaResults), nTeardown,
-		len(allResults), passed, failed, skipped, overall)
-	return nil
-}
-
 func ComputeFirmwareHashes(workspace string) map[string]string {
 	hashes := map[string]string{}
 	fwDir := filepath.Join(workspace, "firmware")
@@ -332,19 +175,6 @@ func Sha256File(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func ReadTestResults(path string) []interface{} {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	var doc map[string]interface{}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil
-	}
-	results, _ := doc["results"].([]interface{})
-	return results
-}
-
 func ReadTestResultsTyped(path string) []TestResult {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -357,16 +187,6 @@ func ReadTestResultsTyped(path string) []TestResult {
 		return nil
 	}
 	return doc.Results
-}
-
-func ReadJSONFile(path string) map[string]interface{} {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	var doc map[string]interface{}
-	json.Unmarshal(data, &doc)
-	return doc
 }
 
 func ArchiveRun(runDir string, fwHashes map[string]string) error {
@@ -496,7 +316,7 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	allResults = append(allResults, hashResult)
 	fmt.Println()
 
-	fmt.Println("--- [1/2] Flash Golden-Base ---")
+	fmt.Println("--- [1/3] Flash Golden-Base ---")
 	goldenFlashErr := FlashGoldenBase(workspace, runDir, ctx)
 	if goldenFlashErr != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: golden-base flash failed: %v\n", goldenFlashErr)
@@ -505,7 +325,7 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	allResults = append(allResults, flashResults...)
 	fmt.Println()
 
-	fmt.Println("--- [2/2] Production Feature Tests (Go native) ---")
+	fmt.Println("--- [2/3] Production Feature Tests (Go native) ---")
 	testResults, meta, err := RunNativeSystemTest(ctx)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: native system test failed: %v\n", err)
@@ -514,6 +334,11 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 
 	// Write native test results
 	writeNativeResults(runDir, testResults, meta)
+	fmt.Println()
+
+	fmt.Println("--- [3/3] OTA Test (golden-base → mock) ---")
+	otaResults := RunNativeOTATest(ctx, workspace)
+	allResults = append(allResults, otaResults...)
 	fmt.Println()
 
 	fmt.Println("Generating artifact checksums...")

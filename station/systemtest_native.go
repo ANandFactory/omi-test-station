@@ -1390,3 +1390,391 @@ func findSpeechWAV() string {
 	}
 	return ""
 }
+
+// RunNativeOTATest performs OTA firmware update test: upload mock DFU, verify hash changed.
+// Golden-base is already flashed by FlashGoldenBase; this test uploads a mock DFU and verifies MCUboot applies it.
+func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
+	var results []TestResult
+	addResult := func(r TestResult) { results = append(results, r) }
+	t0total := time.Now()
+
+	// Find mock DFU zip
+	mockDir := filepath.Join(workspace, "firmware", "mock")
+	dfuPath := ""
+	mockVersion := ""
+	entries, _ := os.ReadDir(mockDir)
+	for _, e := range entries {
+		if e.IsDir() {
+			candidate := filepath.Join(mockDir, e.Name(), "dfu_application.zip")
+			if _, err := os.Stat(candidate); err == nil {
+				dfuPath = candidate
+				mockVersion = e.Name()
+				break
+			}
+		}
+	}
+	if dfuPath == "" {
+		addResult(TestResult{
+			TestID: "ota_dfu_available", Group: "OTA Update", Verdict: "SKIP",
+			Detail: "No mock DFU package found", DurationMs: 0,
+		})
+		return results
+	}
+	addResult(TestResult{
+		TestID: "ota_dfu_available", Group: "OTA Update", Verdict: "PASS",
+		Detail: fmt.Sprintf("Mock DFU: %s (%s)", mockVersion, filepath.Base(dfuPath)), DurationMs: 0,
+	})
+
+	if ctx.Instruments == nil || ctx.Instruments.BLE == nil {
+		addResult(TestResult{
+			TestID: "ota_ble_scan", Group: "OTA Update", Verdict: "SKIP",
+			Detail: "No BLE host", DurationMs: 0,
+		})
+		return results
+	}
+
+	// Step 1: Toggle BLE for clean SMP connection
+	// Disable Android BLE — companion auto-reconnects and interferes with SMP
+	t0 := time.Now()
+	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "disable").Run()
+	if blueutil, err := exec.LookPath("blueutil"); err == nil {
+		exec.Command(blueutil, "--power", "0").Run()
+		time.Sleep(3 * time.Second)
+		exec.Command(blueutil, "--power", "1").Run()
+		time.Sleep(5 * time.Second)
+	}
+	addResult(TestResult{
+		TestID: "ota_ble_scan", Group: "OTA Update", Verdict: "PASS",
+		Detail:     fmt.Sprintf("BLE toggled for clean SMP connection (%dms)", time.Since(t0).Milliseconds()),
+		Measured:   int(time.Since(t0).Milliseconds()),
+		Units:      "ms",
+		LowerLimit: 1,
+		UpperLimit: 30000,
+		DurationMs: int(time.Since(t0).Milliseconds()),
+	})
+
+	// Step 2: Connect BLE for SMP
+	var conn BLEConnection
+	var preHash string
+	conn = otaScanConnect(ctx.Instruments.BLE, 3)
+	if conn == nil {
+		addResult(TestResult{
+			TestID: "ota_pre_hash_read", Group: "OTA Update", Verdict: "FAIL",
+			Detail: "BLE connect failed after 3 attempts", DurationMs: int(time.Since(t0).Milliseconds()),
+		})
+		exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
+		return results
+	}
+	defer func() {
+		conn.Disconnect()
+		exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
+	}()
+
+	// Step 3: Read pre-OTA slot 0 hash
+	t0 = time.Now()
+	fmt.Println("  [OTA] Reading pre-OTA image list...")
+	smpClient := NewSMPClient(conn)
+	if err := smpClient.Start(); err != nil {
+		addResult(TestResult{
+			TestID: "ota_pre_hash_read", Group: "OTA Update", Verdict: "FAIL",
+			Detail: fmt.Sprintf("SMP start failed: %v", err), DurationMs: int(time.Since(t0).Milliseconds()),
+		})
+		return results
+	}
+	slots, err := smpClient.ImageList()
+	if err != nil {
+		addResult(TestResult{
+			TestID: "ota_pre_hash_read", Group: "OTA Update", Verdict: "FAIL",
+			Detail:     fmt.Sprintf("SMP image list failed: %v", err),
+			Measured:   int(time.Since(t0).Milliseconds()),
+			Units:      "ms",
+			LowerLimit: 1,
+			UpperLimit: 90000,
+			DurationMs: int(time.Since(t0).Milliseconds()),
+		})
+		return results
+	}
+	for _, s := range slots {
+		if s.Slot == 0 {
+			preHash = fmt.Sprintf("%x", s.Hash)
+			break
+		}
+	}
+	fmt.Printf("  Slot 0 hash: %s\n", preHash)
+	addResult(TestResult{
+		TestID: "ota_pre_hash_read", Group: "OTA Update", Verdict: "PASS",
+		Detail:     fmt.Sprintf("Slot 0 hash: %s (%dms)", preHash, time.Since(t0).Milliseconds()),
+		Measured:   int(time.Since(t0).Milliseconds()),
+		Units:      "ms",
+		LowerLimit: 1,
+		UpperLimit: 90000,
+		DurationMs: int(time.Since(t0).Milliseconds()),
+	})
+
+	// Step 4: Upload mock DFU
+	conn.Disconnect()
+	conn = nil
+	if blueutil, err := exec.LookPath("blueutil"); err == nil {
+		exec.Command(blueutil, "--power", "0").Run()
+		time.Sleep(2 * time.Second)
+		exec.Command(blueutil, "--power", "1").Run()
+		time.Sleep(4 * time.Second)
+	}
+	// Reconnect for upload
+	conn = otaScanConnect(ctx.Instruments.BLE, 3)
+	if conn == nil {
+		addResult(TestResult{
+			TestID: "ota_dfu_upload", Group: "OTA Update", Verdict: "FAIL",
+			Detail: "BLE reconnect failed for upload", DurationMs: 0,
+		})
+		return results
+	}
+
+	t0 = time.Now()
+	fmt.Printf("  [OTA] Uploading %s DFU via BLE SMP...\n", mockVersion)
+	smpClient = NewSMPClient(conn)
+	smpClient.Start()
+	uploadResult, _ := smpClient.ImageUpload(dfuPath, 400, func(sent, total int) {
+		pct := float64(sent) / float64(total) * 100
+		if int(pct)%20 == 0 {
+			fmt.Printf("\r  Upload: %.0f%% (%d/%d bytes)", pct, sent, total)
+		}
+	})
+	fmt.Println()
+	dur := int(time.Since(t0).Milliseconds())
+	sizeKB := float64(uploadResult.BytesSent) / 1024
+	if uploadResult.Success {
+		addResult(TestResult{
+			TestID: "ota_dfu_upload", Group: "OTA Update", Verdict: "PASS",
+			Detail:     fmt.Sprintf("%.0fKB uploaded in %.1fs via BLE SMP", sizeKB, uploadResult.ElapsedS),
+			Measured:   round1(sizeKB),
+			Units:      "KB",
+			LowerLimit: 1,
+			UpperLimit: 999,
+			DurationMs: dur,
+		})
+		if uploadResult.ElapsedS > 0 {
+			throughput := sizeKB / uploadResult.ElapsedS
+			addResult(TestResult{
+				TestID: "ota_upload_throughput", Group: "OTA Update", Verdict: verdictGELE(throughput, 0.5, 999),
+				Detail:     fmt.Sprintf("%.0fKB / %.1fs = %.1f KB/s", sizeKB, uploadResult.ElapsedS, throughput),
+				Measured:   round1(throughput),
+				Units:      "KB/s",
+				LowerLimit: 0.5,
+				UpperLimit: 999,
+				Comparator: "GELE",
+				DurationMs: 0,
+			})
+		}
+	} else {
+		addResult(TestResult{
+			TestID: "ota_dfu_upload", Group: "OTA Update", Verdict: "FAIL",
+			Detail: fmt.Sprintf("Upload failed: %s", uploadResult.Error), DurationMs: dur,
+		})
+		return results
+	}
+
+	// Step 5: Mark pending + settle
+	fmt.Println("  [OTA] Settling 12s for flash write...")
+	time.Sleep(8 * time.Second)
+	conn.Disconnect()
+	conn = nil
+	if blueutil, err := exec.LookPath("blueutil"); err == nil {
+		exec.Command(blueutil, "--power", "0").Run()
+		time.Sleep(3 * time.Second)
+		exec.Command(blueutil, "--power", "1").Run()
+		time.Sleep(6 * time.Second)
+	}
+
+	// Reconnect for pending mark
+	t0 = time.Now()
+	conn = otaScanConnect(ctx.Instruments.BLE, 3)
+
+	pendingOK := false
+	if conn != nil {
+		smpClient = NewSMPClient(conn)
+		smpClient.Start()
+		slots, err = smpClient.ImageList()
+		if err == nil {
+			for _, s := range slots {
+				if s.Slot == 1 && len(s.Hash) > 0 {
+					fmt.Printf("  Slot 1 hash: %s\n", fmt.Sprintf("%x", s.Hash[:8]))
+					fmt.Println("  [OTA] Marking slot 1 as pending...")
+					_, testErr := smpClient.ImageTest(s.Hash)
+					pendingOK = testErr == nil
+					break
+				}
+			}
+		}
+	}
+	addResult(TestResult{
+		TestID: "ota_pending_mark", Group: "OTA Update",
+		Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[pendingOK],
+		Detail:     fmt.Sprintf("Slot 1 marked as pending test (%dms)", time.Since(t0).Milliseconds()),
+		Measured:   int(time.Since(t0).Milliseconds()),
+		Units:      "ms",
+		LowerLimit: 1,
+		UpperLimit: 60000,
+		DurationMs: int(time.Since(t0).Milliseconds()),
+	})
+	if !pendingOK {
+		return results
+	}
+
+	// Step 6: Reset + wait for MCUboot
+	fmt.Println("  [OTA] Triggering MCUboot reset...")
+	if blueutil, blErr := exec.LookPath("blueutil"); blErr == nil {
+		exec.Command(blueutil, "--power", "0").Run()
+		time.Sleep(2 * time.Second)
+		exec.Command(blueutil, "--power", "1").Run()
+		time.Sleep(3 * time.Second)
+	}
+	if conn != nil {
+		smpClient.Reset()
+		conn.Disconnect()
+		conn = nil
+	}
+	fmt.Println("  Waiting 25s for MCUboot + reboot...")
+	time.Sleep(25 * time.Second)
+
+	// Step 7: Toggle + reconnect + verify hash changed
+	if blueutil, blErr := exec.LookPath("blueutil"); blErr == nil {
+		exec.Command(blueutil, "--power", "0").Run()
+		time.Sleep(3 * time.Second)
+		exec.Command(blueutil, "--power", "1").Run()
+		time.Sleep(8 * time.Second)
+	}
+
+	t0 = time.Now()
+	postHash := ""
+	conn = otaScanConnect(ctx.Instruments.BLE, 3)
+	if conn != nil {
+		smpClient = NewSMPClient(conn)
+		smpClient.Start()
+		slots, err = smpClient.ImageList()
+		if err == nil {
+			for _, s := range slots {
+				if s.Slot == 0 {
+					postHash = fmt.Sprintf("%x", s.Hash)
+					break
+				}
+			}
+		}
+	}
+
+	dur = int(time.Since(t0).Milliseconds())
+	rebootSec := round1(float64(dur) / 1000.0)
+	hashChanged := preHash != "" && postHash != "" && preHash != postHash
+	hashDetail := ""
+	if hashChanged {
+		hashDetail = fmt.Sprintf("Hash changed: %s → %s (reboot+verify %.1fs)", preHash, postHash, rebootSec)
+	} else if preHash == postHash {
+		hashDetail = fmt.Sprintf("Hash unchanged: %s — MCUboot did not apply OTA (%.1fs)", preHash, rebootSec)
+	} else {
+		hashDetail = fmt.Sprintf("Could not read hashes: pre=%s post=%s", preHash, postHash)
+	}
+	addResult(TestResult{
+		TestID: "ota_hash_verify", Group: "OTA Update",
+		Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[hashChanged],
+		Detail:     hashDetail,
+		Measured:   rebootSec,
+		Units:      "s",
+		LowerLimit: 0.1,
+		UpperLimit: 120,
+		DurationMs: dur,
+	})
+
+	// Step 8: DIS version check
+	t0 = time.Now()
+	disVer := ""
+	if conn != nil {
+		data, err := conn.ReadCharacteristic(DISFWRevUUID)
+		if err == nil && len(data) > 0 {
+			disVer = strings.TrimSpace(string(data))
+		}
+	}
+	dur = int(time.Since(t0).Milliseconds())
+	expected := strings.TrimPrefix(mockVersion, "v")
+	if disVer != "" {
+		matches := disVer == expected
+		addResult(TestResult{
+			TestID: "ota_dis_version", Group: "OTA Update",
+			Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[matches],
+			Detail:     fmt.Sprintf("DIS=%s, expected=%s", disVer, expected),
+			Measured:   disVer,
+			Units:      "version",
+			LowerLimit: expected,
+			UpperLimit: expected,
+			Comparator: "EQ",
+			DurationMs: dur,
+		})
+	} else {
+		addResult(TestResult{
+			TestID: "ota_dis_version", Group: "OTA Update", Verdict: "FAIL",
+			Detail: "BLE DIS read failed", DurationMs: dur,
+		})
+	}
+
+	// Total duration
+	totalS := round1(time.Since(t0total).Seconds())
+	addResult(TestResult{
+		TestID: "ota_total_duration", Group: "OTA Update",
+		Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[totalS < 600],
+		Detail:     fmt.Sprintf("Total OTA process: %.1fs", totalS),
+		Measured:   totalS,
+		Units:      "s",
+		LowerLimit: 1,
+		UpperLimit: 600,
+		DurationMs: 0,
+	})
+
+	if conn != nil {
+		conn.Disconnect()
+		conn = nil
+	}
+	return results
+}
+
+func otaScanConnect(ble BLEHost, maxAttempts int) BLEConnection {
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		fmt.Printf("  [OTA] BLE connect attempt %d/%d...\n", attempt+1, maxAttempts)
+		devices, err := ble.Scan(context.Background(), 15)
+		if err != nil {
+			otaToggleBLE()
+			continue
+		}
+		addr := ""
+		for _, d := range devices {
+			if productionBLENames[d.Name] {
+				addr = d.Address
+				break
+			}
+		}
+		if addr == "" {
+			otaToggleBLE()
+			continue
+		}
+		conn, err := ble.Connect(context.Background(), addr)
+		if err == nil {
+			return conn
+		}
+		otaToggleBLE()
+	}
+	return nil
+}
+
+func otaToggleBLE() {
+	if blueutil, err := exec.LookPath("blueutil"); err == nil {
+		exec.Command(blueutil, "--power", "0").Run()
+		time.Sleep(3 * time.Second)
+		exec.Command(blueutil, "--power", "1").Run()
+		time.Sleep(5 * time.Second)
+	}
+}
+
+func verdictGELE(val, lower, upper float64) string {
+	if val >= lower && val <= upper {
+		return "PASS"
+	}
+	return "FAIL"
+}
