@@ -1242,7 +1242,7 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 		werR.Verdict = "PASS"
 	} else if wer <= 0.30 {
 		werR.Verdict = "PASS"
-	} else if wer <= 0.60 {
+	} else if wer <= 0.60 && prefix == "online" {
 		werR.Verdict = "PASS"
 		durationNote += " (marginal)"
 	} else {
@@ -1484,8 +1484,9 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	if baseVersion == "" {
 		baseVersion = "unknown"
 	}
-	versionSuffix := baseVersion + "_to_" + mockVersion
-	otaGroup := fmt.Sprintf("OTA v%s → v%s", baseVersion, mockVersion)
+	cleanMock := strings.TrimPrefix(mockVersion, "v")
+	versionSuffix := baseVersion + "_to_" + cleanMock
+	otaGroup := fmt.Sprintf("OTA v%s → v%s", baseVersion, cleanMock)
 
 	addResult := func(r TestResult) {
 		if r.Group == "" {
@@ -1689,7 +1690,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		}
 	}
 	addResult(TestResult{
-		TestID: "ota_pending_mark_" + versionSuffix,Group: "OTA Update",
+		TestID: "ota_pending_mark_" + versionSuffix,
 		Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[pendingOK],
 		Detail:     fmt.Sprintf("Slot 1 marked as pending test (%dms)", time.Since(t0).Milliseconds()),
 		Measured:   int(time.Since(t0).Milliseconds()),
@@ -1755,7 +1756,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		hashDetail = fmt.Sprintf("Could not read hashes: pre=%s post=%s", preHash, postHash)
 	}
 	addResult(TestResult{
-		TestID: "ota_hash_verify_" + versionSuffix,Group: "OTA Update",
+		TestID: "ota_hash_verify_" + versionSuffix,
 		Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[hashChanged],
 		Detail:     hashDetail,
 		Measured:   rebootSec,
@@ -1779,7 +1780,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	if disVer != "" {
 		matches := disVer == expected
 		addResult(TestResult{
-			TestID: "ota_dis_version_" + versionSuffix,Group: "OTA Update",
+			TestID: "ota_dis_version_" + versionSuffix,
 			Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[matches],
 			Detail:     fmt.Sprintf("DIS=%s, expected=%s", disVer, expected),
 			Measured:   disVer,
@@ -1799,7 +1800,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	// Total duration
 	totalS := round1(time.Since(t0total).Seconds())
 	addResult(TestResult{
-		TestID: "ota_total_duration_" + versionSuffix,Group: "OTA Update",
+		TestID: "ota_total_duration_" + versionSuffix,
 		Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[totalS < 600],
 		Detail:     fmt.Sprintf("Total OTA process: %.1fs", totalS),
 		Measured:   totalS,
