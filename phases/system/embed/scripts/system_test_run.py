@@ -1185,7 +1185,21 @@ class SystemTestRun:
                     print("  Waiting for Android media player to start...")
                     await asyncio.sleep(4)
 
+            # AAD wake gate: wait for the first BLE audio frame before
+            # starting the timed capture window. The mic may be in AAD
+            # hardware sleep if there was silence before this test.
             capture.start()
+            _wake_t0 = time.time()
+            _wake_timeout = 10
+            while time.time() - _wake_t0 < _wake_timeout and capture.frame_count == 0:
+                await asyncio.sleep(0.2)
+            if capture.frame_count > 0:
+                _wake_elapsed = time.time() - _wake_t0
+                print(f"  AAD wake: first frame after {_wake_elapsed:.1f}s — starting {collect_s}s capture")
+                capture.reset()
+            else:
+                print(f"  WARNING: No frames after {_wake_timeout}s — capturing anyway")
+
             print(f"  Capturing {collect_s}s of BLE audio...")
 
             await asyncio.sleep(collect_s)
@@ -2400,11 +2414,11 @@ async def main():
     run_id = args.run_id or f"SYSTEM_{ts}"
     run_dir = os.path.join(RUNS_DIR, run_id)
 
+    # Total test steps: 13 (5 groups)
+    total_steps = 13
     print("=" * 60)
     print(f"System Test Run — {run_id}")
-    print(
-        f"Lifecycle: connect → time sync → blue → audio → SD prep → disconnect → red → record → reconnect → sync → OTA"
-    )
+    print(f"Groups: Boot+BLE → Services → LED Visual → Online Audio → Offline Audio")
     print(f"Date: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}")
     print(f"Output: {run_dir}")
     print("=" * 60)
@@ -2413,8 +2427,14 @@ async def main():
 
     import subprocess as _sp
 
-    # --- Phase 1: Boot ---
-    print("\n[1/13] Boot Log")
+    # ================================================================
+    # GROUP 1: Boot + BLE Connect
+    # ================================================================
+    print("\n" + "=" * 40)
+    print("GROUP 1: Boot + BLE Connect")
+    print("=" * 40)
+
+    print(f"\n[1/{total_steps}] Boot Log")
     run.test_boot_log()
 
     print("\n  Resetting device for BLE test...")
@@ -2453,13 +2473,12 @@ async def main():
     await asyncio.sleep(10)
 
     # Toggle BT right before scan — CoreBluetooth re-caches stale GATT data
-    # if too much time passes between toggle and scan
     if os.environ.get("BLE_BACKEND") == "http":
         print("  Toggling Android BT before scan...")
         _sp.run(["adb", "shell", "cmd", "bluetooth_manager", "disable"], capture_output=True)
-        await asyncio.sleep(8)  # > supervision timeout so device enters advertising
+        await asyncio.sleep(8)
         _sp.run(["adb", "shell", "cmd", "bluetooth_manager", "enable"], capture_output=True)
-        await asyncio.sleep(5)  # let BLE stack initialize before scan
+        await asyncio.sleep(5)
     else:
         print("  Toggling macOS BT before scan...")
         _sp.run(["blueutil", "--power", "0"], capture_output=True)
@@ -2471,73 +2490,126 @@ async def main():
             if _bt_check.stdout.strip() == "1":
                 break
 
-    # --- Phase 2: BLE Connect ---
-    print("\n[2/13] BLE Advertising + Connect")
+    print(f"\n[2/{total_steps}] BLE Advertising + Connect")
     await run.test_ble_advertising()
 
-    print("\n[3/13] GATT Service Discovery")
+    print(f"\n[3/{total_steps}] GATT Service Discovery")
     await run.test_ble_gatt_discovery()
 
-    print("\n[4/13] Device Information Service")
+    print(f"\n[4/{total_steps}] Device Information Service")
     await run.test_ble_dis()
 
-    # --- Phase 3: System services FIRST after BLE connect ---
-    # Time sync must happen before any SD operations: firmware uses synced UTC
-    # for SD filenames (omi_record_timestamp in custody.h returns UTC only if
-    # rtc_is_valid()==true). rtc_set_utc_time → rtc_persist_work → sd_notify_time_synced.
-    # Also: firmware blinks red when RTC not synced; after sync LED = blue (connected).
-    print("\n[5/13] Time Sync")
+    # ================================================================
+    # GROUP 2: System Services (time sync must precede any SD operation)
+    # ================================================================
+    print("\n" + "=" * 40)
+    print("GROUP 2: System Services")
+    print("=" * 40)
+
+    print(f"\n[5/{total_steps}] Time Sync")
     await run.test_ble_time_sync()
     await asyncio.sleep(2)
 
-    print("\n[6/13] Battery Level")
+    print(f"\n[6/{total_steps}] Battery Level")
     await run.test_ble_battery()
 
-    # --- Phase 4: Connected LED ---
-    print("\n[7/13] LED Blue (connected = solid blue)")
+    # ================================================================
+    # GROUP 3: LED Visual (isolated — owns its own disconnect/reconnect)
+    # No audio dependency. LED red disconnects, waits, captures, reconnects.
+    # ================================================================
+    print("\n" + "=" * 40)
+    print("GROUP 3: LED Visual")
+    print("=" * 40)
+
+    print(f"\n[7/{total_steps}] LED Blue (connected = solid blue)")
     await run.test_led_blue(baseline_path=led_baseline_path)
 
-    # --- Phase 5: Online Audio ---
+    print(f"\n[8/{total_steps}] LED Red (disconnect → wait → capture → reconnect)")
+    await run.test_led_red(baseline_path=led_baseline_path)
+
+    # Reconnect after LED red's disconnect — clean BLE for audio group
+    print(f"\n  Reconnecting BLE after LED group...")
+    if not await run._reconnect():
+        print("  WARNING: BLE reconnect failed after LED group — audio tests may skip")
+
+    # ================================================================
+    # GROUP 4: Online Audio Path
+    # Fresh BLE connection (from LED group reconnect). AAD wake gate
+    # ensures mic is active before starting the capture window.
+    # ================================================================
+    print("\n" + "=" * 40)
+    print("GROUP 4: Online Audio Path")
+    print("=" * 40)
+
     subprocess.run(["SwitchAudioSource", "-s", "Mac mini Speakers"], capture_output=True)
     subprocess.run(["osascript", "-e", "set volume output volume 85"], capture_output=True)
     run.transcribe_reference()
 
-    print("\n[8/13] Online Audio Stream (BLE)")
+    print(f"\n[9/{total_steps}] Online Audio Stream (BLE)")
     await run.test_ble_audio_stream()
 
-    # --- Phase 5b: Prepare offline storage while still connected ---
-    print("\n[9/13] Offline Storage Prep (SD card probe)")
+    # ================================================================
+    # GROUP 5: Offline Audio Path
+    # Self-contained: prep SD → start audio → verify mic active →
+    # disconnect → record → reconnect → sync.
+    # Uses 30s WAV to cover the full disconnect + recording window.
+    # ================================================================
+    print("\n" + "=" * 40)
+    print("GROUP 5: Offline Audio Path")
+    print("=" * 40)
+
+    print(f"\n[10/{total_steps}] Offline Storage Prep (SD card probe)")
     await run.test_offline_storage_prep()
 
-    # --- Phase 6: Start audio BEFORE disconnect ---
-    # T5838 AAD enters hardware sleep after 10s silence (CONFIG_OMI_VAD_HOLD_MS).
-    # When !is_connected, AAD sleep also powers OFF the SD card via
-    # sd_request_power(false) in mic.c:379. Starting audio before BLE disconnect
-    # keeps AAD awake → SD stays powered → offline recording succeeds.
+    # Start 30s audio BEFORE disconnect — keeps AAD awake, SD powered
     subprocess.run(["osascript", "-e", "set volume output volume 85"], capture_output=True)
-    wav_path = SPEECH_WAV_15s if os.path.exists(SPEECH_WAV_15s) else (
-        SPEECH_WAV_10s if os.path.exists(SPEECH_WAV_10s) else SPEECH_WAV)
-    print(f"\n  Starting audio playback before disconnect ({os.path.basename(wav_path)})...")
-    run._offline_audio_proc = _start_audio_playback(wav_path)
+    offline_wav = SPEECH_WAV if os.path.exists(SPEECH_WAV) else (
+        SPEECH_WAV_15s if os.path.exists(SPEECH_WAV_15s) else SPEECH_WAV_10s)
+    print(f"\n  Starting audio before disconnect ({os.path.basename(offline_wav)})...")
+    run._offline_audio_proc = _start_audio_playback(offline_wav)
     await asyncio.sleep(2)
 
-    # --- Phase 7: Disconnect + Red LED (audio still playing) ---
-    print("\n[10/13] LED Red (disconnect → solid red)")
-    await run.test_led_red(baseline_path=led_baseline_path)
+    # Verify mic is hearing audio (AAD wake gate) before disconnecting
+    if run.client and run.client.is_connected:
+        from opus_walltime_decoder import WalltimeAudioCapture
+        _aad_cap = WalltimeAudioCapture()
+        try:
+            await run.client.start_notify(AUDIO_DATA_UUID, _aad_cap.notification_handler)
+            _aad_cap.start()
+            _aad_deadline = time.time() + 8
+            while time.time() < _aad_deadline and _aad_cap.frame_count == 0:
+                await asyncio.sleep(0.2)
+            _aad_cap.stop()
+            await run.client.stop_notify(AUDIO_DATA_UUID)
+            if _aad_cap.frame_count > 0:
+                print(f"  AAD wake confirmed: {_aad_cap.frame_count} frames in {time.time() - (_aad_deadline - 8):.1f}s")
+            else:
+                print("  WARNING: No audio frames after 8s — AAD may be in deep sleep")
+        except Exception as e:
+            print(f"  AAD wake check skipped: {e}")
 
-    # --- Phase 8: Offline Recording (audio already playing, AAD awake) ---
-    print("\n[11/13] Offline Recording (device stores to SD card)")
+    # Disconnect for offline recording — audio keeps playing to keep AAD awake
+    print("\n  Disconnecting BLE (audio still playing)...")
+    if run.client and run.client.is_connected:
+        try:
+            await run.client.disconnect()
+        except Exception:
+            pass
+        run.client = None
+    print("  BLE disconnected — device recording to SD while audio plays")
+
+    print(f"\n[11/{total_steps}] Offline Recording (device stores to SD card)")
     await run.test_offline_recording()
 
-    # --- Phase 9: Reconnect ---
-    print("\n[12/13] BLE Reconnect")
+    print(f"\n[12/{total_steps}] BLE Reconnect")
     await run.test_ble_reconnect()
 
-    # --- Phase 10: Offline Sync ---
-    print("\n[13/13] Offline Audio Sync (SD card → BLE)")
+    print(f"\n[13/{total_steps}] Offline Audio Sync (SD card → BLE)")
     await run.test_offline_audio_sync()
 
-    # Disconnect BLE cleanly so OTA (mcumgr via macOS BLE) gets clean access
+    # ================================================================
+    # Cleanup — disconnect for OTA handoff
+    # ================================================================
     if run.client and run.client.is_connected:
         print("  Disconnecting BLE for OTA handoff...")
         try:

@@ -175,6 +175,14 @@ class WalltimeAudioCapture:
         """Mark capture start time."""
         self.capture_start = time.monotonic()
 
+    def reset(self):
+        """Clear accumulated frames and restart capture timer."""
+        self.opus_frames.clear()
+        self.timestamps.clear()
+        self.frame_meta.clear()
+        self.capture_start = time.monotonic()
+        self.capture_end = None
+
     def stop(self):
         """Mark capture end time."""
         self.capture_end = time.monotonic()

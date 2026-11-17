@@ -22,8 +22,11 @@ cd "$(dirname "$0")"
 
 SCRIPT_DIR="phases/system/embed/scripts"
 AUDIO_DIR="$SCRIPT_DIR/audio"
-SPEECH_WAV="$AUDIO_DIR/conv_speech_15s.wav"
+SPEECH_WAV="$AUDIO_DIR/conv_speech_30s.wav"
 
+if [ ! -f "$SPEECH_WAV" ]; then
+    SPEECH_WAV="$AUDIO_DIR/conv_speech_15s.wav"
+fi
 if [ ! -f "$SPEECH_WAV" ]; then
     SPEECH_WAV="$AUDIO_DIR/conv_speech_10s.wav"
 fi
