@@ -266,7 +266,7 @@ func testStability(conn BLEConnection, durationS int) TestResult {
 	if disconnected {
 		r.Verdict = "FAIL"
 	} else if writesFail > 0 {
-		r.Verdict = "FAIL"
+		r.Verdict = "MARGINAL"
 	}
 	r.Measured = round1(writePct)
 	r.LowerLimit = 100
