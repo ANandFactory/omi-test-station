@@ -149,7 +149,6 @@ func InitViper() {
 				fmt.Fprintf(os.Stderr, "WARNING: config file error: %v\n", err)
 			} else {
 				loadedConfig = cp
-				fmt.Fprintf(os.Stderr, "  Config: %s\n", cp)
 			}
 			break
 		}
