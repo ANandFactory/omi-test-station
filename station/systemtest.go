@@ -299,6 +299,17 @@ func MergeSystemResults(runDir, runID, fwVersion string, fwHashes map[string]str
 		}
 	}
 
+	var groupOrder []string
+	seen := map[string]bool{}
+	for _, r := range allResults {
+		rm, _ := r.(map[string]interface{})
+		g, _ := rm["group"].(string)
+		if g != "" && !seen[g] {
+			seen[g] = true
+			groupOrder = append(groupOrder, g)
+		}
+	}
+
 	merged := map[string]interface{}{
 		"timestamp": time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		"results":   allResults,
@@ -308,10 +319,7 @@ func MergeSystemResults(runDir, runID, fwVersion string, fwHashes map[string]str
 			"failed":  failed,
 			"skipped": skipped,
 		},
-		"group_order": []string{
-			"Setup", "Firmware Flash", "BLE Radio", "Audio Pipeline",
-			"Time Sync", "Battery", "LED Visual", "OTA Firmware Update", "Teardown",
-		},
+		"group_order": groupOrder,
 	}
 
 	data, err := json.MarshalIndent(merged, "", "  ")

@@ -1641,10 +1641,40 @@ class SystemTestRun:
         r.duration_ms = int((time.time() - t0) * 1000)
         self.add_result(r)
 
+    def _ensure_companion_alive(self):
+        """Check companion health, restart if crashed."""
+        import urllib.request
+        try:
+            req = urllib.request.urlopen("http://localhost:8585/health", timeout=3)
+            req.read()
+            return True
+        except Exception:
+            print("  [companion] Not responding — restarting...")
+            subprocess.run(["adb", "shell", "am", "force-stop", "com.anandfactory.omi"],
+                           capture_output=True, timeout=5)
+            time.sleep(1)
+            subprocess.run(["adb", "shell", "am", "start", "-n",
+                            "com.anandfactory.omi/.MainActivity"],
+                           capture_output=True, timeout=10)
+            time.sleep(3)
+            subprocess.run(["adb", "forward", "tcp:8585", "tcp:8585"],
+                           capture_output=True, timeout=5)
+            for _ in range(5):
+                try:
+                    req = urllib.request.urlopen("http://localhost:8585/health", timeout=3)
+                    req.read()
+                    print("  [companion] Restarted OK")
+                    return True
+                except Exception:
+                    time.sleep(1)
+            print("  [companion] Failed to restart")
+            return False
+
     def _capture_camera_frame(self, output_path):
         """Capture a frame from companion camera. Returns bytes or raises."""
         import urllib.request
 
+        self._ensure_companion_alive()
         crop = os.environ.get("OMI_CAMERA_CROP", "30")
         camera_url = f"http://localhost:8585/camera/capture?crop={crop}"
         req = urllib.request.urlopen(camera_url, timeout=10)
@@ -1850,6 +1880,8 @@ class SystemTestRun:
         try:
             record_s = self._offline_record_s
             wav_path = SPEECH_WAV_10s if os.path.exists(SPEECH_WAV_10s) else SPEECH_WAV
+            print(f"  Waiting 5s for device to enter offline recording mode...")
+            await asyncio.sleep(5)
             print(f"  Playing speech for {record_s}s (device recording to SD card)...")
             tone_proc = None
             if os.path.exists(wav_path):
@@ -2328,11 +2360,16 @@ async def main():
 
     run = SystemTestRun(run_dir, fw_version=args.fw_version)
 
+    # --- Companion setup (needed for LED camera + BLE proxy) ---
+    import subprocess as _sp
+    if os.environ.get("BLE_BACKEND") == "http":
+        print("\n  [setup] Ensuring companion app is ready...")
+        _sp.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
+        run._ensure_companion_alive()
+
     # --- Phase 1: Boot ---
     print("\n[1/13] Boot Log")
     run.test_boot_log()
-
-    import subprocess as _sp
 
     print("\n  Resetting device for BLE test...")
     _sp.run(["adb", "forward", "tcp:8585", "tcp:8585"], capture_output=True)
@@ -2402,7 +2439,7 @@ async def main():
 
     # --- Phase 5: Online Audio ---
     subprocess.run(["SwitchAudioSource", "-s", "Mac mini Speakers"], capture_output=True)
-    subprocess.run(["osascript", "-e", "set volume output volume 70"], capture_output=True)
+    subprocess.run(["osascript", "-e", "set volume output volume 85"], capture_output=True)
     run.transcribe_reference()
 
     print("\n[7/13] Online Audio Stream (BLE)")
@@ -2417,6 +2454,7 @@ async def main():
     await run.test_led_red(baseline_path=led_baseline_path)
 
     # --- Phase 7: Offline Recording ---
+    subprocess.run(["osascript", "-e", "set volume output volume 85"], capture_output=True)
     print("\n[10/13] Offline Recording (device stores to SD card)")
     await run.test_offline_recording()
 
@@ -2442,6 +2480,12 @@ async def main():
 
     manifest = run.save_manifest()
     report_path = run.generate_report(manifest)
+
+    # --- Companion teardown (stop to free camera/BLE resources) ---
+    if os.environ.get("BLE_BACKEND") == "http":
+        print("  [teardown] Stopping companion app...")
+        _sp.run(["adb", "shell", "am", "force-stop", "com.anandfactory.omi"],
+                capture_output=True, timeout=5)
 
     print("\n" + "=" * 60)
     print(f"RUN COMPLETE: {run_id}")
