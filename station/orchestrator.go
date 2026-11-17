@@ -109,6 +109,8 @@ func RunSingle(phase Phase) {
 			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
 			os.Exit(1)
 		}
+	case "config":
+		CmdConfig()
 	case "describe":
 		CmdDescribe()
 	case "doctor":
@@ -160,7 +162,7 @@ func RunMultiV2(binaryName string, phases []Phase) {
 	if p, ok := phaseMap[cmd]; ok {
 		if len(args) < 1 {
 			fmt.Fprintf(os.Stderr, "Usage: %s %s <command> [options]\n", binaryName, cmd)
-			fmt.Fprintf(os.Stderr, "Commands: flash, run, upload, describe, doctor, info, version\n")
+			fmt.Fprintf(os.Stderr, "Commands: flash, run, upload, config, describe, doctor, info, version\n")
 			os.Exit(2)
 		}
 		info := p.Info()
@@ -204,6 +206,8 @@ func RunMultiV2(binaryName string, phases []Phase) {
 				fmt.Fprintf(os.Stderr, "upload: %v\n", err)
 				os.Exit(1)
 			}
+		case "config":
+			CmdConfig()
 		case "describe":
 			CmdDescribe()
 		case "doctor":
@@ -224,6 +228,8 @@ func RunMultiV2(binaryName string, phases []Phase) {
 	switch cmd {
 	case "run":
 		runPipelineV2(binaryName, phases, args)
+	case "config":
+		CmdConfig()
 	case "doctor":
 		for i, p := range phases {
 			info := p.Info()
@@ -933,6 +939,7 @@ Commands:
   flash       Flash firmware to device via nrfjprog + J-Link
   run         Full pipeline: flash → test → encrypt → upload
   upload      Upload encrypted .age run to server
+  config      Show config file location, search paths, and settings
   describe    Show embedded firmware details
   doctor      Check prerequisites + scan instruments
   guide       Station operator guide (setup, examples, troubleshooting)
@@ -990,6 +997,7 @@ Station: %s | Version: %s
 Usage:
   %s <phase> <command> [options]    Run a single phase
   %s run [options]                  Run all phases: %s
+  %s config                         Show config file and settings
   %s doctor                         Check all prerequisites
   %s describe                       Show all embedded firmware
   %s info                           Station identity + security config
@@ -998,7 +1006,7 @@ Usage:
 Phases:
 `, binaryName, sid, VersionString(),
 		binaryName, binaryName, pipelineStr,
-		binaryName, binaryName, binaryName, binaryName)
+		binaryName, binaryName, binaryName, binaryName, binaryName)
 
 	for _, p := range phases {
 		info := p.Info()

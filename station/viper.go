@@ -140,17 +140,20 @@ func InitViper() {
 	if cfgDir, err := os.UserConfigDir(); err == nil {
 		configPaths = append(configPaths, filepath.Join(cfgDir, "omi-test-station", "config.yaml"))
 	}
+	loadedConfig = ""
 	for _, cp := range configPaths {
 		if _, err := os.Stat(cp); err == nil {
 			viper.SetConfigFile(cp)
 			if err := viper.ReadInConfig(); err != nil {
 				fmt.Fprintf(os.Stderr, "WARNING: config file error: %v\n", err)
 			} else {
+				loadedConfig = cp
 				fmt.Printf("  Config: %s\n", cp)
 			}
 			break
 		}
 	}
+	configSearchPaths = configPaths
 
 	// 3. Environment variables (higher priority than config file)
 	viper.SetEnvPrefix("OMI")
@@ -307,6 +310,73 @@ func buildInstrumentsFromConfig(cfg StationYAML) (*InstrumentSet, *VisionCalibra
 	}
 
 	return set, vc
+}
+
+var (
+	loadedConfig      string
+	configSearchPaths []string
+)
+
+// CmdConfig shows config file location, search paths, and key settings.
+func CmdConfig() {
+	fmt.Println("=== Station Config ===")
+	fmt.Println()
+
+	fmt.Println("Search order:")
+	for i, p := range configSearchPaths {
+		marker := "  "
+		if p == loadedConfig {
+			marker = "→ "
+		}
+		exists := "not found"
+		if _, err := os.Stat(p); err == nil {
+			if p == loadedConfig {
+				exists = "loaded"
+			} else {
+				exists = "exists (shadowed)"
+			}
+		}
+		fmt.Printf("  %s%d. %s  (%s)\n", marker, i+1, p, exists)
+	}
+
+	if loadedConfig == "" {
+		fmt.Println("\n  WARNING: No config file found!")
+		if p, err := UserConfigPath(); err == nil {
+			fmt.Printf("  Create one: cp config.yaml.example %s\n", p)
+		}
+		return
+	}
+
+	fmt.Println()
+	fmt.Println("Station:")
+	fmt.Printf("  ID:       %s\n", viper.GetString("station.id"))
+	fmt.Printf("  Location: %s\n", viper.GetString("station.location"))
+	fmt.Printf("  Operator: %s\n", viper.GetString("station.operator"))
+
+	fmt.Println()
+	fmt.Println("Instruments:")
+	fmt.Printf("  Programmer: %s\n", viper.GetString("instruments.programmer"))
+	fmt.Printf("  BLE:        %s\n", viper.GetString("instruments.ble"))
+	fmt.Printf("  Camera:     %s\n", viper.GetString("instruments.camera"))
+	fmt.Printf("  Speaker:    %s\n", viper.GetString("instruments.speaker"))
+	fmt.Printf("  Phone:      %s\n", viper.GetString("instruments.phone"))
+
+	fmt.Println()
+	fmt.Println("Calibration:")
+	cx := viper.GetInt("calibration.board_center_x")
+	cy := viper.GetInt("calibration.board_center_y")
+	r := viper.GetInt("calibration.board_radius_px")
+	crop := viper.GetInt("calibration.camera_crop")
+	if cx > 0 || cy > 0 {
+		fmt.Printf("  Board center: (%d, %d)  radius: %dpx\n", cx, cy, r)
+		fmt.Printf("  Camera crop:  %d%%\n", crop)
+	} else {
+		fmt.Println("  Not calibrated — run: calibrate --phone")
+	}
+
+	if p, err := UserConfigPath(); err == nil {
+		fmt.Printf("\nUser config dir: %s\n", filepath.Dir(p))
+	}
 }
 
 // UserConfigDir returns the platform-appropriate config directory for omi-test-station.
