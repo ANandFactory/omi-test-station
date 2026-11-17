@@ -2003,21 +2003,29 @@ class SystemTestRun:
     def _attachments_for_result(self, r):
         atts = []
         if r.name == "led_visual_blue":
+            b64 = self._file_to_base64("led_baseline.jpg")
+            if b64:
+                atts.append({"type": "image/jpeg", "name": "LED Baseline", "data": b64})
             for fname, label in [
-                ("led_baseline.jpg", "LED Baseline"),
                 ("led_connected_annotated.jpg", "LED Connected (blue)"),
+                ("led_connected.jpg", "LED Connected (blue)"),
             ]:
                 b64 = self._file_to_base64(fname)
                 if b64:
                     atts.append({"type": "image/jpeg", "name": label, "data": b64})
+                    break
         elif r.name == "led_visual_red":
+            b64 = self._file_to_base64("led_baseline.jpg")
+            if b64:
+                atts.append({"type": "image/jpeg", "name": "LED Baseline", "data": b64})
             for fname, label in [
-                ("led_baseline.jpg", "LED Baseline"),
                 ("led_disconnected_annotated.jpg", "LED Disconnected (red)"),
+                ("led_disconnected.jpg", "LED Disconnected (red)"),
             ]:
                 b64 = self._file_to_base64(fname)
                 if b64:
                     atts.append({"type": "image/jpeg", "name": label, "data": b64})
+                    break
         elif r.name == "ble_audio_stream":
             b64 = self._file_to_base64("ble_audio_compact.wav")
             if b64:
@@ -2389,11 +2397,20 @@ async def main():
     try:
         import urllib.request
 
+        run._ensure_companion_alive()
         crop = os.environ.get("OMI_CAMERA_CROP", "30")
-        req = urllib.request.urlopen(f"http://localhost:8585/camera/capture?crop={crop}", timeout=10)
-        with open(led_baseline_path, "wb") as f:
-            f.write(req.read())
-        print("  LED baseline captured (LEDs off during early boot)")
+        for _bl_attempt in range(3):
+            try:
+                req = urllib.request.urlopen(f"http://localhost:8585/camera/capture?crop={crop}", timeout=10)
+                with open(led_baseline_path, "wb") as f:
+                    f.write(req.read())
+                print("  LED baseline captured (LEDs off during early boot)")
+                break
+            except Exception:
+                if _bl_attempt < 2:
+                    await asyncio.sleep(2)
+                else:
+                    raise
     except Exception as e:
         print(f"  LED baseline capture skipped: {e}")
         led_baseline_path = None
