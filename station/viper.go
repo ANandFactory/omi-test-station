@@ -3,6 +3,7 @@ package station
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/pflag"
@@ -127,11 +128,24 @@ func InitViper() {
 	setNonEmpty("platform.stt_provider", ANFSTTProvider)
 	setNonEmpty("platform.vision_provider", ANFVisionProvider)
 
-	// 2. Config file (config.yaml in CWD — required, no fallback)
-	if _, err := os.Stat("config.yaml"); err == nil {
-		viper.SetConfigFile("config.yaml")
-		if err := viper.ReadInConfig(); err != nil {
-			fmt.Fprintf(os.Stderr, "WARNING: config file error: %v\n", err)
+	// 2. Config file search: OMI_CONFIG env → CWD → ~/.config/omi-station/
+	configPaths := []string{}
+	if p := os.Getenv("OMI_CONFIG"); p != "" {
+		configPaths = append(configPaths, p)
+	}
+	configPaths = append(configPaths, "config.yaml")
+	if home, err := os.UserHomeDir(); err == nil {
+		configPaths = append(configPaths, filepath.Join(home, ".config", "omi-station", "config.yaml"))
+	}
+	for _, cp := range configPaths {
+		if _, err := os.Stat(cp); err == nil {
+			viper.SetConfigFile(cp)
+			if err := viper.ReadInConfig(); err != nil {
+				fmt.Fprintf(os.Stderr, "WARNING: config file error: %v\n", err)
+			} else {
+				fmt.Printf("  Config: %s\n", cp)
+			}
+			break
 		}
 	}
 

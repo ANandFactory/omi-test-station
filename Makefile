@@ -671,7 +671,8 @@ platform-anf-run:
 	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; exit 1; }; \
 	chmod +x "$$BIN"; \
 	echo "=== Running $$(basename $$BIN) ==="; \
-	cd "$$(dirname $$BIN)" && "./$$(basename $$BIN)" run
+	CONF="$$(pwd)/config.yaml"; \
+	cd "$$(dirname $$BIN)" && OMI_CONFIG="$$CONF" "./$$(basename $$BIN)" run
 
 platform-anf-full:
 	@test -n "$(PHASE)" || { echo "Usage: make platform-anf-full PHASE=mfg VERSION=v3.0.10"; exit 1; }
