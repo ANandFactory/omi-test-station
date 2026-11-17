@@ -673,6 +673,15 @@ platform-anf-run:
 	echo "=== Running $$(basename $$BIN) ==="; \
 	cd "$$(dirname $$BIN)" && "./$$(basename $$BIN)" run
 
+platform-anf-full:
+	@test -n "$(PHASE)" || { echo "Usage: make platform-anf-full PHASE=mfg VERSION=v3.0.10"; exit 1; }
+	@test -n "$(VERSION)" || { echo "Usage: make platform-anf-full PHASE=mfg VERSION=v3.0.10"; exit 1; }
+	$(MAKE) platform-anf-push
+	$(MAKE) platform-anf-release PHASE=$(PHASE) VERSION=$(VERSION)
+	$(MAKE) platform-anf-build PHASE=$(PHASE)
+	$(MAKE) platform-anf-download PHASE=$(PHASE)
+	$(MAKE) platform-anf-run PHASE=$(PHASE)
+
 platform-anf-programs-sync:
 	@echo "=== Syncing build configs to platform ==="
 	@for phase in $(ANF_PHASES); do \

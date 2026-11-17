@@ -1969,24 +1969,24 @@ class SystemTestRun:
         atts = []
         if r.name == "led_visual_blue":
             for fname, label in [
-                ("led_baseline.jpg", "LED Baseline (boot)"),
-                ("led_connected.jpg", "LED Connected (blue)"),
-                ("led_connected_annotated.jpg", "LED Connected (annotated)"),
+                ("led_baseline.jpg", "LED Baseline"),
+                ("led_connected_annotated.jpg", "LED Connected (blue)"),
             ]:
                 b64 = self._file_to_base64(fname)
                 if b64:
                     atts.append({"type": "image/jpeg", "name": label, "data": b64})
         elif r.name == "led_visual_red":
             for fname, label in [
-                ("led_baseline.jpg", "LED Baseline (boot)"),
-                ("led_disconnected.jpg", "LED Disconnected (red)"),
-                ("led_disconnected_annotated.jpg", "LED Disconnected (annotated)"),
+                ("led_baseline.jpg", "LED Baseline"),
+                ("led_disconnected_annotated.jpg", "LED Disconnected (red)"),
             ]:
                 b64 = self._file_to_base64(fname)
                 if b64:
                     atts.append({"type": "image/jpeg", "name": label, "data": b64})
         elif r.name == "ble_audio_stream":
-            pass
+            b64 = self._file_to_base64("ble_audio_compact.wav")
+            if b64:
+                atts.append({"type": "audio/wav", "name": "BLE Audio (compact)", "data": b64})
         elif r.name == "offline_audio_sync":
             b64 = self._file_to_base64("offline_audio.wav")
             if b64:
