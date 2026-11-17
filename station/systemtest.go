@@ -345,6 +345,20 @@ func ReadTestResults(path string) []interface{} {
 	return results
 }
 
+func ReadTestResultsTyped(path string) []TestResult {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		Results []TestResult `json:"results"`
+	}
+	if json.Unmarshal(data, &doc) != nil {
+		return nil
+	}
+	return doc.Results
+}
+
 func ReadJSONFile(path string) map[string]interface{} {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -436,6 +450,8 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	fmt.Printf("  Firmware: %s\n", ver)
 	fmt.Println()
 
+	var allResults []TestResult
+
 	// Extract firmware for golden-base flash
 	fmt.Println("Extracting embedded firmware...")
 	t0ws := time.Now()
@@ -453,10 +469,12 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	os.MkdirAll(runDir, 0755)
 
 	wsFiles := CountFiles(workspace)
-	WriteSetupMeasured(runDir, "workspace_extract", "PASS",
+	wsResult := SetupMeasured("workspace_extract", "PASS",
 		wsFiles, 1, 500, "files",
 		fmt.Sprintf("%d files extracted to %s", wsFiles, workspace),
 		int(time.Since(t0ws).Milliseconds()))
+	WritePhaseResult(runDir, "_setup_workspace_extract_results.json", wsResult)
+	allResults = append(allResults, wsResult)
 
 	fmt.Println("Computing firmware hashes...")
 	t0hash := time.Now()
@@ -470,10 +488,12 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 			totalFwKB += int(fi.Size()) / 1024
 		}
 	}
-	WriteSetupMeasured(runDir, "firmware_hashes", "PASS",
+	hashResult := SetupMeasured("firmware_hashes", "PASS",
 		totalFwKB, 1, 10240, "KB",
 		fmt.Sprintf("%d files, %dKB total (SHA256 verified)", len(fwHashes), totalFwKB),
 		int(time.Since(t0hash).Milliseconds()))
+	WritePhaseResult(runDir, "_setup_firmware_hashes_results.json", hashResult)
+	allResults = append(allResults, hashResult)
 	fmt.Println()
 
 	fmt.Println("--- [1/2] Flash Golden-Base ---")
@@ -481,6 +501,8 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	if goldenFlashErr != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: golden-base flash failed: %v\n", goldenFlashErr)
 	}
+	flashResults := ReadTestResultsTyped(filepath.Join(runDir, "_flash_golden_base_results.json"))
+	allResults = append(allResults, flashResults...)
 	fmt.Println()
 
 	fmt.Println("--- [2/2] Production Feature Tests (Go native) ---")
@@ -488,6 +510,7 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: native system test failed: %v\n", err)
 	}
+	allResults = append(allResults, testResults...)
 
 	// Write native test results
 	writeNativeResults(runDir, testResults, meta)
@@ -500,15 +523,17 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	} else {
 		fmt.Printf("  Written: %s/checksums.sha256\n", runDir)
 		artifactCount := CountFiles(runDir)
-		WriteTeardownMeasured(runDir, "archive_checksums", "PASS",
+		archResult := TeardownMeasured("archive_checksums", "PASS",
 			artifactCount, 1, 100, "files",
 			fmt.Sprintf("%d artifacts checksummed (SHA256)", artifactCount),
 			int(time.Since(t0arch).Milliseconds()))
+		WritePhaseResult(runDir, "_teardown_archive_checksums_results.json", archResult)
+		allResults = append(allResults, archResult)
 	}
 	fmt.Println()
 
 	fmt.Println("=== System Test Complete ===")
-	return testResults, meta, nil
+	return allResults, meta, nil
 }
 
 func writeNativeResults(runDir string, results []TestResult, meta map[string]string) {
