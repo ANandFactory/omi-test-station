@@ -101,12 +101,16 @@ func UploadFile(agePath, serverURL, token string) error {
 	}
 
 	var result struct {
-		RunID   string `json:"run_id"`
-		Status  string `json:"status"`
-		Message string `json:"message"`
+		RunID     string `json:"run_id"`
+		Status    string `json:"status"`
+		Message   string `json:"message"`
+		ReportURL string `json:"report_url"`
 	}
 	if err := json.Unmarshal(respBody, &result); err == nil && result.Status != "" {
 		fmt.Printf("Server: %s — %s\n", result.Status, result.Message)
+		if result.ReportURL != "" {
+			fmt.Printf("Report: %s\n", result.ReportURL)
+		}
 	} else {
 		fmt.Println("Upload OK")
 	}
