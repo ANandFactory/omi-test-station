@@ -192,7 +192,19 @@ func (s *InstrumentSet) PhaseTeardown(ctx context.Context) {
 		fmt.Printf("  WARNING: BLE reopen after teardown: %v\n", err)
 	}
 
+	if s.CompanionPhone != "" {
+		EnsureCompanionAlive(s.CompanionPhone)
+	}
+
 	time.Sleep(2 * time.Second)
+}
+
+// EnsureCompanion verifies the companion app is healthy and restarts it if not.
+func (s *InstrumentSet) EnsureCompanion() bool {
+	if s.CompanionPhone == "" {
+		return false
+	}
+	return EnsureCompanionAlive(s.CompanionPhone)
 }
 
 // CloseAll closes all open instruments in reverse order and stops the companion app.

@@ -102,6 +102,40 @@ func EnsureCompanionApp(phoneSerial string) error {
 	return fmt.Errorf("companion app did not respond within 15 seconds")
 }
 
+// EnsureCompanionAlive checks the companion's /health endpoint and restarts if unresponsive.
+func EnsureCompanionAlive(phoneSerial string) bool {
+	_, err := httpGet(fmt.Sprintf("http://localhost:%d/health", companionPort), 3)
+	if err == nil {
+		return true
+	}
+
+	fmt.Println("  [companion] Not responding — restarting...")
+	adb := adbCmd(phoneSerial)
+	adb("shell", "am", "force-stop", companionPackage).CombinedOutput()
+	time.Sleep(time.Second)
+
+	out, serr := adb("shell", "am", "startservice",
+		"-n", companionPackage+"/.CompanionService",
+		"--ei", "port", fmt.Sprintf("%d", companionPort)).CombinedOutput()
+	if serr != nil || strings.Contains(string(out), "Error") {
+		adb("shell", "am", "start", "-n", companionActivity).CombinedOutput()
+	}
+	time.Sleep(3 * time.Second)
+
+	adb("forward", fmt.Sprintf("tcp:%d", companionPort), fmt.Sprintf("tcp:%d", companionPort)).CombinedOutput()
+
+	for i := 0; i < 5; i++ {
+		_, err = httpGet(fmt.Sprintf("http://localhost:%d/health", companionPort), 3)
+		if err == nil {
+			fmt.Println("  [companion] Restarted OK")
+			return true
+		}
+		time.Sleep(time.Second)
+	}
+	fmt.Println("  [companion] Failed to restart")
+	return false
+}
+
 // StopCompanionApp force-stops the companion app and removes the ADB port forward.
 func StopCompanionApp(phoneSerial string) {
 	adb := adbCmd(phoneSerial)
