@@ -108,7 +108,7 @@ func RunBLEMfgSuite(cfg BLEMfgSuiteConfig) ([]TestResult, error) {
 
 func testThroughput(conn BLEConnection, uartPort string, baud int, burstBytes int) TestResult {
 	t0 := time.Now()
-	r := TestResult{TestID: "ble_throughput", Group: "BLE RF"}
+	r := TestResult{TestID: "ble_throughput", Group: "BLE Radio"}
 
 	// Collect NUS TX notifications
 	var mu sync.Mutex
@@ -182,8 +182,9 @@ func testThroughput(conn BLEConnection, uartPort string, baud int, burstBytes in
 	}
 	r.Measured = round1(readKbps)
 	r.LowerLimit = 50
-	r.Units = "kbps (read)"
-	r.Detail = fmt.Sprintf("Read=%.1f kbps (%d bytes), Write=%.1f kbps (%d/%d)", readKbps, totalRx, writeKbps, wOK, writeCount)
+	r.Comparator = "GTE"
+	r.Units = "kbps"
+	r.Detail = fmt.Sprintf("read=%.1f write=%.1f kbps", readKbps, writeKbps)
 	r.DurationMs = int(time.Since(t0).Milliseconds())
 	fmt.Printf("  Throughput: Read=%.1f kbps, Write=%.1f kbps — %s\n", readKbps, writeKbps, r.Verdict)
 	return r
@@ -191,7 +192,7 @@ func testThroughput(conn BLEConnection, uartPort string, baud int, burstBytes in
 
 func testPER(conn BLEConnection, uartPort string, baud int, numPackets, pktSize int) TestResult {
 	t0 := time.Now()
-	r := TestResult{TestID: "ble_per", Group: "BLE RF"}
+	r := TestResult{TestID: "ble_per", Group: "BLE Radio"}
 
 	var mu sync.Mutex
 	var rxPackets [][]byte
@@ -245,10 +246,10 @@ func testPER(conn BLEConnection, uartPort string, baud int, numPackets, pktSize 
 		r.Verdict = "FAIL"
 	}
 	r.Measured = round2(perPct)
-	r.LowerLimit = 0
-	r.UpperLimit = 1
-	r.Units = "% PER"
-	r.Detail = fmt.Sprintf("%.2f%% (%d/%d received, %d missing)", perPct, len(seqSet), numPackets, missing)
+	r.UpperLimit = 1.0
+	r.Comparator = "LTE"
+	r.Units = "%"
+	r.Detail = fmt.Sprintf("%.0f/%.0f packets", float64(len(seqSet)), float64(numPackets))
 	r.DurationMs = int(time.Since(t0).Milliseconds())
 	fmt.Printf("  PER: %.2f%% (%d/%d) — %s\n", perPct, len(seqSet), numPackets, r.Verdict)
 	return r
@@ -256,7 +257,7 @@ func testPER(conn BLEConnection, uartPort string, baud int, numPackets, pktSize 
 
 func testStability(conn BLEConnection, durationS int) TestResult {
 	t0 := time.Now()
-	r := TestResult{TestID: "ble_stability", Group: "BLE RF"}
+	r := TestResult{TestID: "ble_stability", Group: "BLE Radio"}
 
 	writesOK := 0
 	writesFail := 0
@@ -285,11 +286,11 @@ func testStability(conn BLEConnection, durationS int) TestResult {
 	} else if writesFail > 0 {
 		r.Verdict = "MARGINAL"
 	}
-	r.Measured = round1(writePct)
-	r.LowerLimit = 100
-	r.UpperLimit = 100
-	r.Units = "% write success"
-	r.Detail = fmt.Sprintf("%.1fs held, %d/%d writes OK (%.1f%%)", actual, writesOK, total, writePct)
+	r.Measured = round1(actual)
+	r.LowerLimit = durationS
+	r.Comparator = "GTE"
+	r.Units = "s"
+	r.Detail = fmt.Sprintf("%.1fs, %.1f%% writes OK", actual, writePct)
 	r.DurationMs = int(time.Since(t0).Milliseconds())
 	fmt.Printf("  Stability: %.1f%% writes OK — %s\n", writePct, r.Verdict)
 	return r
@@ -297,7 +298,7 @@ func testStability(conn BLEConnection, durationS int) TestResult {
 
 func testBond(ble BLEHost, addr, uartPort string, baud int) TestResult {
 	t0 := time.Now()
-	r := TestResult{TestID: "ble_bond", Group: "BLE RF"}
+	r := TestResult{TestID: "ble_bond", Group: "BLE Radio", Comparator: "BOOL"}
 
 	// Clear bonds via UART
 	SendUARTCommand(uartPort, baud, "ble bond clear")
@@ -337,7 +338,7 @@ func testBond(ble BLEHost, addr, uartPort string, baud int) TestResult {
 		r.Detail = fmt.Sprintf("Post-bond write failed: %v", err)
 	} else {
 		r.Verdict = "PASS"
-		r.Detail = "Bond cycle OK (pair → disconnect → reconnect → write)"
+		r.Detail = "connect > pair > verify > disconnect > reconnect > verify > unbond"
 	}
 
 	// Unbond
