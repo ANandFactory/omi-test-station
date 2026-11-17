@@ -19,7 +19,11 @@ func CmdCalibrate(args []string) error {
 	fs := pflag.NewFlagSet("calibrate", pflag.ExitOnError)
 	camera := fs.String("camera", "", "Camera instrument (android:http, mac:<device>)")
 	phone := fs.String("phone", "", "Phone serial (shorthand for --camera android:http)")
-	save := fs.String("save", "", "Save calibration to config.yaml")
+	defaultSave := ""
+	if p, err := UserConfigPath(); err == nil {
+		defaultSave = p
+	}
+	save := fs.String("save", defaultSave, "Save calibration to config file")
 	fs.Parse(args)
 
 	var existingYAML *StationYAML
@@ -186,7 +190,7 @@ func CmdCalibrate(args []string) error {
 	} else if *save != "" && det.Confidence < 0.7 {
 		fmt.Println("\n  Not saved — confidence too low. Fix alignment and retry.")
 	} else if *save == "" && det.Confidence >= 0.7 {
-		fmt.Println("\n  To persist: re-run with --save config.yaml")
+		fmt.Println("\n  To persist: re-run with --save <path>")
 	}
 
 	fmt.Println("\n  Output files:")

@@ -128,14 +128,17 @@ func InitViper() {
 	setNonEmpty("platform.stt_provider", ANFSTTProvider)
 	setNonEmpty("platform.vision_provider", ANFVisionProvider)
 
-	// 2. Config file search: OMI_CONFIG env → CWD → ~/.config/omi-station/
+	// 2. Config file search: OMI_CONFIG env → CWD → user config dir
+	//    macOS: ~/Library/Application Support/omi-test-station/
+	//    Linux: ~/.config/omi-test-station/
+	//    Windows: %AppData%/omi-test-station/
 	configPaths := []string{}
 	if p := os.Getenv("OMI_CONFIG"); p != "" {
 		configPaths = append(configPaths, p)
 	}
 	configPaths = append(configPaths, "config.yaml")
-	if home, err := os.UserHomeDir(); err == nil {
-		configPaths = append(configPaths, filepath.Join(home, ".config", "omi-station", "config.yaml"))
+	if cfgDir, err := os.UserConfigDir(); err == nil {
+		configPaths = append(configPaths, filepath.Join(cfgDir, "omi-test-station", "config.yaml"))
 	}
 	for _, cp := range configPaths {
 		if _, err := os.Stat(cp); err == nil {
@@ -304,6 +307,29 @@ func buildInstrumentsFromConfig(cfg StationYAML) (*InstrumentSet, *VisionCalibra
 	}
 
 	return set, vc
+}
+
+// UserConfigDir returns the platform-appropriate config directory for omi-test-station.
+// Creates the directory if it doesn't exist.
+func UserConfigDir() (string, error) {
+	cfgDir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(cfgDir, "omi-test-station")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// UserConfigPath returns the full path to the user's config.yaml.
+func UserConfigPath() (string, error) {
+	dir, err := UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "config.yaml"), nil
 }
 
 // SaveConfigYAML writes a StationYAML to a YAML file.
