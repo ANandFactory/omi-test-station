@@ -1,6 +1,7 @@
 package station
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -317,66 +318,54 @@ var (
 	configSearchPaths []string
 )
 
-// CmdConfig shows config file location, search paths, and key settings.
+// CmdConfig prints the loaded config, or creates a commented-out default from the example.
 func CmdConfig() {
-	fmt.Println("=== Station Config ===")
-	fmt.Println()
-
-	fmt.Println("Search order:")
-	for i, p := range configSearchPaths {
-		marker := "  "
-		if p == loadedConfig {
-			marker = "→ "
+	if loadedConfig != "" {
+		fmt.Printf("# loaded from: %s\n\n", loadedConfig)
+		data, err := os.ReadFile(loadedConfig)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error reading %s: %v\n", loadedConfig, err)
+			os.Exit(1)
 		}
-		exists := "not found"
-		if _, err := os.Stat(p); err == nil {
-			if p == loadedConfig {
-				exists = "loaded"
-			} else {
-				exists = "exists (shadowed)"
-			}
-		}
-		fmt.Printf("  %s%d. %s  (%s)\n", marker, i+1, p, exists)
-	}
-
-	if loadedConfig == "" {
-		fmt.Println("\n  WARNING: No config file found!")
-		if p, err := UserConfigPath(); err == nil {
-			fmt.Printf("  Create one: cp config.yaml.example %s\n", p)
-		}
+		fmt.Print(string(data))
 		return
 	}
 
-	fmt.Println()
-	fmt.Println("Station:")
-	fmt.Printf("  ID:       %s\n", viper.GetString("station.id"))
-	fmt.Printf("  Location: %s\n", viper.GetString("station.location"))
-	fmt.Printf("  Operator: %s\n", viper.GetString("station.operator"))
-
-	fmt.Println()
-	fmt.Println("Instruments:")
-	fmt.Printf("  Programmer: %s\n", viper.GetString("instruments.programmer"))
-	fmt.Printf("  BLE:        %s\n", viper.GetString("instruments.ble"))
-	fmt.Printf("  Camera:     %s\n", viper.GetString("instruments.camera"))
-	fmt.Printf("  Speaker:    %s\n", viper.GetString("instruments.speaker"))
-	fmt.Printf("  Phone:      %s\n", viper.GetString("instruments.phone"))
-
-	fmt.Println()
-	fmt.Println("Calibration:")
-	cx := viper.GetInt("calibration.board_center_x")
-	cy := viper.GetInt("calibration.board_center_y")
-	r := viper.GetInt("calibration.board_radius_px")
-	crop := viper.GetInt("calibration.camera_crop")
-	if cx > 0 || cy > 0 {
-		fmt.Printf("  Board center: (%d, %d)  radius: %dpx\n", cx, cy, r)
-		fmt.Printf("  Camera crop:  %d%%\n", crop)
-	} else {
-		fmt.Println("  Not calibrated — run: calibrate --phone")
+	// No config found — create one at user config dir with all lines commented
+	target, err := UserConfigPath()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "no config found and cannot determine user config dir:", err)
+		os.Exit(1)
 	}
 
-	if p, err := UserConfigPath(); err == nil {
-		fmt.Printf("\nUser config dir: %s\n", filepath.Dir(p))
+	commented := commentOutYAML(configExample)
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "mkdir %s: %v\n", filepath.Dir(target), err)
+		os.Exit(1)
 	}
+	if err := os.WriteFile(target, []byte(commented), 0644); err != nil {
+		fmt.Fprintf(os.Stderr, "write %s: %v\n", target, err)
+		os.Exit(1)
+	}
+	fmt.Printf("created: %s\n\n", target)
+	fmt.Println("All settings are commented out (defaults). Uncomment and edit what you need.")
+	fmt.Print(commented)
+}
+
+//go:embed embed/config.yaml.example
+var configExample string
+
+// commentOutYAML comments out all non-empty, non-comment lines.
+func commentOutYAML(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		lines[i] = "# " + line
+	}
+	return strings.Join(lines, "\n")
 }
 
 // UserConfigDir returns the platform-appropriate config directory for omi-test-station.
