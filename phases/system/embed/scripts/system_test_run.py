@@ -2030,10 +2030,6 @@ class SystemTestRun:
             r.verdict = "FAIL"
             r.details = str(e)
             r.metrics = {"group": "System Services"}
-        finally:
-            if self.client and self.client.is_connected:
-                await self.client.disconnect()
-                self.client = None
         r.duration_ms = int((time.time() - t0) * 1000)
         self.add_result(r)
 
