@@ -17,10 +17,14 @@ const (
 )
 
 type BLEMfgSuiteConfig struct {
-	BLE       BLEHost
-	UARTPort  string
-	Baud      int
-	SkipBond  bool
+	BLE          BLEHost
+	UARTPort     string
+	Baud         int
+	SkipBond     bool
+	BurstBytes   int
+	PERPackets   int
+	PERPktSize   int
+	StabilityDur int
 }
 
 type BLEMfgResult struct {
@@ -36,6 +40,19 @@ type BLEMfgResult struct {
 // RunBLEMfgSuite runs the complete BLE manufacturing test suite.
 func RunBLEMfgSuite(cfg BLEMfgSuiteConfig) ([]TestResult, error) {
 	var results []TestResult
+
+	if cfg.BurstBytes == 0 {
+		cfg.BurstBytes = 20000
+	}
+	if cfg.PERPackets == 0 {
+		cfg.PERPackets = 100
+	}
+	if cfg.PERPktSize == 0 {
+		cfg.PERPktSize = 100
+	}
+	if cfg.StabilityDur == 0 {
+		cfg.StabilityDur = 30
+	}
 
 	// Scan for device
 	devices, err := cfg.BLE.Scan(context.Background(), 10)
@@ -65,17 +82,17 @@ func RunBLEMfgSuite(cfg BLEMfgSuiteConfig) ([]TestResult, error) {
 
 	// Test 1: Throughput
 	fmt.Println("\n  [1/4] Throughput")
-	tpResult := testThroughput(conn, cfg.UARTPort, cfg.Baud, 20000)
+	tpResult := testThroughput(conn, cfg.UARTPort, cfg.Baud, cfg.BurstBytes)
 	results = append(results, tpResult)
 
 	// Test 2: PER
 	fmt.Println("\n  [2/4] Packet Error Rate")
-	perResult := testPER(conn, cfg.UARTPort, cfg.Baud, 100, 100)
+	perResult := testPER(conn, cfg.UARTPort, cfg.Baud, cfg.PERPackets, cfg.PERPktSize)
 	results = append(results, perResult)
 
 	// Test 3: Stability
 	fmt.Println("\n  [3/4] Connection Stability")
-	stabResult := testStability(conn, 30)
+	stabResult := testStability(conn, cfg.StabilityDur)
 	results = append(results, stabResult)
 
 	// Test 4: Bond (optional)

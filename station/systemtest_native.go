@@ -1461,9 +1461,8 @@ func findSpeechWAV() string {
 
 // RunNativeOTATest performs OTA firmware update test: upload mock DFU, verify hash changed.
 // Golden-base is already flashed by FlashGoldenBase; this test uploads a mock DFU and verifies MCUboot applies it.
-func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
+func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []TestResult {
 	var results []TestResult
-	addResult := func(r TestResult) { results = append(results, r) }
 	t0total := time.Now()
 
 	// Find mock DFU zip
@@ -1481,21 +1480,35 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 			}
 		}
 	}
+
+	if baseVersion == "" {
+		baseVersion = "unknown"
+	}
+	versionSuffix := baseVersion + "_to_" + mockVersion
+	otaGroup := fmt.Sprintf("OTA v%s → v%s", baseVersion, mockVersion)
+
+	addResult := func(r TestResult) {
+		if r.Group == "" {
+			r.Group = otaGroup
+		}
+		results = append(results, r)
+	}
+
 	if dfuPath == "" {
 		addResult(TestResult{
-			TestID: "ota_dfu_available", Group: "OTA Update", Verdict: "SKIP",
+			TestID: "ota_dfu_available", Verdict: "SKIP",
 			Detail: "No mock DFU package found", DurationMs: 0,
 		})
 		return results
 	}
 	addResult(TestResult{
-		TestID: "ota_dfu_available", Group: "OTA Update", Verdict: "PASS",
+		TestID: "ota_dfu_available_" + versionSuffix, Verdict: "PASS",
 		Detail: fmt.Sprintf("Mock DFU: %s (%s)", mockVersion, filepath.Base(dfuPath)), DurationMs: 0,
 	})
 
 	if ctx.Instruments == nil || ctx.Instruments.BLE == nil {
 		addResult(TestResult{
-			TestID: "ota_ble_scan", Group: "OTA Update", Verdict: "SKIP",
+			TestID: "ota_ble_scan_" + versionSuffix,Verdict: "SKIP",
 			Detail: "No BLE host", DurationMs: 0,
 		})
 		return results
@@ -1512,7 +1525,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 		time.Sleep(5 * time.Second)
 	}
 	addResult(TestResult{
-		TestID: "ota_ble_scan", Group: "OTA Update", Verdict: "PASS",
+		TestID: "ota_ble_scan_" + versionSuffix,Verdict: "PASS",
 		Detail:     fmt.Sprintf("BLE toggled for clean SMP connection (%dms)", time.Since(t0).Milliseconds()),
 		Measured:   int(time.Since(t0).Milliseconds()),
 		Units:      "ms",
@@ -1527,7 +1540,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 	conn = otaScanConnect(ctx.Instruments.BLE, 3)
 	if conn == nil {
 		addResult(TestResult{
-			TestID: "ota_pre_hash_read", Group: "OTA Update", Verdict: "FAIL",
+			TestID: "ota_pre_hash_read_" + versionSuffix,Verdict: "FAIL",
 			Detail: "BLE connect failed after 3 attempts", DurationMs: int(time.Since(t0).Milliseconds()),
 		})
 		exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
@@ -1544,7 +1557,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 	smpClient := NewSMPClient(conn)
 	if err := smpClient.Start(); err != nil {
 		addResult(TestResult{
-			TestID: "ota_pre_hash_read", Group: "OTA Update", Verdict: "FAIL",
+			TestID: "ota_pre_hash_read_" + versionSuffix,Verdict: "FAIL",
 			Detail: fmt.Sprintf("SMP start failed: %v", err), DurationMs: int(time.Since(t0).Milliseconds()),
 		})
 		return results
@@ -1552,7 +1565,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 	slots, err := smpClient.ImageList()
 	if err != nil {
 		addResult(TestResult{
-			TestID: "ota_pre_hash_read", Group: "OTA Update", Verdict: "FAIL",
+			TestID: "ota_pre_hash_read_" + versionSuffix,Verdict: "FAIL",
 			Detail:     fmt.Sprintf("SMP image list failed: %v", err),
 			Measured:   int(time.Since(t0).Milliseconds()),
 			Units:      "ms",
@@ -1570,7 +1583,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 	}
 	fmt.Printf("  Slot 0 hash: %s\n", preHash)
 	addResult(TestResult{
-		TestID: "ota_pre_hash_read", Group: "OTA Update", Verdict: "PASS",
+		TestID: "ota_pre_hash_read_" + versionSuffix,Verdict: "PASS",
 		Detail:     fmt.Sprintf("Slot 0 hash: %s (%dms)", preHash, time.Since(t0).Milliseconds()),
 		Measured:   int(time.Since(t0).Milliseconds()),
 		Units:      "ms",
@@ -1592,7 +1605,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 	conn = otaScanConnect(ctx.Instruments.BLE, 3)
 	if conn == nil {
 		addResult(TestResult{
-			TestID: "ota_dfu_upload", Group: "OTA Update", Verdict: "FAIL",
+			TestID: "ota_dfu_upload_" + versionSuffix,Verdict: "FAIL",
 			Detail: "BLE reconnect failed for upload", DurationMs: 0,
 		})
 		return results
@@ -1613,7 +1626,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 	sizeKB := float64(uploadResult.BytesSent) / 1024
 	if uploadResult.Success {
 		addResult(TestResult{
-			TestID: "ota_dfu_upload", Group: "OTA Update", Verdict: "PASS",
+			TestID: "ota_dfu_upload_" + versionSuffix,Verdict: "PASS",
 			Detail:     fmt.Sprintf("%.0fKB uploaded in %.1fs via BLE SMP", sizeKB, uploadResult.ElapsedS),
 			Measured:   round1(sizeKB),
 			Units:      "KB",
@@ -1624,7 +1637,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 		if uploadResult.ElapsedS > 0 {
 			throughput := sizeKB / uploadResult.ElapsedS
 			addResult(TestResult{
-				TestID: "ota_upload_throughput", Group: "OTA Update", Verdict: verdictGELE(throughput, 0.5, 999),
+				TestID: "ota_upload_throughput_" + versionSuffix,Verdict: verdictGELE(throughput, 0.5, 999),
 				Detail:     fmt.Sprintf("%.0fKB / %.1fs = %.1f KB/s", sizeKB, uploadResult.ElapsedS, throughput),
 				Measured:   round1(throughput),
 				Units:      "KB/s",
@@ -1636,7 +1649,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 		}
 	} else {
 		addResult(TestResult{
-			TestID: "ota_dfu_upload", Group: "OTA Update", Verdict: "FAIL",
+			TestID: "ota_dfu_upload_" + versionSuffix,Verdict: "FAIL",
 			Detail: fmt.Sprintf("Upload failed: %s", uploadResult.Error), DurationMs: dur,
 		})
 		return results
@@ -1676,7 +1689,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 		}
 	}
 	addResult(TestResult{
-		TestID: "ota_pending_mark", Group: "OTA Update",
+		TestID: "ota_pending_mark_" + versionSuffix,Group: "OTA Update",
 		Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[pendingOK],
 		Detail:     fmt.Sprintf("Slot 1 marked as pending test (%dms)", time.Since(t0).Milliseconds()),
 		Measured:   int(time.Since(t0).Milliseconds()),
@@ -1742,7 +1755,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 		hashDetail = fmt.Sprintf("Could not read hashes: pre=%s post=%s", preHash, postHash)
 	}
 	addResult(TestResult{
-		TestID: "ota_hash_verify", Group: "OTA Update",
+		TestID: "ota_hash_verify_" + versionSuffix,Group: "OTA Update",
 		Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[hashChanged],
 		Detail:     hashDetail,
 		Measured:   rebootSec,
@@ -1766,7 +1779,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 	if disVer != "" {
 		matches := disVer == expected
 		addResult(TestResult{
-			TestID: "ota_dis_version", Group: "OTA Update",
+			TestID: "ota_dis_version_" + versionSuffix,Group: "OTA Update",
 			Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[matches],
 			Detail:     fmt.Sprintf("DIS=%s, expected=%s", disVer, expected),
 			Measured:   disVer,
@@ -1778,7 +1791,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 		})
 	} else {
 		addResult(TestResult{
-			TestID: "ota_dis_version", Group: "OTA Update", Verdict: "FAIL",
+			TestID: "ota_dis_version_" + versionSuffix,Verdict: "FAIL",
 			Detail: "BLE DIS read failed", DurationMs: dur,
 		})
 	}
@@ -1786,7 +1799,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string) []TestResult {
 	// Total duration
 	totalS := round1(time.Since(t0total).Seconds())
 	addResult(TestResult{
-		TestID: "ota_total_duration", Group: "OTA Update",
+		TestID: "ota_total_duration_" + versionSuffix,Group: "OTA Update",
 		Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[totalS < 600],
 		Detail:     fmt.Sprintf("Total OTA process: %.1fs", totalS),
 		Measured:   totalS,

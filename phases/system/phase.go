@@ -56,6 +56,16 @@ func (p *systemPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error)
 	testResults, meta, err := station.RunSystemTest(ctx, firmwareFS, "embed/firmware")
 	result.Meta = meta
 	result.Results = append(result.Results, testResults...)
+
+	if otaGroup := meta["ota_group"]; otaGroup != "" {
+		for i, g := range result.GroupOrder {
+			if g == "OTA Update" {
+				result.GroupOrder[i] = otaGroup
+				break
+			}
+		}
+	}
+
 	if err != nil {
 		return result, err
 	}

@@ -338,8 +338,11 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	fmt.Println()
 
 	fmt.Println("--- [3/3] OTA Test (golden-base → mock) ---")
-	otaResults := RunNativeOTATest(ctx, workspace)
+	otaResults := RunNativeOTATest(ctx, workspace, meta["fw_version"])
 	allResults = append(allResults, otaResults...)
+	if len(otaResults) > 0 && otaResults[0].Group != "" {
+		meta["ota_group"] = otaResults[0].Group
+	}
 	fmt.Println()
 
 	fmt.Println("Generating artifact checksums...")
