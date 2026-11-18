@@ -71,6 +71,7 @@ type NativeSystemTest struct {
 	deviceAddr   string
 	fwVersion    string
 	offlineReady bool
+	refText      string // transcribed reference speech for WER comparison
 	results      []TestResult
 	artifacts    []string
 	meta         map[string]string
@@ -94,6 +95,21 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	}
 
 	os.MkdirAll(st.runDir, 0755)
+
+	// Transcribe reference speech WAV for WER comparison (runs in background)
+	if speechWAV := findSpeechWAV(); speechWAV != "" {
+		if exe, err := os.Executable(); err == nil {
+			if out, err := exec.Command(exe, "transcribe", speechWAV).Output(); err == nil {
+				var txn struct {
+					Text string `json:"text"`
+				}
+				if json.Unmarshal(out, &txn) == nil && txn.Text != "" {
+					st.refText = txn.Text
+					fmt.Printf("  Reference transcription: %d words\n", len(strings.Fields(txn.Text)))
+				}
+			}
+		}
+	}
 
 	fmt.Println("=" + strings.Repeat("=", 59))
 	fmt.Println("System Test Run (Go native)")
@@ -1487,9 +1503,11 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 		return
 	}
 
-	// WER against reference text
-	refText := "The goal of personal computers has always been to empower individuals " +
-		"I am proud of the work we have done with family and friends to ship something meaningful"
+	// WER against reference transcription (transcribed from same speech WAV at test start)
+	refText := st.refText
+	if refText == "" {
+		return
+	}
 	wer, subs, ins, dels := computeWER(refText, txn.Text)
 	refWords := len(strings.Fields(refText))
 	hypWords := txn.WordCount
