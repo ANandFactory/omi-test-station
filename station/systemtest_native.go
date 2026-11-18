@@ -2006,26 +2006,37 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		DurationMs: dur,
 	})
 
-	// Step 7: Version check (informational — hash_verify is the definitive OTA proof)
+	// Step 7: DIS version check via bleak (reads actual app version, not MCUboot ih_ver)
+	if ctx.JLink != "" {
+		fmt.Println("  [OTA] J-Link reset for DIS read...")
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		KillJLink()
+	}
+	time.Sleep(5 * time.Second)
+	otaToggleMacBLE()
+
 	t0 = time.Now()
 	expected := strings.TrimPrefix(mockVersion, "v")
-	mcuVer := mcumgrSlot0Version(peerName)
+	disVer := bleakReadDISVersion(peerName)
 	dur = int(time.Since(t0).Milliseconds())
-	if mcuVer != "" {
-		detail := fmt.Sprintf("mcumgr ih_ver=%s, expected=%s (hash_verify is definitive)", mcuVer, expected)
+	if disVer != "" {
+		matches := disVer == expected
 		addResult(TestResult{
 			TestID:     "ota_dis_version_" + versionSuffix,
-			Verdict:    "SKIP",
-			Detail:     detail,
-			Measured:   mcuVer,
+			Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[matches],
+			Detail:     fmt.Sprintf("DIS=%s, expected=%s", disVer, expected),
+			Measured:   disVer,
 			Units:      "version",
+			LowerLimit: expected,
+			UpperLimit: expected,
+			Comparator: "EQ",
 			DurationMs: dur,
 		})
 	} else {
 		addResult(TestResult{
 			TestID:     "ota_dis_version_" + versionSuffix,
 			Verdict:    "SKIP",
-			Detail:     "mcumgr version read unavailable (hash_verify is definitive)",
+			Detail:     "bleak DIS read unavailable (hash_verify is definitive)",
 			DurationMs: dur,
 		})
 	}
@@ -2129,6 +2140,34 @@ func parseMcumgrSlotHash(output string, slot int) string {
 		}
 	}
 	return ""
+}
+
+func bleakReadDISVersion(deviceName string) string {
+	script := fmt.Sprintf(`
+import asyncio, sys
+from bleak import BleakScanner, BleakClient
+DIS_FW = '00002a26-0000-1000-8000-00805f9b34fb'
+async def go():
+    devs = await BleakScanner.discover(timeout=10)
+    for d in devs:
+        if d.name == %q:
+            async with BleakClient(d) as c:
+                v = await c.read_gatt_char(DIS_FW)
+                print(v.decode().strip())
+                return
+    print("", end="")
+asyncio.run(go())
+`, deviceName)
+	out, err := exec.Command("python3", "-c", script).CombinedOutput()
+	if err != nil {
+		fmt.Printf("  bleak DIS read error: %v\n", err)
+		return ""
+	}
+	ver := strings.TrimSpace(string(out))
+	if ver != "" {
+		fmt.Printf("  DIS firmware revision: %s\n", ver)
+	}
+	return ver
 }
 
 func mcumgrSlot0Version(peerName string) string {
