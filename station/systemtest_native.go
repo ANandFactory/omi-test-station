@@ -1605,7 +1605,14 @@ func transcribeWAV(wavPath string) string {
 		return ""
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	fi, err := os.Stat(wavPath)
+	if err != nil {
+		fmt.Printf("  transcribe: file not found: %s\n", wavPath)
+		return ""
+	}
+	fmt.Printf("  transcribe: uploading %s (%.1f KB)...\n", filepath.Base(wavPath), float64(fi.Size())/1024)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
 	var opts []anf.TranscribeOption

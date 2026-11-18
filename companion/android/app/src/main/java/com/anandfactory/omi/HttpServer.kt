@@ -120,6 +120,7 @@ class HttpServer(
         Log.i(TAG, "BLE WebSocket connected")
 
         val activeNotifs = mutableMapOf<String, BleManager.NotificationListener>()
+        val activeNotifWriters = mutableMapOf<String, Thread>()
 
         try {
             val input = socket.getInputStream()
@@ -136,7 +137,7 @@ class HttpServer(
                     }
 
                     val req = BleRequest.parse(msgType, env.data)
-                    val resp = handleBleRequest(req, output, activeNotifs)
+                    val resp = handleBleRequest(req, output, activeNotifs, activeNotifWriters)
                     wsSend(output, resp, env.id)
                 } catch (e: Exception) {
                     Log.e(TAG, "WS handler error", e)
@@ -153,6 +154,10 @@ class HttpServer(
                 bleManager.removeNotificationListener(handle, listener)
             }
             activeNotifs.clear()
+            for ((_, writer) in activeNotifWriters) {
+                writer.interrupt()
+            }
+            activeNotifWriters.clear()
             Log.i(TAG, "BLE WebSocket closed")
             try { socket.close() } catch (_: Exception) {}
         }
@@ -161,7 +166,8 @@ class HttpServer(
     private fun handleBleRequest(
         req: BleRequest,
         output: OutputStream,
-        activeNotifs: MutableMap<String, BleManager.NotificationListener>
+        activeNotifs: MutableMap<String, BleManager.NotificationListener>,
+        activeNotifWriters: MutableMap<String, Thread>
     ): BleResponse = when (req) {
 
         is BleRequest.Scan -> {
@@ -214,29 +220,40 @@ class HttpServer(
             var wsDropCount = 0L
             val notifStartTime = System.currentTimeMillis()
 
+            val notifQueue = java.util.concurrent.LinkedBlockingQueue<Triple<String, String, ByteArray>>(2048)
+            val notifWriter = Thread {
+                while (true) {
+                    val item = try { notifQueue.take() } catch (_: InterruptedException) { break }
+                    try {
+                        val notif = BleResponse.Notification(
+                            handle = item.first,
+                            uuid = item.second,
+                            data = android.util.Base64.encodeToString(item.third, android.util.Base64.NO_WRAP)
+                        )
+                        synchronized(output) {
+                            wsWriteText(output, encodeEnvelope(notif.msgType, "", notif.toJSON()))
+                        }
+                        wsTxCount++
+                        if (wsTxCount % 100 == 0L) {
+                            val elapsed = (System.currentTimeMillis() - notifStartTime) / 1000.0
+                            Log.i(TAG, "NOTIF STATS: ble_rx=$bleRxCount ws_tx=$wsTxCount ws_drop=$wsDropCount q_size=${notifQueue.size} elapsed=${elapsed}s")
+                        }
+                    } catch (e: Exception) {
+                        wsDropCount++
+                        Log.d(TAG, "WS notification send failed (#$wsDropCount): ${e.message}")
+                    }
+                }
+            }.apply { isDaemon = true; name = "notif-writer-$key"; start() }
+
             val listener = BleManager.NotificationListener { _, notifUuid, notifData ->
                 bleRxCount++
-                try {
-                    val notif = BleResponse.Notification(
-                        handle = req.handle,
-                        uuid = notifUuid,
-                        data = android.util.Base64.encodeToString(notifData, android.util.Base64.NO_WRAP)
-                    )
-                    synchronized(output) {
-                        wsWriteText(output, encodeEnvelope(notif.msgType, "", notif.toJSON()))
-                    }
-                    wsTxCount++
-                    if (wsTxCount % 100 == 0L) {
-                        val elapsed = (System.currentTimeMillis() - notifStartTime) / 1000.0
-                        Log.i(TAG, "NOTIF STATS: ble_rx=$bleRxCount ws_tx=$wsTxCount ws_drop=$wsDropCount elapsed=${elapsed}s")
-                    }
-                } catch (e: Exception) {
+                if (!notifQueue.offer(Triple(req.handle, notifUuid, notifData))) {
                     wsDropCount++
-                    Log.d(TAG, "WS notification send failed (#$wsDropCount): ${e.message}")
                 }
             }
 
             activeNotifs[key] = listener
+            activeNotifWriters[key] = notifWriter
             bleManager.enableNotifications(req.handle, req.uuid)
             bleManager.addNotificationListener(req.handle, listener)
             BleResponse.NotifyStarted()
@@ -246,6 +263,8 @@ class HttpServer(
             val key = "${req.handle}:${req.uuid}"
             val listener = activeNotifs.remove(key)
             if (listener != null) bleManager.removeNotificationListener(req.handle, listener)
+            activeNotifWriters[key]?.interrupt()
+            activeNotifWriters.remove(key)
             BleResponse.NotifyStopped()
         }
 
