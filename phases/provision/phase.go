@@ -198,7 +198,7 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 		ProductID:    station.ANFProductID,
 		PersistentID: chipUID,
 		RevisionID:   station.ANFRevisionID,
-		ProgramID:    station.ANFProgramID,
+		ProgramID:    station.ProgramIDForPhase("provision"),
 		HardwareIDs:  hwIDs,
 	}
 

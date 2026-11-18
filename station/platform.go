@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	anf "anandfactory/sdk"
+	"github.com/spf13/viper"
 )
 
 var (
@@ -46,6 +47,15 @@ func EffectiveBaseURL() string {
 		return ANFBaseURL
 	}
 	return anf.DefaultBaseURL
+}
+
+// ProgramIDForPhase returns the program ID for a specific phase (e.g. "provision", "fct").
+// It checks config.yaml platform.programs.<phase> first, then falls back to the global ANFProgramID.
+func ProgramIDForPhase(phase string) string {
+	if id := viper.GetString("platform.programs." + phase); id != "" {
+		return id
+	}
+	return ANFProgramID
 }
 
 func Platform() *anf.Client {
