@@ -1,6 +1,7 @@
 package station
 
 import (
+	anf "anandfactory/sdk"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -1583,23 +1584,41 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 
 // computeWER computes Word Error Rate using Levenshtein distance on word arrays.
 func transcribeWAV(wavPath string) string {
-	exe, err := os.Executable()
-	if err != nil || exe == "" {
-		fmt.Println("  transcribe: cannot find own binary")
+	c := Platform()
+	if c == nil {
+		fmt.Println("  transcribe: platform client not available")
 		return ""
 	}
-	out, err := exec.Command(exe, "transcribe", wavPath).CombinedOutput()
+
+	provider := ANFSTTProvider
+	if provider == "" {
+		fmt.Println("  transcribe: STT provider not configured")
+		return ""
+	}
+
+	programID := ANFProgramID
+	if programID == "" {
+		programID = ProgramIDForPhase("system")
+	}
+	if programID == "" {
+		fmt.Println("  transcribe: program ID not configured")
+		return ""
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	var opts []anf.TranscribeOption
+	if ANFStationUUID != "" {
+		opts = append(opts, anf.WithStationID(ANFStationUUID))
+	}
+
+	result, err := c.Transcribe(ctx, provider, programID, wavPath, opts...)
 	if err != nil {
-		fmt.Printf("  transcribe error: %s\n", strings.TrimSpace(string(out)))
+		fmt.Printf("  transcribe error: %v\n", err)
 		return ""
 	}
-	var txn struct {
-		Text string `json:"text"`
-	}
-	if json.Unmarshal(out, &txn) == nil && txn.Text != "" {
-		return txn.Text
-	}
-	return ""
+	return strings.TrimSpace(result.Text)
 }
 
 func computeWER(reference, hypothesis string) (wer float64, subs, ins, dels int) {
