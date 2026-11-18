@@ -156,7 +156,7 @@ class HttpServer(
                     }
 
                     val req = BleRequest.parse(msgType, env.data)
-                    val resp = handleBleRequest(req, output, activeNotifs)
+                    val resp = handleBleRequest(req, output, activeNotifs, notifQueue)
                     wsSend(output, resp, env.id)
                 } catch (e: Exception) {
                     Log.e(TAG, "WS handler error", e)
@@ -183,7 +183,8 @@ class HttpServer(
     private fun handleBleRequest(
         req: BleRequest,
         output: OutputStream,
-        activeNotifs: MutableMap<String, BleManager.NotificationListener>
+        activeNotifs: MutableMap<String, BleManager.NotificationListener>,
+        notifQueue: LinkedBlockingQueue<String>
     ): BleResponse = when (req) {
 
         is BleRequest.Scan -> {
