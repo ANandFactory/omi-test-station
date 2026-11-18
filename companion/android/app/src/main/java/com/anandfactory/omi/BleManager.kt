@@ -109,6 +109,8 @@ class BleManager(private val context: Context) {
         gatt.requestMtu(247)
         conn.mtuLatch.await(5, TimeUnit.SECONDS)
 
+        gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+
         // Settle after MTU exchange — removeBond() + refresh() can leave
         // the GATT stack busy, causing discoverServices() or CCCD writes to fail
         Thread.sleep(500)
