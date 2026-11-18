@@ -2006,8 +2006,15 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		DurationMs: dur,
 	})
 
-	// Step 7: DIS version check — re-enable Android BLE, reconnect via companion
+	// Step 7: DIS version check — J-Link reset for fresh advertising, then companion BLE
+	if ctx.JLink != "" {
+		fmt.Println("  [OTA] J-Link reset for DIS read...")
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		KillJLink()
+	}
+	time.Sleep(5 * time.Second)
 	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
+	otaToggleMacBLE()
 	if ctx.Instruments != nil && ctx.Instruments.CompanionPhone != "" {
 		EnsureCompanionApp(ctx.Instruments.CompanionPhone)
 		time.Sleep(3 * time.Second)
@@ -2015,7 +2022,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	t0 = time.Now()
 	disVer := ""
 	if ctx.Instruments != nil && ctx.Instruments.BLE != nil {
-		conn := otaScanConnect(ctx.Instruments.BLE, 3)
+		conn := otaScanConnect(ctx.Instruments.BLE, 5)
 		if conn != nil {
 			data, err := conn.ReadCharacteristic(DISFWRevUUID)
 			if err == nil && len(data) > 0 {
