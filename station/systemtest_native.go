@@ -179,6 +179,8 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	st.testBattery()
 
 	// GROUP 3: LED Blue — captured while BLE connected (LED is blue)
+	// Settle after BLE operations so LED brightness stabilizes
+	time.Sleep(3 * time.Second)
 	fmt.Println("\n[7/13] LED Blue (connected)")
 	st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
 	st.attachFile("led_visual_blue", "led_baseline.jpg", "image/jpeg", "LED Baseline")
@@ -973,11 +975,28 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 		return
 	}
 
-	// Check features
-	featData, err := st.conn.ReadCharacteristic(FeaturesCharUUID)
+	// Check features — retry once since Android BLE read can fail transiently
+	var featData []byte
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			time.Sleep(2 * time.Second)
+			fmt.Println("  Retrying features read...")
+		}
+		featData, err = st.conn.ReadCharacteristic(FeaturesCharUUID)
+		if err == nil && len(featData) >= 2 {
+			break
+		}
+	}
 	if err != nil || len(featData) < 2 {
+		detail := "Cannot read features characteristic"
+		if err != nil {
+			detail = fmt.Sprintf("Cannot read features characteristic: %v", err)
+		} else {
+			detail = fmt.Sprintf("Features read returned %d bytes (need 2+)", len(featData))
+		}
 		r.Verdict = "FAIL"
-		r.Detail = "Cannot read features characteristic"
+		r.Detail = detail
 		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return

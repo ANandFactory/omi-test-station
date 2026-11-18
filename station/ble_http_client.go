@@ -118,7 +118,8 @@ func (c *httpBLEConnection) DiscoverServices() ([]BLEService, error) {
 
 func (c *httpBLEConnection) ReadCharacteristic(uuid string) ([]byte, error) {
 	payload := fmt.Sprintf(`{"handle":%q,"uuid":%q}`, c.handle, uuid)
-	resp, err := http.Post(c.client.apiURL("/ble/read"), "application/json", strings.NewReader(payload))
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Post(c.client.apiURL("/ble/read"), "application/json", strings.NewReader(payload))
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", uuid, err)
 	}
@@ -130,10 +131,14 @@ func (c *httpBLEConnection) ReadCharacteristic(uuid string) ([]byte, error) {
 	}
 
 	var result struct {
-		Data string `json:"data"`
+		Data  string `json:"data"`
+		Error string `json:"error"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("parse read: %w", err)
+		return nil, fmt.Errorf("parse read %s: %w (body: %s)", uuid, err, body)
+	}
+	if result.Error != "" {
+		return nil, fmt.Errorf("read %s: companion error: %s", uuid, result.Error)
 	}
 	return base64.StdEncoding.DecodeString(result.Data)
 }
@@ -153,36 +158,62 @@ func (c *httpBLEConnection) WriteCharacteristic(uuid string, data []byte) error 
 }
 
 func (c *httpBLEConnection) EnableNotifications(uuid string, handler func(data []byte)) error {
-	payload := fmt.Sprintf(`{"handle":%q,"uuid":%q,"duration":30}`, c.handle, uuid)
+	payload := fmt.Sprintf(`{"handle":%q,"uuid":%q}`, c.handle, uuid)
 	resp, err := http.Post(c.client.apiURL("/ble/notify"), "application/json", strings.NewReader(payload))
 	if err != nil {
 		return fmt.Errorf("notify %s: %w", uuid, err)
 	}
 
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return fmt.Errorf("notify %s: HTTP %d: %s", uuid, resp.StatusCode, body)
+	}
+
+	fmt.Printf("  [ble] Notification subscription started for %s (HTTP %d, Content-Type: %s)\n",
+		uuid, resp.StatusCode, resp.Header.Get("Content-Type"))
+
 	go func() {
 		defer resp.Body.Close()
+		n := 0
 		scanner := bufio.NewScanner(resp.Body)
+		scanner.Buffer(make([]byte, 0, 256*1024), 256*1024)
 		for scanner.Scan() {
 			line := scanner.Text()
+			if line == "" || line == ": keepalive" {
+				continue
+			}
 			if !strings.HasPrefix(line, "data: ") {
 				continue
 			}
 			jsonStr := strings.TrimPrefix(line, "data: ")
 			var evt struct {
-				Data string `json:"data"`
-				Done bool   `json:"done"`
+				Data  string `json:"data"`
+				Done  bool   `json:"done"`
+				Error string `json:"error"`
 			}
 			if json.Unmarshal([]byte(jsonStr), &evt) != nil {
 				continue
 			}
 			if evt.Done {
+				fmt.Printf("  [ble] Notification stream done after %d events\n", n)
+				return
+			}
+			if evt.Error != "" {
+				fmt.Printf("  [ble] Notification error: %s\n", evt.Error)
 				return
 			}
 			if evt.Data != "" {
 				if decoded, err := base64.StdEncoding.DecodeString(evt.Data); err == nil {
+					n++
 					handler(decoded)
 				}
 			}
+		}
+		if err := scanner.Err(); err != nil {
+			fmt.Printf("  [ble] Notification stream error: %v (after %d events)\n", err, n)
+		} else {
+			fmt.Printf("  [ble] Notification stream closed (after %d events)\n", n)
 		}
 	}()
 	return nil
