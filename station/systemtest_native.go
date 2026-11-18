@@ -1821,23 +1821,45 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		return results
 	}
 
-	// Step 1: Toggle BLE for clean SMP connection
-	// Disable Android BLE — companion auto-reconnects and interferes with SMP
+	// Step 1: Full BLE cleanup for SMP — force-stop companion, cycle all radios, reset device
 	t0 := time.Now()
+	fmt.Println("  [OTA] Full BLE cleanup for SMP connection...")
+
+	if ctx.Instruments != nil && ctx.Instruments.CompanionPhone != "" {
+		StopCompanionApp(ctx.Instruments.CompanionPhone)
+	}
 	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "disable").Run()
 	if blueutil, err := exec.LookPath("blueutil"); err == nil {
 		exec.Command(blueutil, "--power", "0").Run()
-		time.Sleep(3 * time.Second)
-		exec.Command(blueutil, "--power", "1").Run()
-		time.Sleep(5 * time.Second)
 	}
+	time.Sleep(3 * time.Second)
+
+	// Reset device via J-Link for fresh advertising
+	if ctx.JLink != "" {
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		KillJLink()
+	}
+
+	// Re-enable all radios
+	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
+	if blueutil, err := exec.LookPath("blueutil"); err == nil {
+		exec.Command(blueutil, "--power", "1").Run()
+	}
+	time.Sleep(5 * time.Second)
+
+	// Restart companion for clean BLE stack
+	if ctx.Instruments != nil && ctx.Instruments.CompanionPhone != "" {
+		EnsureCompanionApp(ctx.Instruments.CompanionPhone)
+		time.Sleep(2 * time.Second)
+	}
+
 	addResult(TestResult{
-		TestID: "ota_ble_scan_" + versionSuffix,Verdict: "PASS",
-		Detail:     fmt.Sprintf("BLE toggled for clean SMP connection (%dms)", time.Since(t0).Milliseconds()),
+		TestID:     "ota_ble_scan_" + versionSuffix, Verdict: "PASS",
+		Detail:     fmt.Sprintf("BLE cleanup complete (%dms)", time.Since(t0).Milliseconds()),
 		Measured:   int(time.Since(t0).Milliseconds()),
 		Units:      "ms",
 		LowerLimit: 1,
-		UpperLimit: 30000,
+		UpperLimit: 60000,
 		DurationMs: int(time.Since(t0).Milliseconds()),
 	})
 
@@ -1899,15 +1921,10 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		DurationMs: int(time.Since(t0).Milliseconds()),
 	})
 
-	// Step 4: Upload mock DFU
+	// Step 4: Upload mock DFU — disconnect, cycle BLE, reconnect
 	conn.Disconnect()
 	conn = nil
-	if blueutil, err := exec.LookPath("blueutil"); err == nil {
-		exec.Command(blueutil, "--power", "0").Run()
-		time.Sleep(2 * time.Second)
-		exec.Command(blueutil, "--power", "1").Run()
-		time.Sleep(4 * time.Second)
-	}
+	otaToggleBLE()
 	// Reconnect for upload
 	conn = otaScanConnect(ctx.Instruments.BLE, 3)
 	if conn == nil {
@@ -1967,12 +1984,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	time.Sleep(8 * time.Second)
 	conn.Disconnect()
 	conn = nil
-	if blueutil, err := exec.LookPath("blueutil"); err == nil {
-		exec.Command(blueutil, "--power", "0").Run()
-		time.Sleep(3 * time.Second)
-		exec.Command(blueutil, "--power", "1").Run()
-		time.Sleep(6 * time.Second)
-	}
+	otaToggleBLE()
 
 	// Reconnect for pending mark
 	t0 = time.Now()
@@ -2011,12 +2023,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 
 	// Step 6: Reset + wait for MCUboot
 	fmt.Println("  [OTA] Triggering MCUboot reset...")
-	if blueutil, blErr := exec.LookPath("blueutil"); blErr == nil {
-		exec.Command(blueutil, "--power", "0").Run()
-		time.Sleep(2 * time.Second)
-		exec.Command(blueutil, "--power", "1").Run()
-		time.Sleep(3 * time.Second)
-	}
+	otaToggleBLE()
 	if conn != nil {
 		smpClient.Reset()
 		conn.Disconnect()
@@ -2026,12 +2033,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	time.Sleep(25 * time.Second)
 
 	// Step 7: Toggle + reconnect + verify hash changed
-	if blueutil, blErr := exec.LookPath("blueutil"); blErr == nil {
-		exec.Command(blueutil, "--power", "0").Run()
-		time.Sleep(3 * time.Second)
-		exec.Command(blueutil, "--power", "1").Run()
-		time.Sleep(8 * time.Second)
-	}
+	otaToggleBLE()
 
 	t0 = time.Now()
 	postHash := ""
@@ -2152,12 +2154,16 @@ func otaScanConnect(ble BLEHost, maxAttempts int) BLEConnection {
 }
 
 func otaToggleBLE() {
+	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "disable").Run()
 	if blueutil, err := exec.LookPath("blueutil"); err == nil {
 		exec.Command(blueutil, "--power", "0").Run()
-		time.Sleep(3 * time.Second)
-		exec.Command(blueutil, "--power", "1").Run()
-		time.Sleep(5 * time.Second)
 	}
+	time.Sleep(3 * time.Second)
+	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
+	if blueutil, err := exec.LookPath("blueutil"); err == nil {
+		exec.Command(blueutil, "--power", "1").Run()
+	}
+	time.Sleep(5 * time.Second)
 }
 
 func verdictGELE(val, lower, upper float64) string {
