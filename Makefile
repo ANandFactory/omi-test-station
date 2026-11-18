@@ -1,9 +1,17 @@
 # omi-test-station — Omi CV1 Manufacturing Test Station
 #
-# Quick start:
-#   make dev PHASE=mfg                        Build locally + run on hardware
-#   make deploy PHASE=mfg VERSION=v3.0.30     Full factory pipeline (push → release → build → download → run)
-#   make help                                 Show all targets
+# Workflow:
+#
+#   1. Develop locally:
+#      make dev PHASE=mfg                         Build + run + report (local)
+#
+#   2. Test via platform (release stays draft — manufacturers can't see it):
+#      make deploy PHASE=mfg VERSION=v3.0.30      Push → build → test → report
+#
+#   3. After verifying the report, publish to manufacturers:
+#      make promote PHASE=mfg                     Publish the draft release
+#
+# Phases: fct, rf, acoustic, slt, system, flash-golden, mfg (full pipeline)
 
 CONFIG_FILE  := $(firstword $(wildcard config.yaml) config.yaml.example)
 GOMOD        := omi-test-station
@@ -124,12 +132,19 @@ ldflags_for = $(BASE_LDFLAGS) \
 help:
 	@echo "omi-test-station — Omi CV1 Manufacturing Test Station"
 	@echo ""
-	@echo "─── Main ───"
+	@echo "─── Workflow ───"
 	@echo ""
-	@echo "  make dev PHASE=mfg                            Build locally + run on hardware"
-	@echo "  make dev PHASE=fct NO_FLASH=1                 Run without flashing"
-	@echo "  make deploy PHASE=mfg VERSION=v3.0.30         Build + test via platform (draft)"
-	@echo "  make promote PHASE=mfg                        Publish draft to manufacturers"
+	@echo "  1. Develop + test locally:"
+	@echo "     make dev PHASE=mfg                         Build + run + generate report"
+	@echo "     make dev PHASE=fct NO_FLASH=1              Re-run without flashing"
+	@echo ""
+	@echo "  2. Deploy to platform (creates draft — not visible to manufacturers):"
+	@echo "     make deploy PHASE=mfg VERSION=v3.0.30      Push → build → test → report"
+	@echo ""
+	@echo "  3. After verifying the report, publish to manufacturers:"
+	@echo "     make promote PHASE=mfg                     Publish the draft release"
+	@echo ""
+	@echo "  Phases: fct, rf, acoustic, slt, system, flash-golden, mfg (full pipeline)"
 	@echo ""
 	@echo "─── Status ───"
 	@echo ""
@@ -145,20 +160,33 @@ help:
 	@echo ""
 	@echo "─── Other ───"
 	@echo ""
-	@echo "  make report-preview                 Preview report from latest run"
+	@echo "  make report-preview                 Render WATS report from latest run"
 	@echo "  make companion-build                Build companion APK (requires VPS)"
 	@echo "  make setup / make clean"
 
 .DEFAULT_GOAL := help
 
 # ============================================================================
-#  dev / deploy — the two commands you need
+#  dev / deploy / promote — the three commands you need
 # ============================================================================
-
+#
+#  dev     — Build from local source, flash + run on hardware, render report.
+#            Fastest iteration loop. No platform interaction.
+#
+#  deploy  — Push code to platform, create a DRAFT release, build on platform,
+#            download the binary, run on hardware, render report.
+#            The release stays draft — manufacturers cannot see or download it.
+#            After verifying the report, run `make promote` to publish.
+#
+#  promote — Publish the latest draft release for a phase.
+#            Only after this can manufacturers download the firmware.
+#
 # Phase-to-binary mapping: mfg → omi-1, everything else → omi-$(PHASE)
+
 _BIN = $(if $(filter mfg,$(PHASE)),omi-1,omi-$(PHASE))
 _BUILD = $(if $(filter mfg,$(PHASE)),build-omi-1,build-$(PHASE))
 
+# dev: build locally + run on hardware + auto-generate WATS report
 dev: $(_BUILD)
 	@echo ""
 	@echo "=== Running $(_BIN) ==="
@@ -169,6 +197,8 @@ dev: $(_BUILD)
 	$(MAKE) --no-print-directory report-preview || true; \
 	exit $$_rc
 
+# deploy: push → draft release → platform build → download → test on hardware
+# Release stays DRAFT until you explicitly run `make promote`.
 deploy:
 	@test -n "$(PHASE)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
 	@test -n "$(VERSION)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
@@ -191,6 +221,8 @@ deploy:
 	fi; \
 	exit $$_rc
 
+# promote: find the latest draft release for a phase and publish it.
+# After this, manufacturers can download the firmware.
 promote:
 	@test -n "$(PHASE)" || { echo "Usage: make promote PHASE=mfg"; exit 1; }
 	@pid=$(call program_id,$(PHASE)); \
@@ -599,18 +631,23 @@ platform-anf-package-omi-1:
 	$(call package_phase,./cmd/omi-1,omi-1,mfg)
 
 # ============================================================================
-#  ANF Platform (AnandFactory)
+#  ANF Platform (AnandFactory) — internal building blocks
 # ============================================================================
 #
-# All config in config.yaml (platform, versions, station, instruments).
-# Builder injects all ANF_* env vars automatically (de1846c).
+# You normally don't need these directly — use `make deploy` and `make promote`.
+# These targets are the individual steps that deploy orchestrates.
 #
-# Workflow:
-#   make platform-anf-push                            Push to VPS bare repo
-#   make platform-anf-release-all VERSION=v3.0.0      Release all phases
-#   make platform-anf-build PHASE=fct                 Build on platform
-#   make platform-anf-pipeline PHASE=fct VERSION=v3.0.0  Push → release → build → run
-#   make platform-anf-programs-sync                            Sync build configs to platform
+# All config lives in config.yaml (platform, versions, station, instruments).
+# Builder injects all ANF_* env vars automatically.
+#
+# Individual steps (for debugging or advanced use):
+#   make platform-anf-push                                Push code to VPS
+#   make platform-anf-release PHASE=mfg VERSION=v3.0.30   Create draft release
+#   make platform-anf-build PHASE=mfg                     Build on platform
+#   make platform-anf-download PHASE=mfg                   Download built binary
+#   make platform-anf-run PHASE=mfg                        Run on hardware
+#   make platform-anf-status                               Show all programs + latest releases
+#   make platform-anf-programs-sync                        Sync build configs to platform
 
 ANF_CLI       := $(HOME)/bin/anandfactory
 ANF_REVISION  := $(call platform,revision_id)
@@ -659,6 +696,7 @@ platform-anf-releases:
 	echo "=== Releases for $(PHASE) ($$pid) ==="; \
 	$(ANF_CLI) releases list "$$pid"
 
+# Creates a draft release — not visible to manufacturers until `make promote`.
 platform-anf-release:
 	@test -n "$(VERSION)" || { echo "Usage: make platform-anf-release PHASE=fct VERSION=v3.0.0"; exit 1; }
 	@pid=$(call program_id,$(PHASE)); \
