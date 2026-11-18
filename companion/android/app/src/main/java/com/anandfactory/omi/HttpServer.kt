@@ -9,7 +9,6 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
 import java.util.concurrent.Executors
-import java.util.concurrent.LinkedBlockingQueue
 
 class HttpServer(
     private val port: Int,
@@ -121,34 +120,6 @@ class HttpServer(
 
         val activeNotifs = mutableMapOf<String, BleManager.NotificationListener>()
 
-        // Non-blocking notification queue — BLE binder thread enqueues, writer thread sends.
-        // Writer drains all pending messages in a batch and flushes once per batch to avoid
-        // 50 TCP flushes/sec through ADB port-forward (the run-20 throughput bottleneck).
-        val notifQueue = LinkedBlockingQueue<String>(4096)
-        val notifWriter = Thread {
-            try {
-                val batch = mutableListOf<String>()
-                while (!socket.isClosed) {
-                    batch.clear()
-                    val first = notifQueue.take()
-                    if (first == "<<STOP>>") break
-                    batch.add(first)
-                    notifQueue.drainTo(batch, 63)
-                    synchronized(output) {
-                        for (msg in batch) {
-                            wsWriteNoFlush(output, msg)
-                        }
-                        output.flush()
-                    }
-                }
-            } catch (_: InterruptedException) {
-            } catch (e: Exception) {
-                Log.d(TAG, "Notification writer error: ${e.message}")
-            }
-        }
-        notifWriter.isDaemon = true
-        notifWriter.start()
-
         try {
             val input = socket.getInputStream()
             while (running && !socket.isClosed) {
@@ -164,7 +135,7 @@ class HttpServer(
                     }
 
                     val req = BleRequest.parse(msgType, env.data)
-                    val resp = handleBleRequest(req, output, activeNotifs, notifQueue)
+                    val resp = handleBleRequest(req, output, activeNotifs)
                     wsSend(output, resp, env.id)
                 } catch (e: Exception) {
                     Log.e(TAG, "WS handler error", e)
@@ -181,8 +152,6 @@ class HttpServer(
                 bleManager.removeNotificationListener(handle, listener)
             }
             activeNotifs.clear()
-            notifQueue.offer("<<STOP>>")
-            notifWriter.interrupt()
             Log.i(TAG, "BLE WebSocket closed")
             try { socket.close() } catch (_: Exception) {}
         }
@@ -191,8 +160,7 @@ class HttpServer(
     private fun handleBleRequest(
         req: BleRequest,
         output: OutputStream,
-        activeNotifs: MutableMap<String, BleManager.NotificationListener>,
-        notifQueue: LinkedBlockingQueue<String>
+        activeNotifs: MutableMap<String, BleManager.NotificationListener>
     ): BleResponse = when (req) {
 
         is BleRequest.Scan -> {
@@ -248,9 +216,11 @@ class HttpServer(
                         uuid = notifUuid,
                         data = android.util.Base64.encodeToString(notifData, android.util.Base64.NO_WRAP)
                     )
-                    notifQueue.offer(encodeEnvelope(notif.msgType, "", notif.toJSON()))
+                    synchronized(output) {
+                        wsWriteText(output, encodeEnvelope(notif.msgType, "", notif.toJSON()))
+                    }
                 } catch (e: Exception) {
-                    Log.d(TAG, "WS notification enqueue failed: ${e.message}")
+                    Log.d(TAG, "WS notification send failed: ${e.message}")
                 }
             }
 
@@ -383,7 +353,7 @@ class HttpServer(
         return payload
     }
 
-    private fun wsWriteNoFlush(output: OutputStream, text: String) {
+    private fun wsWriteText(output: OutputStream, text: String) {
         val payload = text.toByteArray()
         output.write(0x81.toInt())
         when {
@@ -400,10 +370,6 @@ class HttpServer(
             }
         }
         output.write(payload)
-    }
-
-    private fun wsWriteText(output: OutputStream, text: String) {
-        wsWriteNoFlush(output, text)
         output.flush()
     }
 
