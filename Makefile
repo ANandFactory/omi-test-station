@@ -640,7 +640,7 @@ platform-anf-release:
 		| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
 	test -n "$$RID" || { echo "  ERROR: Create failed (exists?)"; exit 1; }; \
 	echo "  Release: $$RID"; \
-	$(ANF_CLI) releases update "$$RID" status=published && echo "  Published."
+	$(ANF_CLI) releases publish "$$RID" && echo "  Published."
 
 platform-anf-release-all:
 	@test -n "$(VERSION)" || { echo "Usage: make platform-anf-release-all VERSION=v3.0.0"; exit 1; }
@@ -653,7 +653,7 @@ platform-anf-release-all:
 		RID=$$($(ANF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" 2>&1 \
 			| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
 		test -n "$$RID" || { echo "  Skipped (exists?)"; continue; }; \
-		$(ANF_CLI) releases update "$$RID" status=published && echo "  Published."; \
+		$(ANF_CLI) releases publish "$$RID" && echo "  Published."; \
 	done
 	@echo ""; echo "=== All phases released: $(VERSION) ==="
 
