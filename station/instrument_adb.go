@@ -389,80 +389,14 @@ func (b *AndroidBLEHost) Connect(ctx context.Context, addr string) (BLEConnectio
 		return nil, fmt.Errorf("parse connect: %w", err)
 	}
 
-	return &androidBLEConnection{
-		host:   b,
+	// Delegate to httpBLEConnection — same companion HTTP API, with working
+	// base64 encoding, status checks, and SSE notification streaming.
+	httpClient := newBLEHTTPClient(b.apiPort)
+	return &httpBLEConnection{
+		client: httpClient,
 		handle: result.Handle,
 		mtu:    result.MTU,
 	}, nil
-}
-
-type androidBLEConnection struct {
-	host   *AndroidBLEHost
-	handle string
-	mtu    int
-}
-
-func (c *androidBLEConnection) DiscoverServices() ([]BLEService, error) {
-	url := fmt.Sprintf("%s/ble/services?handle=%s", c.host.apiURL(""), c.handle)
-	resp, err := http.Get(url)
-	if err != nil {
-		return nil, fmt.Errorf("discover services: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, _ := io.ReadAll(resp.Body)
-	var services []BLEService
-	if err := json.Unmarshal(body, &services); err != nil {
-		return nil, fmt.Errorf("parse services: %w", err)
-	}
-	return services, nil
-}
-
-func (c *androidBLEConnection) ReadCharacteristic(uuid string) ([]byte, error) {
-	payload := fmt.Sprintf(`{"handle":%q,"uuid":%q}`, c.handle, uuid)
-	resp, err := http.Post(c.host.apiURL("/ble/read"), "application/json", strings.NewReader(payload))
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", uuid, err)
-	}
-	defer resp.Body.Close()
-
-	body, _ := io.ReadAll(resp.Body)
-	var result struct {
-		Data []byte `json:"data"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("parse read: %w", err)
-	}
-	return result.Data, nil
-}
-
-func (c *androidBLEConnection) WriteCharacteristic(uuid string, data []byte) error {
-	payload := fmt.Sprintf(`{"handle":%q,"uuid":%q,"data":%q}`, c.handle, uuid, data)
-	resp, err := http.Post(c.host.apiURL("/ble/write"), "application/json", strings.NewReader(payload))
-	if err != nil {
-		return fmt.Errorf("write %s: %w", uuid, err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("write %s: HTTP %d", uuid, resp.StatusCode)
-	}
-	return nil
-}
-
-func (c *androidBLEConnection) EnableNotifications(uuid string, handler func(data []byte)) error {
-	return fmt.Errorf("androidBLEConnection.EnableNotifications: use system test Python scripts")
-}
-
-func (c *androidBLEConnection) MTU() int { return c.mtu }
-
-func (c *androidBLEConnection) Disconnect() error {
-	payload := fmt.Sprintf(`{"handle":%q}`, c.handle)
-	resp, err := http.Post(c.host.apiURL("/ble/disconnect"), "application/json", strings.NewReader(payload))
-	if err != nil {
-		return fmt.Errorf("disconnect: %w", err)
-	}
-	resp.Body.Close()
-	return nil
 }
 
 // NewAndroidInstrumentSet creates an instrument set for Config B (J-Link + Android phone).

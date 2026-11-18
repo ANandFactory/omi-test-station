@@ -700,10 +700,18 @@ func (st *NativeSystemTest) reconnect() bool {
 	return true
 }
 
+func (st *NativeSystemTest) adbCmd(args ...string) *exec.Cmd {
+	phone := st.ctx.Instruments.CompanionPhone
+	if phone != "" {
+		return exec.Command("adb", append([]string{"-s", phone}, args...)...)
+	}
+	return exec.Command("adb", args...)
+}
+
 func (st *NativeSystemTest) testLEDRed(baselinePath string) {
 	// Disable Android BLE first — companion auto-reconnects keeping LED blue
 	fmt.Println("  Disabling Android BLE (prevent companion auto-reconnect)...")
-	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "disable").Run()
+	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
 
 	if st.conn != nil {
 		fmt.Println("  Disconnecting BLE...")
@@ -742,7 +750,7 @@ func (st *NativeSystemTest) testLEDRed(baselinePath string) {
 			time.Sleep(3 * time.Second)
 		}
 	}
-	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
+	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
 }
 
 func (st *NativeSystemTest) testBLEAudioStream() {
