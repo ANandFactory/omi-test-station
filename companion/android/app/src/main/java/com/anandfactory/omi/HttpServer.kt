@@ -209,8 +209,13 @@ class HttpServer(
 
         is BleRequest.NotifyStart -> {
             val key = "${req.handle}:${req.uuid}"
+            var bleRxCount = 0L
+            var wsTxCount = 0L
+            var wsDropCount = 0L
+            val notifStartTime = System.currentTimeMillis()
 
             val listener = BleManager.NotificationListener { _, notifUuid, notifData ->
+                bleRxCount++
                 try {
                     val notif = BleResponse.Notification(
                         handle = req.handle,
@@ -220,8 +225,14 @@ class HttpServer(
                     synchronized(output) {
                         wsWriteText(output, encodeEnvelope(notif.msgType, "", notif.toJSON()))
                     }
+                    wsTxCount++
+                    if (wsTxCount % 100 == 0L) {
+                        val elapsed = (System.currentTimeMillis() - notifStartTime) / 1000.0
+                        Log.i(TAG, "NOTIF STATS: ble_rx=$bleRxCount ws_tx=$wsTxCount ws_drop=$wsDropCount elapsed=${elapsed}s")
+                    }
                 } catch (e: Exception) {
-                    Log.d(TAG, "WS notification send failed: ${e.message}")
+                    wsDropCount++
+                    Log.d(TAG, "WS notification send failed (#$wsDropCount): ${e.message}")
                 }
             }
 

@@ -109,6 +109,10 @@ class BleManager(private val context: Context) {
         gatt.requestMtu(247)
         conn.mtuLatch.await(5, TimeUnit.SECONDS)
 
+        // Settle after MTU exchange — removeBond() + refresh() can leave
+        // the GATT stack busy, causing discoverServices() or CCCD writes to fail
+        Thread.sleep(500)
+
         val handle = "conn_${++handleCounter}"
         connections[handle] = conn
         return ConnectResult(handle, conn.mtu)
@@ -125,10 +129,22 @@ class BleManager(private val context: Context) {
         val conn = connections[handle] ?: throw RuntimeException("Unknown handle: $handle")
         val gatt = conn.gatt ?: throw RuntimeException("No GATT for $handle")
 
-        conn.servicesLatch = CountDownLatch(1)
-        gatt.discoverServices()
-        if (!conn.servicesLatch!!.await(10, TimeUnit.SECONDS)) {
-            throw RuntimeException("Service discovery timeout")
+        for (attempt in 1..3) {
+            conn.servicesLatch = CountDownLatch(1)
+            val started = gatt.discoverServices()
+            if (!started) {
+                Log.w(TAG, "discoverServices() returned false (attempt $attempt/3)")
+                Thread.sleep(1000)
+                continue
+            }
+            if (conn.servicesLatch!!.await(10, TimeUnit.SECONDS)) {
+                break
+            }
+            Log.w(TAG, "Service discovery timeout (attempt $attempt/3)")
+        }
+
+        if (gatt.services.isEmpty()) {
+            throw RuntimeException("Service discovery failed after 3 attempts")
         }
 
         return gatt.services.map { svc ->
@@ -181,8 +197,12 @@ class BleManager(private val context: Context) {
         gatt.setCharacteristicNotification(char, true)
         val cccd = char.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
         if (cccd != null) {
+            conn.descriptorLatch = CountDownLatch(1)
             cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
             gatt.writeDescriptor(cccd)
+            if (!conn.descriptorLatch!!.await(5, TimeUnit.SECONDS)) {
+                Log.e(TAG, "CCCD write timeout for $uuid")
+            }
         }
     }
 
@@ -230,6 +250,7 @@ class BleManager(private val context: Context) {
         var readLatch: CountDownLatch? = null
         var readData: ByteArray? = null
         var writeLatch: CountDownLatch? = null
+        var descriptorLatch: CountDownLatch? = null
 
         val callback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
@@ -263,6 +284,13 @@ class BleManager(private val context: Context) {
 
             override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
                 writeLatch?.countDown()
+            }
+
+            override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    Log.e(TAG, "CCCD write failed: status=$status")
+                }
+                descriptorLatch?.countDown()
             }
 
             override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
