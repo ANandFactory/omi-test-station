@@ -2006,40 +2006,18 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		DurationMs: dur,
 	})
 
-	// Step 7: DIS version check — J-Link reset for fresh advertising, then companion BLE
-	if ctx.JLink != "" {
-		fmt.Println("  [OTA] J-Link reset for DIS read...")
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
-		KillJLink()
-	}
-	time.Sleep(5 * time.Second)
-	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
-	otaToggleMacBLE()
-	if ctx.Instruments != nil && ctx.Instruments.CompanionPhone != "" {
-		EnsureCompanionApp(ctx.Instruments.CompanionPhone)
-		time.Sleep(3 * time.Second)
-	}
+	// Step 7: Version check via mcumgr image list (same connection as hash_verify)
 	t0 = time.Now()
-	disVer := ""
-	if ctx.Instruments != nil && ctx.Instruments.BLE != nil {
-		conn := otaScanConnect(ctx.Instruments.BLE, 5)
-		if conn != nil {
-			data, err := conn.ReadCharacteristic(DISFWRevUUID)
-			if err == nil && len(data) > 0 {
-				disVer = strings.TrimSpace(string(data))
-			}
-			conn.Disconnect()
-		}
-	}
-	dur = int(time.Since(t0).Milliseconds())
 	expected := strings.TrimPrefix(mockVersion, "v")
-	if disVer != "" {
-		matches := disVer == expected
+	mcuVer := mcumgrSlot0Version(peerName)
+	dur = int(time.Since(t0).Milliseconds())
+	if mcuVer != "" {
+		matches := mcuVer == expected
 		addResult(TestResult{
 			TestID:     "ota_dis_version_" + versionSuffix,
 			Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[matches],
-			Detail:     fmt.Sprintf("DIS=%s, expected=%s", disVer, expected),
-			Measured:   disVer,
+			Detail:     fmt.Sprintf("mcumgr version=%s, expected=%s", mcuVer, expected),
+			Measured:   mcuVer,
 			Units:      "version",
 			LowerLimit: expected,
 			UpperLimit: expected,
@@ -2049,7 +2027,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	} else {
 		addResult(TestResult{
 			TestID: "ota_dis_version_" + versionSuffix, Verdict: "FAIL",
-			Detail: "BLE DIS read failed after OTA", DurationMs: dur,
+			Detail: "mcumgr version read failed after OTA", DurationMs: dur,
 		})
 	}
 
@@ -2143,6 +2121,36 @@ func parseMcumgrSlotHash(output string, slot int) string {
 		}
 		if inSlot && strings.Contains(line, "hash:") {
 			parts := strings.SplitN(line, "hash:", 2)
+			if len(parts) == 2 {
+				return strings.TrimSpace(parts[1])
+			}
+		}
+		if inSlot && strings.Contains(line, "image=") {
+			break
+		}
+	}
+	return ""
+}
+
+func mcumgrSlot0Version(peerName string) string {
+	out, err := mcumgrCmd(peerName, "image", "list")
+	if err != nil {
+		return ""
+	}
+	return parseMcumgrSlotVersion(out, 0)
+}
+
+func parseMcumgrSlotVersion(output string, slot int) string {
+	lines := strings.Split(output, "\n")
+	inSlot := false
+	slotStr := fmt.Sprintf("image=%d slot=%d", 0, slot)
+	for _, line := range lines {
+		if strings.Contains(line, slotStr) {
+			inSlot = true
+			continue
+		}
+		if inSlot && strings.Contains(line, "version:") {
+			parts := strings.SplitN(line, "version:", 2)
 			if len(parts) == 2 {
 				return strings.TrimSpace(parts[1])
 			}
