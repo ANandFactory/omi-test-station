@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,6 +41,9 @@ func (c *bleWSClient) Connect() error {
 	conn, _, err := websocket.DefaultDialer.Dial(url, nil)
 	if err != nil {
 		return fmt.Errorf("ws connect: %w", err)
+	}
+	if tc, ok := conn.UnderlyingConn().(*net.TCPConn); ok {
+		tc.SetNoDelay(true)
 	}
 	c.conn = conn
 	go c.readLoop()

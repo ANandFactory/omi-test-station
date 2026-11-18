@@ -116,6 +116,7 @@ class HttpServer(
         output.write(handshake.toByteArray())
         output.flush()
         socket.soTimeout = 0
+        socket.tcpNoDelay = true
         Log.i(TAG, "BLE WebSocket connected")
 
         val activeNotifs = mutableMapOf<String, BleManager.NotificationListener>()
