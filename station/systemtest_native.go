@@ -78,6 +78,10 @@ type NativeSystemTest struct {
 
 // RunNativeSystemTest executes the full system test suite in Go.
 func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, error) {
+	fwVer := ctx.FWVersion
+	if fwVer == "" {
+		fwVer = Version
+	}
 	st := &NativeSystemTest{
 		ctx:        ctx,
 		runDir:     ctx.RunDir,
@@ -85,7 +89,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		audio:      ctx.Instruments.Audio,
 		camera:     ctx.Instruments.Camera,
 		programmer: ctx.Instruments.Programmer,
-		fwVersion:  "3.0.21",
+		fwVersion:  fwVer,
 		meta:       map[string]string{},
 	}
 
@@ -99,13 +103,13 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	fmt.Println("\n[1/13] Boot Log")
 	st.testBootLog(ctx)
 
-	// Reset device for BLE
+	// Reset device for BLE — after chiperase, device needs longer to boot
 	fmt.Println("\n  Resetting device for BLE test...")
 	if ctx.JLink != "" {
 		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
 		KillJLink()
 	}
-	time.Sleep(1 * time.Second)
+	time.Sleep(3 * time.Second)
 
 	// LED baseline capture during early boot (3x retry with companion health check)
 	var ledBaselinePath string
@@ -128,6 +132,12 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		}
 	}
 	time.Sleep(10 * time.Second)
+
+	// Ensure Android BLE is enabled before scanning — a previous run's LED red test
+	// may have left bluetooth_manager disabled if it crashed or was interrupted.
+	fmt.Println("  Ensuring Android BLE is enabled...")
+	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
+	time.Sleep(5 * time.Second)
 
 	// Phase 2: BLE scan + connect
 	fmt.Println("\n[2/13] BLE Advertising + Connect")
@@ -743,14 +753,16 @@ func (st *NativeSystemTest) testLEDRed(baselinePath string) {
 		}
 	}
 
-	// Re-enable BLE radios
+	// Re-enable BLE radios — must succeed or next run's BLE scan will fail
 	if runtime.GOOS == "darwin" {
 		if blueutil, err := exec.LookPath("blueutil"); err == nil {
 			exec.Command(blueutil, "--power", "1").Run()
 			time.Sleep(3 * time.Second)
 		}
 	}
+	fmt.Println("  Re-enabling Android BLE...")
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
+	time.Sleep(5 * time.Second)
 }
 
 func (st *NativeSystemTest) testBLEAudioStream() {
