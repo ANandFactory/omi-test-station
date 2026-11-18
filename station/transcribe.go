@@ -30,7 +30,10 @@ func CmdTranscribe(args []string) error {
 
 	programID := ANFProgramID
 	if programID == "" {
-		return fmt.Errorf("program ID not configured (set ANF_PROGRAM_ID env var or platform.program_id in config.yaml)")
+		programID = ProgramIDForPhase("system")
+	}
+	if programID == "" {
+		return fmt.Errorf("program ID not configured (set ANF_PROGRAM_ID or platform.programs.system in config.yaml)")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

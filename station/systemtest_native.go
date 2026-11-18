@@ -1583,9 +1583,10 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 
 // computeWER computes Word Error Rate using Levenshtein distance on word arrays.
 func transcribeWAV(wavPath string) string {
-	// Try platform transcribe first
+	// Try platform STT first (ANF SDK)
 	if exe, err := os.Executable(); err == nil && exe != "" {
-		if out, err := exec.Command(exe, "transcribe", wavPath).Output(); err == nil {
+		out, err := exec.Command(exe, "transcribe", wavPath).CombinedOutput()
+		if err == nil {
 			var txn struct {
 				Text string `json:"text"`
 			}
@@ -1594,16 +1595,14 @@ func transcribeWAV(wavPath string) string {
 			}
 		}
 	}
-	// Fallback: local mlx_whisper
+	// Fallback: local mlx_whisper (matches Python baseline _transcribe_local)
 	if mlx, err := exec.LookPath("mlx_whisper"); err == nil {
 		tmpDir, _ := os.MkdirTemp("", "whisper-*")
 		defer os.RemoveAll(tmpDir)
-		cmd := exec.Command(mlx, "--model", "mlx-community/whisper-small-mlx",
-			"--language", "en", "--output-dir", tmpDir, "--output-format", "json", wavPath)
-		cmd.Run()
+		exec.Command(mlx, "--model", "mlx-community/whisper-small-mlx",
+			"--language", "en", "--output-dir", tmpDir, "--output-format", "json", wavPath).Run()
 		base := strings.TrimSuffix(filepath.Base(wavPath), filepath.Ext(wavPath))
-		jsonPath := filepath.Join(tmpDir, base+".json")
-		if data, err := os.ReadFile(jsonPath); err == nil {
+		if data, err := os.ReadFile(filepath.Join(tmpDir, base+".json")); err == nil {
 			var result struct {
 				Text string `json:"text"`
 			}

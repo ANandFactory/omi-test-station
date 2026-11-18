@@ -60,11 +60,35 @@ func ProgramIDForPhase(phase string) string {
 
 func Platform() *anf.Client {
 	platformOnce.Do(func() {
-		if ANFToken != "" {
-			platformClient = anf.New(ANFBaseURL, ANFToken).
+		token := ANFToken
+		if token == "" {
+			token = loadANFTokenFromCLIConfig()
+		}
+		if token != "" {
+			baseURL := ANFBaseURL
+			if baseURL == "" {
+				baseURL = viper.GetString("platform.base_url")
+			}
+			if baseURL == "" {
+				baseURL = anf.DefaultBaseURL
+			}
+			platformClient = anf.New(baseURL, token).
 				WithUserAgent("omi-test-station/" + Version).
 				WithRetryPolicy(anf.DefaultRetryPolicy())
 		}
 	})
 	return platformClient
+}
+
+func loadANFTokenFromCLIConfig() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	tokenFile := home + "/.config/anandfactory/based-token"
+	data, err := os.ReadFile(tokenFile)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
 }
