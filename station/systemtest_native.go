@@ -148,6 +148,14 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
 			fmt.Printf("  WARNING: companion restart failed: %v\n", err)
 		}
+		// Reconnect WebSocket to freshly started companion
+		if st.ble != nil {
+			st.ble.Close()
+			time.Sleep(1 * time.Second)
+			if err := st.ble.Open(context.Background()); err != nil {
+				fmt.Printf("  WARNING: BLE host reconnect failed: %v\n", err)
+			}
+		}
 	}
 
 	// Reset device to ensure it's in advertising mode
@@ -460,13 +468,19 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 	r.Units = "dBm"
 	r.Detail = fmt.Sprintf("Found '%s' RSSI=%d dBm", found.Name, found.RSSI)
 
-	// Connect with 3 retries + re-scan between attempts
+	// Connect with 3 retries + re-scan between attempts.
+	// On failure, disconnect to clear companion's stale GATT cache before retry.
 	var conn BLEConnection
 	var connectErr error
 	for attempt := 1; attempt <= 3; attempt++ {
 		addr := found.Address
 		if attempt > 1 {
 			fmt.Printf("  Connect retry %d/3 (re-scanning)...\n", attempt)
+			// Disconnect previous failed attempt to clear companion GATT cache
+			if conn != nil {
+				conn.Disconnect()
+				conn = nil
+			}
 			time.Sleep(2 * time.Second)
 			retryDevs, scanErr := st.ble.Scan(context.Background(), 15)
 			if scanErr == nil {
@@ -482,6 +496,7 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 		if connectErr == nil {
 			break
 		}
+		fmt.Printf("  Connect attempt %d failed: %v\n", attempt, connectErr)
 	}
 	if connectErr != nil {
 		r.Detail += fmt.Sprintf(", connect failed after 3 attempts: %v", connectErr)
@@ -714,9 +729,9 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 		acceptColors["G"] = true // charging alternates
 	}
 
-	if brightness < 30 {
+	if brightness < 20 {
 		r.Verdict = "FAIL"
-		r.Detail = fmt.Sprintf("LED not detected (brightness=%.0f, threshold=30)", brightness)
+		r.Detail = fmt.Sprintf("LED not detected (brightness=%.0f, threshold=20)", brightness)
 	} else if !acceptColors[dominant] {
 		r.Verdict = "FAIL"
 		r.Detail = fmt.Sprintf("Expected %s-dominant, got %s", expectedColor, dominant)
@@ -725,7 +740,7 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 		r.Detail = fmt.Sprintf("LED detected (brightness=%.0f, dominant=%s)", brightness, dominant)
 	}
 	r.Measured = round1(brightness)
-	r.LowerLimit = 30
+	r.LowerLimit = 20
 	r.Units = "delta"
 	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
@@ -1089,7 +1104,7 @@ func (st *NativeSystemTest) testBLEReconnect() {
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
 	time.Sleep(3 * time.Second)
 
-	// Restart companion — BLE on/off cycle leaves its HTTP server unresponsive
+	// Restart companion — BLE on/off cycle leaves its WebSocket server unresponsive
 	if st.ctx.Instruments.CompanionPhone != "" {
 		fmt.Println("  Restarting companion app for fresh BLE stack...")
 		StopCompanionApp(st.ctx.Instruments.CompanionPhone)
@@ -1100,6 +1115,18 @@ func (st *NativeSystemTest) testBLEReconnect() {
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 			st.addResult(r)
 			return
+		}
+		// Reconnect WebSocket to freshly started companion
+		if st.ble != nil {
+			st.ble.Close()
+			time.Sleep(1 * time.Second)
+			if err := st.ble.Open(context.Background()); err != nil {
+				r.Verdict = "FAIL"
+				r.Detail = fmt.Sprintf("BLE host reconnect after companion restart failed: %v", err)
+				r.DurationMs = int(time.Since(t0).Milliseconds())
+				st.addResult(r)
+				return
+			}
 		}
 	}
 

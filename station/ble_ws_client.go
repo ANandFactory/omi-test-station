@@ -64,6 +64,38 @@ func (c *bleWSClient) Close() {
 	c.mu.Unlock()
 }
 
+// Reconnect closes the existing connection and establishes a new one.
+// Used after companion app restarts (e.g., BLE toggle cycle).
+func (c *bleWSClient) Reconnect() error {
+	if c.conn != nil {
+		c.conn.Close()
+	}
+	select {
+	case <-c.closed:
+	default:
+		close(c.closed)
+	}
+	c.mu.Lock()
+	for _, ch := range c.pending {
+		close(ch)
+	}
+	c.pending = make(map[string]chan WSEnvelope)
+	c.mu.Unlock()
+	c.notifyMu.Lock()
+	c.notify = make(map[string]func([]byte))
+	c.notifyMu.Unlock()
+
+	c.closed = make(chan struct{})
+	url := fmt.Sprintf("ws://127.0.0.1:%d/ws", c.port)
+	conn, _, err := websocket.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		return fmt.Errorf("ws reconnect: %w", err)
+	}
+	c.conn = conn
+	go c.readLoop()
+	return nil
+}
+
 func (c *bleWSClient) allocID() string {
 	return fmt.Sprintf("%d", c.nextID.Add(1))
 }
