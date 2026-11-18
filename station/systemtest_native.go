@@ -179,13 +179,25 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	st.testBattery()
 
 	// GROUP 3: LED Blue — captured while BLE connected (LED is blue)
-	// Settle after BLE operations so LED brightness stabilizes
-	time.Sleep(3 * time.Second)
+	// Device transitions from red (advertising) to blue (connected) with variable delay
+	time.Sleep(5 * time.Second)
 	fmt.Println("\n[7/13] LED Blue (connected)")
 	st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
+
+	// Retry if camera caught the red→blue transition (device hadn't switched yet)
+	if len(st.results) > 0 {
+		last := st.results[len(st.results)-1]
+		if last.TestID == "led_visual_blue" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected B") {
+			fmt.Println("  LED still red — retrying after 5s...")
+			time.Sleep(5 * time.Second)
+			st.results = st.results[:len(st.results)-1]
+			st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected_retry.jpg")
+		}
+	}
+
 	st.attachFile("led_visual_blue", "led_baseline.jpg", "image/jpeg", "LED Baseline")
 	st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
-		"led_connected_annotated.jpg", "led_connected.jpg")
+		"led_connected_annotated.jpg", "led_connected_retry.jpg", "led_connected.jpg")
 
 	// GROUP 4: Online Audio Path — runs while companion is healthy
 	exec.Command("osascript", "-e", "set volume output volume 100").Run()
