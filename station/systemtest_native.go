@@ -96,18 +96,11 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 
 	os.MkdirAll(st.runDir, 0755)
 
-	// Transcribe reference speech WAV for WER comparison (runs in background)
+	// Transcribe reference speech WAV for WER comparison
 	if speechWAV := findSpeechWAV(); speechWAV != "" {
-		if exe, err := os.Executable(); err == nil {
-			if out, err := exec.Command(exe, "transcribe", speechWAV).Output(); err == nil {
-				var txn struct {
-					Text string `json:"text"`
-				}
-				if json.Unmarshal(out, &txn) == nil && txn.Text != "" {
-					st.refText = txn.Text
-					fmt.Printf("  Reference transcription: %d words\n", len(strings.Fields(txn.Text)))
-				}
-			}
+		st.refText = transcribeWAV(speechWAV)
+		if st.refText != "" {
+			fmt.Printf("  Reference transcription: %d words\n", len(strings.Fields(st.refText)))
 		}
 	}
 
@@ -1482,33 +1475,39 @@ func (st *NativeSystemTest) testBattery() {
 }
 
 func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
-	exe, _ := os.Executable()
-	if exe == "" {
+	fmt.Printf("  Transcribing %s audio...\n", prefix)
+	text := transcribeWAV(wavPath)
+
+	if text == "" {
+		st.addResult(TestResult{
+			TestID: prefix + "_wer", Group: group, Verdict: "SKIP",
+			Detail: "Transcription unavailable (no platform or local whisper)",
+		})
+		st.addResult(TestResult{
+			TestID: prefix + "_keyword_match", Group: group, Verdict: "SKIP",
+			Detail: "Transcription unavailable",
+		})
 		return
 	}
-	out, err := exec.Command(exe, "transcribe", wavPath).Output()
-	if err != nil {
-		return
-	}
-	var txn struct {
-		Text      string `json:"text"`
-		WordCount int    `json:"word_count"`
-	}
-	if json.Unmarshal(out, &txn) != nil || txn.Text == "" {
-		return
-	}
+
+	wordCount := len(strings.Fields(text))
 
 	// WER against reference transcription (transcribed from same speech WAV at test start)
 	refText := st.refText
 	if refText == "" {
+		st.addResult(TestResult{
+			TestID: prefix + "_wer", Group: group, Verdict: "SKIP",
+			Detail: fmt.Sprintf("No reference transcription (captured %d words)", wordCount),
+		})
+		st.addResult(TestResult{
+			TestID: prefix + "_keyword_match", Group: group, Verdict: "SKIP",
+			Detail: "No reference transcription for comparison",
+		})
 		return
 	}
-	wer, subs, ins, dels := computeWER(refText, txn.Text)
+	wer, subs, ins, dels := computeWER(refText, text)
 	refWords := len(strings.Fields(refText))
-	hypWords := txn.WordCount
-	if hypWords == 0 {
-		hypWords = len(strings.Fields(txn.Text))
-	}
+	hypWords := wordCount
 	werR := TestResult{
 		TestID:     prefix + "_wer",
 		Group:      group,
@@ -1543,7 +1542,7 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 	foundCount := 0
 	var matched, missed []string
 	for _, kw := range referenceKeywords {
-		if strings.Contains(strings.ToLower(txn.Text), strings.ToLower(kw)) {
+		if strings.Contains(strings.ToLower(text), strings.ToLower(kw)) {
 			foundCount++
 			matched = append(matched, kw)
 		} else {
@@ -1575,7 +1574,7 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 	if prefix == "offline" {
 		label = "Offline Transcription Comparison"
 	}
-	compText := fmt.Sprintf("Reference:\n%s\n\nCaptured:\n%s", refText, txn.Text)
+	compText := fmt.Sprintf("Reference:\n%s\n\nCaptured:\n%s", refText, text)
 	if wer > 0 {
 		compText += fmt.Sprintf("\n\nWER: %.1f%%", wer*100)
 	}
@@ -1583,6 +1582,39 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 }
 
 // computeWER computes Word Error Rate using Levenshtein distance on word arrays.
+func transcribeWAV(wavPath string) string {
+	// Try platform transcribe first
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		if out, err := exec.Command(exe, "transcribe", wavPath).Output(); err == nil {
+			var txn struct {
+				Text string `json:"text"`
+			}
+			if json.Unmarshal(out, &txn) == nil && txn.Text != "" {
+				return txn.Text
+			}
+		}
+	}
+	// Fallback: local mlx_whisper
+	if mlx, err := exec.LookPath("mlx_whisper"); err == nil {
+		tmpDir, _ := os.MkdirTemp("", "whisper-*")
+		defer os.RemoveAll(tmpDir)
+		cmd := exec.Command(mlx, "--model", "mlx-community/whisper-small-mlx",
+			"--language", "en", "--output-dir", tmpDir, "--output-format", "json", wavPath)
+		cmd.Run()
+		base := strings.TrimSuffix(filepath.Base(wavPath), filepath.Ext(wavPath))
+		jsonPath := filepath.Join(tmpDir, base+".json")
+		if data, err := os.ReadFile(jsonPath); err == nil {
+			var result struct {
+				Text string `json:"text"`
+			}
+			if json.Unmarshal(data, &result) == nil {
+				return strings.TrimSpace(result.Text)
+			}
+		}
+	}
+	return ""
+}
+
 func computeWER(reference, hypothesis string) (wer float64, subs, ins, dels int) {
 	normalize := func(s string) []string {
 		s = strings.ToLower(s)
