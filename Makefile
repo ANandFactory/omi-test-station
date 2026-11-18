@@ -101,7 +101,7 @@ ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.Version=$(call phase_ver,$(1))'
 
 
-.PHONY: help clean setup doctor mode dev deploy \
+.PHONY: help clean setup doctor mode dev deploy promote \
         companion-build companion-embed \
         local-build local-run local-build-all local-run-all local-doctor \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
@@ -128,8 +128,8 @@ help:
 	@echo ""
 	@echo "  make dev PHASE=mfg                            Build locally + run on hardware"
 	@echo "  make dev PHASE=fct NO_FLASH=1                 Run without flashing"
-	@echo "  make deploy PHASE=mfg VERSION=v3.0.30         Full factory pipeline"
-	@echo "                                                (push → release → build → download → run)"
+	@echo "  make deploy PHASE=mfg VERSION=v3.0.30         Build + test via platform (draft)"
+	@echo "  make promote PHASE=mfg                        Publish draft to manufacturers"
 	@echo ""
 	@echo "─── Status ───"
 	@echo ""
@@ -176,7 +176,38 @@ deploy:
 	$(MAKE) platform-anf-release PHASE=$(PHASE) VERSION=$(VERSION)
 	$(MAKE) platform-anf-build PHASE=$(PHASE)
 	$(MAKE) platform-anf-download PHASE=$(PHASE)
-	$(MAKE) platform-anf-run PHASE=$(PHASE)
+	@echo ""
+	@echo "=== Running platform binary on hardware ==="
+	@$(MAKE) --no-print-directory platform-anf-run PHASE=$(PHASE); \
+	_rc=$$?; \
+	$(MAKE) --no-print-directory report-preview || true; \
+	echo ""; \
+	if [ $$_rc -eq 0 ]; then \
+		echo "✓ Deploy complete — release is DRAFT (not visible to manufacturers)"; \
+		echo "  To publish: make promote PHASE=$(PHASE)"; \
+	else \
+		echo "✗ Tests failed — release stays DRAFT"; \
+		echo "  Fix issues and re-deploy, or delete the draft release"; \
+	fi; \
+	exit $$_rc
+
+promote:
+	@test -n "$(PHASE)" || { echo "Usage: make promote PHASE=mfg"; exit 1; }
+	@pid=$(call program_id,$(PHASE)); \
+	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
+	echo "=== Publishing latest draft for $(PHASE) ==="; \
+	RID=$$($(ANF_CLI) releases latest "$$pid" --json 2>/dev/null \
+		| python3 -Ic "import sys,json; d=json.load(sys.stdin); print(d['id']) if d.get('status')=='draft' else (print('No draft release — latest is already published (' + d.get('version','?') + ')') or exit(1))" 2>/dev/null); \
+	if [ -z "$$RID" ]; then \
+		echo "  Looking for any draft release..."; \
+		RID=$$($(ANF_CLI) releases list "$$pid" --json 2>/dev/null \
+			| python3 -Ic "import sys,json; rs=[r for r in json.load(sys.stdin) if r.get('status')=='draft']; print(rs[0]['id']) if rs else (print('No draft releases found') or exit(1))" 2>/dev/null); \
+	fi; \
+	test -n "$$RID" || { echo "  ERROR: No draft release found for $(PHASE)"; exit 1; }; \
+	VER=$$($(ANF_CLI) releases get "$$RID" --json 2>/dev/null \
+		| python3 -Ic "import sys,json; print(json.load(sys.stdin).get('version','?'))" 2>/dev/null); \
+	echo "  Release: $$RID ($$VER)"; \
+	$(ANF_CLI) releases publish "$$RID" && echo "  Published — manufacturers can now download $$VER"
 
 # ============================================================================
 #  Mode — show current build config
@@ -639,8 +670,7 @@ platform-anf-release:
 	RID=$$($(ANF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" $(if $(NOTES),notes="$(NOTES)",) 2>&1 \
 		| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
 	test -n "$$RID" || { echo "  ERROR: Create failed (exists?)"; exit 1; }; \
-	echo "  Release: $$RID"; \
-	$(ANF_CLI) releases publish "$$RID" && echo "  Published."
+	echo "  Release: $$RID (draft)"
 
 platform-anf-release-all:
 	@test -n "$(VERSION)" || { echo "Usage: make platform-anf-release-all VERSION=v3.0.0"; exit 1; }
@@ -653,7 +683,7 @@ platform-anf-release-all:
 		RID=$$($(ANF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" 2>&1 \
 			| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
 		test -n "$$RID" || { echo "  Skipped (exists?)"; continue; }; \
-		$(ANF_CLI) releases publish "$$RID" && echo "  Published."; \
+		echo "  $$phase: $$RID (draft)"; \
 	done
 	@echo ""; echo "=== All phases released: $(VERSION) ==="
 
