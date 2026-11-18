@@ -122,15 +122,23 @@ class HttpServer(
         val activeNotifs = mutableMapOf<String, BleManager.NotificationListener>()
 
         // Non-blocking notification queue — BLE binder thread enqueues, writer thread sends.
-        // Prevents binder thread from blocking on socket I/O (kills BLE at 50 frames/sec).
-        val notifQueue = LinkedBlockingQueue<String>(1024)
+        // Writer drains all pending messages in a batch and flushes once per batch to avoid
+        // 50 TCP flushes/sec through ADB port-forward (the run-20 throughput bottleneck).
+        val notifQueue = LinkedBlockingQueue<String>(4096)
         val notifWriter = Thread {
             try {
+                val batch = mutableListOf<String>()
                 while (!socket.isClosed) {
-                    val msg = notifQueue.take()
-                    if (msg == "<<STOP>>") break
+                    batch.clear()
+                    val first = notifQueue.take()
+                    if (first == "<<STOP>>") break
+                    batch.add(first)
+                    notifQueue.drainTo(batch, 63)
                     synchronized(output) {
-                        wsWriteText(output, msg)
+                        for (msg in batch) {
+                            wsWriteNoFlush(output, msg)
+                        }
+                        output.flush()
                     }
                 }
             } catch (_: InterruptedException) {
@@ -375,7 +383,7 @@ class HttpServer(
         return payload
     }
 
-    private fun wsWriteText(output: OutputStream, text: String) {
+    private fun wsWriteNoFlush(output: OutputStream, text: String) {
         val payload = text.toByteArray()
         output.write(0x81.toInt())
         when {
@@ -392,6 +400,10 @@ class HttpServer(
             }
         }
         output.write(payload)
+    }
+
+    private fun wsWriteText(output: OutputStream, text: String) {
+        wsWriteNoFlush(output, text)
         output.flush()
     }
 
