@@ -67,15 +67,12 @@ class MainActivity : Activity() {
         val intent = Intent(this, CompanionService::class.java)
         startForegroundService(intent)
         serviceRunning = true
-        statusText.text = "Server running on port ${CompanionService.PORT}\n\nEndpoints:\n" +
+        statusText.text = "Server running on port ${CompanionService.PORT}\n\n" +
+            "BLE: ws://localhost:${CompanionService.PORT}/ws\n" +
+            "  scan, connect, disconnect, services,\n" +
+            "  read, write, notify_start, notify_stop\n\n" +
+            "HTTP:\n" +
             "  GET  /health\n" +
-            "  GET  /ble/scan?timeout=5\n" +
-            "  POST /ble/connect\n" +
-            "  POST /ble/disconnect\n" +
-            "  GET  /ble/services?handle=...\n" +
-            "  POST /ble/read\n" +
-            "  POST /ble/write\n" +
-            "  POST /ble/notify\n" +
             "  GET  /camera/capture\n" +
             "  POST /audio/play\n" +
             "  POST /audio/stop\n" +

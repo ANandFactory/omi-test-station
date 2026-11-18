@@ -1,7 +1,6 @@
 package com.anandfactory.omi
 
 import android.util.Log
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -26,7 +25,7 @@ class HttpServer(
         Thread {
             try {
                 serverSocket = ServerSocket(port)
-                Log.i(TAG, "HTTP server listening on port $port")
+                Log.i(TAG, "Server listening on port $port")
                 while (running) {
                     try {
                         val client = serverSocket!!.accept()
@@ -73,8 +72,8 @@ class HttpServer(
                 line = input.readLine()
             }
 
-            if (path == "/ble/ws" && headers["upgrade"]?.lowercase() == "websocket") {
-                handleWebSocket(socket, output, headers, query)
+            if (path == "/ws" && headers["upgrade"]?.lowercase() == "websocket") {
+                handleBLEWebSocket(socket, output, headers)
                 return
             }
 
@@ -91,8 +90,8 @@ class HttpServer(
                 body = String(chars, 0, read)
             }
 
-            val response = route(method, path, query, body)
-            sendResponse(output, response)
+            val response = routeHTTP(method, path, query, body)
+            sendHTTPResponse(output, response)
         } catch (e: Exception) {
             Log.e(TAG, "Client handler error", e)
         } finally {
@@ -100,190 +99,164 @@ class HttpServer(
         }
     }
 
-    private fun handleWebSocket(socket: Socket, output: OutputStream, headers: Map<String, String>, query: Map<String, String>) {
-        val handle = query["handle"]
-        if (handle == null) {
-            sendResponse(output, Response(400, """{"error":"missing handle"}"""))
-            return
-        }
+    // --- WebSocket BLE protocol (strongly typed via BleWsProtocol.kt) ---
 
+    private fun handleBLEWebSocket(socket: Socket, output: OutputStream, headers: Map<String, String>) {
         val wsKey = headers["sec-websocket-key"]
         if (wsKey == null) {
-            sendResponse(output, Response(400, """{"error":"missing sec-websocket-key"}"""))
+            sendHTTPResponse(output, Response(400, """{"error":"missing sec-websocket-key"}"""))
             return
         }
 
-        val acceptKey = wsAcceptKey(wsKey)
         val handshake = "HTTP/1.1 101 Switching Protocols\r\n" +
             "Upgrade: websocket\r\n" +
             "Connection: Upgrade\r\n" +
-            "Sec-WebSocket-Accept: $acceptKey\r\n" +
+            "Sec-WebSocket-Accept: ${wsAcceptKey(wsKey)}\r\n" +
             "\r\n"
         output.write(handshake.toByteArray())
         output.flush()
-
         socket.soTimeout = 0
-        Log.i(TAG, "WebSocket connected for handle=$handle")
+        Log.i(TAG, "BLE WebSocket connected")
 
-        val listener = BleManager.NotificationListener { _, uuid, data ->
-            try {
-                val msg = JSONObject()
-                    .put("uuid", uuid)
-                    .put("data", android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP))
-                    .toString()
-                synchronized(output) {
-                    wsWriteText(output, msg)
-                }
-            } catch (e: Exception) {
-                Log.d(TAG, "WS send failed: ${e.message}")
-            }
-        }
+        val activeNotifs = mutableMapOf<String, BleManager.NotificationListener>()
 
-        bleManager.addNotificationListener(handle, listener)
         try {
             val input = socket.getInputStream()
             while (running && !socket.isClosed) {
-                val b1 = input.read()
-                if (b1 == -1) break
-                val opcode = b1 and 0x0F
-                if (opcode == 0x08) break // close frame
-                val b2 = input.read()
-                if (b2 == -1) break
-                val masked = (b2 and 0x80) != 0
-                var len = (b2 and 0x7F).toLong()
-                if (len == 126L) {
-                    len = ((input.read() shl 8) or input.read()).toLong()
-                } else if (len == 127L) {
-                    len = 0
-                    for (i in 0 until 8) len = (len shl 8) or input.read().toLong()
-                }
-                val mask = if (masked) ByteArray(4).also { input.read(it) } else null
-                val payload = ByteArray(len.toInt())
-                var read = 0
-                while (read < payload.size) {
-                    val n = input.read(payload, read, payload.size - read)
-                    if (n == -1) break
-                    read += n
-                }
-                if (mask != null) {
-                    for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
-                }
-                if (opcode == 0x09) {
-                    synchronized(output) { wsWritePong(output, payload) }
+                val frame = wsReadFrame(input) ?: break
+
+                try {
+                    val env = parseEnvelope(String(frame))
+                    val msgType = MsgType.fromWire(env.type)
+
+                    if (msgType == null) {
+                        wsSend(output, BleResponse.Error("unknown message type: ${env.type}"), env.id)
+                        continue
+                    }
+
+                    val req = BleRequest.parse(msgType, env.data)
+                    val resp = handleBleRequest(req, output, activeNotifs)
+                    wsSend(output, resp, env.id)
+                } catch (e: Exception) {
+                    Log.e(TAG, "WS handler error", e)
+                    try {
+                        val env = parseEnvelope(String(frame))
+                        wsSend(output, BleResponse.Error(e.message ?: "unknown error"), env.id)
+                    } catch (_: Exception) {}
                 }
             }
         } catch (_: Exception) {
         } finally {
-            bleManager.removeNotificationListener(handle, listener)
-            Log.i(TAG, "WebSocket closed for handle=$handle")
+            for ((key, listener) in activeNotifs) {
+                val handle = key.substringBefore(":")
+                bleManager.removeNotificationListener(handle, listener)
+            }
+            activeNotifs.clear()
+            Log.i(TAG, "BLE WebSocket closed")
             try { socket.close() } catch (_: Exception) {}
         }
     }
 
-    private fun wsWriteText(output: OutputStream, text: String) {
-        val payload = text.toByteArray()
-        output.write(0x81.toInt()) // FIN + text opcode
-        when {
-            payload.size < 126 -> output.write(payload.size)
-            payload.size < 65536 -> {
-                output.write(126)
-                output.write(payload.size shr 8)
-                output.write(payload.size and 0xFF)
-            }
-            else -> {
-                output.write(127)
-                val len = payload.size.toLong()
-                for (i in 7 downTo 0) output.write((len shr (8 * i)).toInt() and 0xFF)
-            }
+    private fun handleBleRequest(
+        req: BleRequest,
+        output: OutputStream,
+        activeNotifs: MutableMap<String, BleManager.NotificationListener>
+    ): BleResponse = when (req) {
+
+        is BleRequest.Scan -> {
+            val devices = bleManager.scan(req.timeout)
+            BleResponse.ScanResult(devices.map { ScanDevice(it.address, it.name, it.rssi) })
         }
-        output.write(payload)
-        output.flush()
+
+        is BleRequest.Connect -> {
+            val result = bleManager.connect(req.address)
+            BleResponse.Connected(result.handle, result.mtu)
+        }
+
+        is BleRequest.Disconnect -> {
+            val keysToRemove = activeNotifs.keys.filter { it.startsWith("${req.handle}:") }
+            for (key in keysToRemove) {
+                val listener = activeNotifs.remove(key)
+                if (listener != null) bleManager.removeNotificationListener(req.handle, listener)
+            }
+            bleManager.disconnect(req.handle)
+            BleResponse.Disconnected()
+        }
+
+        is BleRequest.Services -> {
+            val services = bleManager.discoverServices(req.handle)
+            BleResponse.ServicesResult(services.map { svc ->
+                ServiceInfo(
+                    uuid = svc.uuid,
+                    characteristics = svc.characteristics.map { c ->
+                        CharacteristicInfo(uuid = c.uuid, properties = c.properties)
+                    }
+                )
+            })
+        }
+
+        is BleRequest.Read -> {
+            val bytes = bleManager.readCharacteristic(req.handle, req.uuid)
+            BleResponse.ReadResult(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+        }
+
+        is BleRequest.Write -> {
+            val bytes = android.util.Base64.decode(req.data, android.util.Base64.DEFAULT)
+            bleManager.writeCharacteristic(req.handle, req.uuid, bytes)
+            BleResponse.WriteResult()
+        }
+
+        is BleRequest.NotifyStart -> {
+            val key = "${req.handle}:${req.uuid}"
+
+            val listener = BleManager.NotificationListener { _, notifUuid, notifData ->
+                try {
+                    val notif = BleResponse.Notification(
+                        handle = req.handle,
+                        uuid = notifUuid,
+                        data = android.util.Base64.encodeToString(notifData, android.util.Base64.NO_WRAP)
+                    )
+                    synchronized(output) {
+                        wsWriteText(output, encodeEnvelope(notif.msgType, "", notif.toJSON()))
+                    }
+                } catch (e: Exception) {
+                    Log.d(TAG, "WS notification send failed: ${e.message}")
+                }
+            }
+
+            activeNotifs[key] = listener
+            bleManager.enableNotifications(req.handle, req.uuid)
+            bleManager.addNotificationListener(req.handle, listener)
+            BleResponse.NotifyStarted()
+        }
+
+        is BleRequest.NotifyStop -> {
+            val key = "${req.handle}:${req.uuid}"
+            val listener = activeNotifs.remove(key)
+            if (listener != null) bleManager.removeNotificationListener(req.handle, listener)
+            BleResponse.NotifyStopped()
+        }
+
+        is BleRequest.Pair -> {
+            BleResponse.WriteResult()
+        }
     }
 
-    private fun wsWritePong(output: OutputStream, payload: ByteArray) {
-        output.write(0x8A.toInt()) // FIN + pong opcode
-        output.write(payload.size)
-        output.write(payload)
-        output.flush()
+    private fun wsSend(output: OutputStream, resp: BleResponse, id: String) {
+        synchronized(output) {
+            wsWriteText(output, encodeEnvelope(resp.msgType, id, resp.toJSON()))
+        }
     }
 
-    private fun wsAcceptKey(key: String): String {
-        val magic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-        val sha1 = MessageDigest.getInstance("SHA-1").digest((key + magic).toByteArray())
-        return android.util.Base64.encodeToString(sha1, android.util.Base64.NO_WRAP)
-    }
+    // --- HTTP routes (camera, audio, health) ---
 
-    private fun route(method: String, path: String, query: Map<String, String>, body: String): HttpResponse {
+    private fun routeHTTP(method: String, path: String, query: Map<String, String>, body: String): HttpResponse {
         return try {
             when {
-                path == "/health" -> Response(200, JSONObject().put("status", "ok").put("version", BuildConfig.VERSION_NAME).toString())
-
-                method == "GET" && path == "/ble/scan" -> {
-                    val timeout = query["timeout"]?.toIntOrNull() ?: 5
-                    val devices = bleManager.scan(timeout)
-                    val arr = JSONArray()
-                    for (d in devices) {
-                        arr.put(JSONObject().put("address", d.address).put("name", d.name).put("rssi", d.rssi))
-                    }
-                    Response(200, arr.toString())
-                }
-
-                method == "POST" && path == "/ble/connect" -> {
-                    val json = JSONObject(body)
-                    val address = json.getString("address")
-                    val result = bleManager.connect(address)
-                    Response(200, JSONObject().put("handle", result.handle).put("mtu", result.mtu).toString())
-                }
-
-                method == "POST" && path == "/ble/disconnect" -> {
-                    val json = JSONObject(body)
-                    val handle = json.getString("handle")
-                    bleManager.disconnect(handle)
-                    Response(200, JSONObject().put("ok", true).toString())
-                }
-
-                method == "GET" && path == "/ble/services" -> {
-                    val handle = query["handle"] ?: return Response(400, """{"error":"missing handle"}""")
-                    val services = bleManager.discoverServices(handle)
-                    val arr = JSONArray()
-                    for (svc in services) {
-                        val chars = JSONArray()
-                        for (c in svc.characteristics) {
-                            val propsArr = JSONArray()
-                            for (p in c.properties) propsArr.put(p)
-                            chars.put(JSONObject()
-                                .put("uuid", c.uuid)
-                                .put("properties", propsArr))
-                        }
-                        arr.put(JSONObject().put("uuid", svc.uuid).put("characteristics", chars))
-                    }
-                    Response(200, arr.toString())
-                }
-
-                method == "POST" && path == "/ble/read" -> {
-                    val json = JSONObject(body)
-                    val handle = json.getString("handle")
-                    val uuid = json.getString("uuid")
-                    val data = bleManager.readCharacteristic(handle, uuid)
-                    Response(200, JSONObject().put("data", android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP)).toString())
-                }
-
-                method == "POST" && path == "/ble/write" -> {
-                    val json = JSONObject(body)
-                    val handle = json.getString("handle")
-                    val uuid = json.getString("uuid")
-                    val data = android.util.Base64.decode(json.getString("data"), android.util.Base64.DEFAULT)
-                    bleManager.writeCharacteristic(handle, uuid, data)
-                    Response(200, JSONObject().put("ok", true).toString())
-                }
-
-                method == "POST" && path == "/ble/notify" -> {
-                    val json = JSONObject(body)
-                    val handle = json.getString("handle")
-                    val uuid = json.getString("uuid")
-                    bleManager.enableNotifications(handle, uuid)
-                    Response(200, JSONObject().put("ok", true).toString())
-                }
+                path == "/health" -> Response(200, JSONObject()
+                    .put("status", "ok")
+                    .put("version", BuildConfig.VERSION_NAME)
+                    .toString())
 
                 method == "GET" && path == "/camera/capture" -> {
                     val crop = query["crop"]?.toIntOrNull() ?: 0
@@ -345,7 +318,68 @@ class HttpServer(
         }
     }
 
-    private fun sendResponse(output: OutputStream, response: HttpResponse) {
+    // --- Wire helpers ---
+
+    private fun wsReadFrame(input: java.io.InputStream): ByteArray? {
+        val b1 = input.read()
+        if (b1 == -1) return null
+        val opcode = b1 and 0x0F
+        if (opcode == 0x08) return null
+
+        val b2 = input.read()
+        if (b2 == -1) return null
+        val masked = (b2 and 0x80) != 0
+        var len = (b2 and 0x7F).toLong()
+        if (len == 126L) {
+            len = ((input.read() shl 8) or input.read()).toLong()
+        } else if (len == 127L) {
+            len = 0
+            for (i in 0 until 8) len = (len shl 8) or input.read().toLong()
+        }
+        val mask = if (masked) ByteArray(4).also { input.read(it) } else null
+        val payload = ByteArray(len.toInt())
+        var read = 0
+        while (read < payload.size) {
+            val n = input.read(payload, read, payload.size - read)
+            if (n == -1) break
+            read += n
+        }
+        if (mask != null) {
+            for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
+        }
+        if (opcode == 0x09) {
+            return wsReadFrame(input)
+        }
+        return payload
+    }
+
+    private fun wsWriteText(output: OutputStream, text: String) {
+        val payload = text.toByteArray()
+        output.write(0x81.toInt())
+        when {
+            payload.size < 126 -> output.write(payload.size)
+            payload.size < 65536 -> {
+                output.write(126)
+                output.write(payload.size shr 8)
+                output.write(payload.size and 0xFF)
+            }
+            else -> {
+                output.write(127)
+                val len = payload.size.toLong()
+                for (i in 7 downTo 0) output.write((len shr (8 * i)).toInt() and 0xFF)
+            }
+        }
+        output.write(payload)
+        output.flush()
+    }
+
+    private fun wsAcceptKey(key: String): String {
+        val magic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        val sha1 = MessageDigest.getInstance("SHA-1").digest((key + magic).toByteArray())
+        return android.util.Base64.encodeToString(sha1, android.util.Base64.NO_WRAP)
+    }
+
+    private fun sendHTTPResponse(output: OutputStream, response: HttpResponse) {
         val statusText = when (response.status) {
             200 -> "OK"
             400 -> "Bad Request"

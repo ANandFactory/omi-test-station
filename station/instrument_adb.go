@@ -2,7 +2,6 @@ package station
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"math"
@@ -11,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 const (
@@ -257,22 +255,14 @@ func (c *AndroidCamera) CaptureToFile(path string) error {
 	return nil
 }
 
-// AndroidBLEHost provides BLE operations via a companion HTTP API app on the phone.
-// The companion app runs an HTTP server on port 8585, port-forwarded via ADB.
-//
-// Companion app API contract:
-//
-//	GET  /ble/scan?timeout=<seconds>              → [{"address":"...","name":"...","rssi":-50}]
-//	POST /ble/connect    {"address":"XX:XX:..."}   → {"handle":"<id>","mtu":247}
-//	POST /ble/disconnect {"handle":"<id>"}         → {"ok":true}
-//	GET  /ble/services?handle=<id>                → [{"uuid":"...","characteristics":[...]}]
-//	POST /ble/read       {"handle":"<id>","uuid":"..."} → {"data":"<base64>"}
-//	POST /ble/write      {"handle":"<id>","uuid":"...","data":"<base64>"} → {"ok":true}
-//	POST /ble/notify     {"handle":"<id>","uuid":"..."} → SSE stream of {"data":"<base64>"}
+// AndroidBLEHost provides BLE operations via a companion app on the phone.
+// The companion app runs a WebSocket server on port 8585, port-forwarded via ADB.
+// Same strongly-typed protocol as the macOS bleak bridge (ble_ws_types.go).
 type AndroidBLEHost struct {
 	serial  string
 	apiPort int
 	open    bool
+	client  *bleWSClient
 }
 
 func NewAndroidBLEHost(serial string) *AndroidBLEHost {
@@ -307,19 +297,20 @@ func (b *AndroidBLEHost) Open(ctx context.Context) error {
 
 	b.adb("forward", fmt.Sprintf("tcp:%d", b.apiPort), fmt.Sprintf("tcp:%d", b.apiPort)).Run()
 
-	// Verify companion app is reachable
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get(fmt.Sprintf("http://localhost:%d/health", b.apiPort))
-	if err != nil {
+	c := newBLEWSClient(b.apiPort)
+	if err := c.Connect(); err != nil {
 		return fmt.Errorf("BLE companion app not reachable on port %d — is the app running? %w", b.apiPort, err)
 	}
-	resp.Body.Close()
-
+	b.client = c
 	b.open = true
 	return nil
 }
 
 func (b *AndroidBLEHost) Close() error {
+	if b.client != nil {
+		b.client.Close()
+		b.client = nil
+	}
 	if b.open {
 		b.adb("forward", "--remove", fmt.Sprintf("tcp:%d", b.apiPort)).Run()
 	}
@@ -329,74 +320,18 @@ func (b *AndroidBLEHost) Close() error {
 
 func (b *AndroidBLEHost) IsOpen() bool { return b.open }
 
-func (b *AndroidBLEHost) apiURL(path string) string {
-	return fmt.Sprintf("http://localhost:%d%s", b.apiPort, path)
-}
-
 func (b *AndroidBLEHost) Scan(ctx context.Context, timeout int) ([]BLEDevice, error) {
-	url := fmt.Sprintf("%s/ble/scan?timeout=%d", b.apiURL(""), timeout)
-	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
-	client := &http.Client{Timeout: time.Duration(timeout+5) * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("BLE scan: %w", err)
+	if b.client == nil {
+		return nil, fmt.Errorf("BLE companion not open")
 	}
-	defer resp.Body.Close()
-
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("BLE scan HTTP %d: %s", resp.StatusCode, body)
-	}
-
-	var raw []struct {
-		Address string `json:"address"`
-		Name    string `json:"name"`
-		RSSI    int    `json:"rssi"`
-	}
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, fmt.Errorf("parse scan: %w", err)
-	}
-
-	devices := make([]BLEDevice, len(raw))
-	for i, r := range raw {
-		devices[i] = BLEDevice{Address: r.Address, Name: r.Name, RSSI: r.RSSI}
-	}
-	return devices, nil
+	return b.client.Scan(ctx, timeout)
 }
 
 func (b *AndroidBLEHost) Connect(ctx context.Context, addr string) (BLEConnection, error) {
-	payload := fmt.Sprintf(`{"address":%q}`, addr)
-	req, _ := http.NewRequestWithContext(ctx, "POST", b.apiURL("/ble/connect"), strings.NewReader(payload))
-	req.Header.Set("Content-Type", "application/json")
-
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("BLE connect %s: %w", addr, err)
+	if b.client == nil {
+		return nil, fmt.Errorf("BLE companion not open")
 	}
-	defer resp.Body.Close()
-
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("BLE connect HTTP %d: %s", resp.StatusCode, body)
-	}
-
-	var result struct {
-		Handle string `json:"handle"`
-		MTU    int    `json:"mtu"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("parse connect: %w", err)
-	}
-
-	// Delegate to httpBLEConnection — same companion HTTP API, with working
-	// base64 encoding, status checks, and SSE notification streaming.
-	httpClient := newBLEHTTPClient(b.apiPort)
-	return &httpBLEConnection{
-		client: httpClient,
-		handle: result.Handle,
-		mtu:    result.MTU,
-	}, nil
+	return b.client.BLEConnect(ctx, addr)
 }
 
 // NewAndroidInstrumentSet creates an instrument set for Config B (J-Link + Android phone).

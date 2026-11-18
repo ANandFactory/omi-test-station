@@ -3,7 +3,6 @@ package station
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,13 +12,12 @@ import (
 
 const bleakBridgePort = 8586
 
-// BleakBridgeBLEHost provides BLE operations on macOS via a thin Python HTTP bridge.
-// Same API contract as AndroidBLEHost — both use the companion app HTTP protocol.
+// BleakBridgeBLEHost provides BLE operations on macOS via a thin Python WebSocket bridge.
 type BleakBridgeBLEHost struct {
-	port    int
-	proc    *exec.Cmd
-	open    bool
-	client  *bleHTTPClient
+	port   int
+	proc   *exec.Cmd
+	open   bool
+	client *bleWSClient
 }
 
 func NewBleakBridgeBLEHost() *BleakBridgeBLEHost {
@@ -34,16 +32,14 @@ func (b *BleakBridgeBLEHost) Open(ctx context.Context) error {
 	}
 
 	// Check if bridge is already running
-	if b.healthCheck() {
-		b.client = newBLEHTTPClient(b.port)
+	if b.tryConnect() {
 		b.open = true
 		return nil
 	}
 
-	// Find bridge script
 	scriptPath := b.findBridgeScript()
 	if scriptPath == "" {
-		return fmt.Errorf("ble_bridge.py not found — install bleak and ensure scripts/ble_bridge/ble_bridge.py exists")
+		return fmt.Errorf("ble_bridge.py not found — install bleak+websockets and ensure scripts/ble_bridge/ble_bridge.py exists")
 	}
 
 	pythonBin := findPython()
@@ -53,11 +49,9 @@ func (b *BleakBridgeBLEHost) Open(ctx context.Context) error {
 		return fmt.Errorf("start BLE bridge: %w", err)
 	}
 
-	// Wait for bridge to become ready
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if b.healthCheck() {
-			b.client = newBLEHTTPClient(b.port)
+		if b.tryConnect() {
 			b.open = true
 			return nil
 		}
@@ -69,7 +63,20 @@ func (b *BleakBridgeBLEHost) Open(ctx context.Context) error {
 	return fmt.Errorf("BLE bridge did not become ready within 10s")
 }
 
+func (b *BleakBridgeBLEHost) tryConnect() bool {
+	c := newBLEWSClient(b.port)
+	if err := c.Connect(); err != nil {
+		return false
+	}
+	b.client = c
+	return true
+}
+
 func (b *BleakBridgeBLEHost) Close() error {
+	if b.client != nil {
+		b.client.Close()
+		b.client = nil
+	}
 	if b.proc != nil && b.proc.Process != nil {
 		b.proc.Process.Kill()
 		b.proc.Wait()
@@ -81,21 +88,10 @@ func (b *BleakBridgeBLEHost) Close() error {
 
 func (b *BleakBridgeBLEHost) IsOpen() bool { return b.open }
 
-func (b *BleakBridgeBLEHost) healthCheck() bool {
-	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/health", b.port))
-	if err != nil {
-		return false
-	}
-	resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
-}
-
 func (b *BleakBridgeBLEHost) findBridgeScript() string {
 	candidates := []string{
 		"scripts/ble_bridge/ble_bridge.py",
 	}
-	// HOME on Unix, USERPROFILE on Windows
 	home := os.Getenv("HOME")
 	if home == "" {
 		home = os.Getenv("USERPROFILE")
@@ -114,7 +110,6 @@ func (b *BleakBridgeBLEHost) findBridgeScript() string {
 	return ""
 }
 
-// findPython returns the Python interpreter name for the current OS.
 func findPython() string {
 	if runtime.GOOS == "windows" {
 		if p, err := exec.LookPath("python"); err == nil {
@@ -141,5 +136,5 @@ func (b *BleakBridgeBLEHost) Connect(ctx context.Context, addr string) (BLEConne
 	if b.client == nil {
 		return nil, fmt.Errorf("BLE bridge not open")
 	}
-	return b.client.Connect(ctx, addr)
+	return b.client.BLEConnect(ctx, addr)
 }

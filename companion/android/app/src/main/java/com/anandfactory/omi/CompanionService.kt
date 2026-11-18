@@ -67,7 +67,7 @@ class CompanionService : Service() {
 
         return Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("Omi Companion")
-            .setContentText("HTTP server on port $PORT")
+            .setContentText("BLE WebSocket + HTTP on port $PORT")
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
