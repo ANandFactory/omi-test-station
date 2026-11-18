@@ -133,11 +133,30 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	}
 	time.Sleep(10 * time.Second)
 
-	// Ensure Android BLE is enabled before scanning — a previous run's LED red test
-	// may have left bluetooth_manager disabled if it crashed or was interrupted.
+	// Ensure Android BLE is enabled and companion app has a fresh BLE stack.
+	// A previous run's LED red test may have left bluetooth_manager disabled,
+	// and toggling BLE stales the companion's BluetoothAdapter.
 	fmt.Println("  Ensuring Android BLE is enabled...")
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
-	time.Sleep(5 * time.Second)
+	time.Sleep(3 * time.Second)
+
+	// Restart companion app so it picks up fresh BLE state
+	if st.ctx.Instruments.CompanionPhone != "" {
+		fmt.Println("  Restarting companion app for fresh BLE stack...")
+		StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+		time.Sleep(2 * time.Second)
+		if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
+			fmt.Printf("  WARNING: companion restart failed: %v\n", err)
+		}
+	}
+
+	// Reset device to ensure it's in advertising mode
+	if ctx.JLink != "" {
+		fmt.Println("  Resetting device before BLE scan...")
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		KillJLink()
+		time.Sleep(5 * time.Second)
+	}
 
 	// Phase 2: BLE scan + connect
 	fmt.Println("\n[2/13] BLE Advertising + Connect")
@@ -380,11 +399,19 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 	disconnectCompanionBLE()
 
 	var found *BLEDevice
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := 0; attempt < 4; attempt++ {
 		if attempt > 0 {
-			fmt.Printf("  Scan retry %d...\n", attempt+1)
+			fmt.Printf("  Scan retry %d/4...\n", attempt+1)
 			disconnectCompanionBLE()
-			time.Sleep(3 * time.Second)
+			// Reset device to restart its advertising window
+			if st.ctx.JLink != "" && attempt >= 2 {
+				fmt.Println("  Resetting device to restart advertising...")
+				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+				KillJLink()
+				time.Sleep(5 * time.Second)
+			} else {
+				time.Sleep(3 * time.Second)
+			}
 		}
 		devices, err := st.ble.Scan(context.Background(), 15)
 		if err != nil {
