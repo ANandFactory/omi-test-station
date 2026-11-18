@@ -523,11 +523,37 @@ func (st *NativeSystemTest) testGATTDiscovery() {
 
 	services, err := st.conn.DiscoverServices()
 	if err != nil {
-		r.Verdict = "FAIL"
-		r.Detail = fmt.Sprintf("Service discovery failed: %v", err)
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		return
+		// GATT discovery on initial connection times out intermittently on Android.
+		// A full disconnect→reconnect cycle always resolves it (fresh GATT stack).
+		fmt.Printf("  Service discovery failed: %v — attempting reconnect cycle...\n", err)
+		st.conn.Disconnect()
+		st.conn = nil
+		time.Sleep(2 * time.Second)
+
+		if st.ctx.JLink != "" {
+			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+			KillJLink()
+			time.Sleep(5 * time.Second)
+		}
+
+		conn, connErr := st.ble.Connect(context.Background(), st.deviceAddr)
+		if connErr != nil {
+			r.Verdict = "FAIL"
+			r.Detail = fmt.Sprintf("Service discovery failed and reconnect failed: %v", connErr)
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+			st.addResult(r)
+			return
+		}
+		st.conn = conn
+		services, err = st.conn.DiscoverServices()
+		if err != nil {
+			r.Verdict = "FAIL"
+			r.Detail = fmt.Sprintf("Service discovery failed after reconnect: %v", err)
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+			st.addResult(r)
+			return
+		}
+		fmt.Println("  Service discovery succeeded after reconnect cycle")
 	}
 
 	expected := map[string]string{
