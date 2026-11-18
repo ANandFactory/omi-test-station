@@ -1930,24 +1930,31 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		})
 	}
 
-	// Step 4: Read slot 1 hash and mark pending
+	// Step 4: Read slot 1 hash and mark pending (no BLE toggle — mcumgr reconnects per command)
 	fmt.Println("  [OTA] Settling 8s for flash write...")
 	time.Sleep(8 * time.Second)
-	otaToggleMacBLE()
 	t0 = time.Now()
 
 	pendingOK := false
+	pendingDetail := ""
 	slot1Hash := mcumgrSlot1Hash(peerName)
 	if slot1Hash != "" {
 		fmt.Printf("  Slot 1 hash: %s\n", slot1Hash[:16])
 		fmt.Println("  [OTA] Marking slot 1 as pending...")
 		_, err := mcumgrCmd(peerName, "image", "test", slot1Hash)
 		pendingOK = err == nil
+		if pendingOK {
+			pendingDetail = fmt.Sprintf("Slot 1 marked as pending (%dms)", time.Since(t0).Milliseconds())
+		} else {
+			pendingDetail = fmt.Sprintf("Image test command failed (%dms)", time.Since(t0).Milliseconds())
+		}
+	} else {
+		pendingDetail = fmt.Sprintf("Slot 1 hash not found after upload (%dms)", time.Since(t0).Milliseconds())
 	}
 	addResult(TestResult{
 		TestID:     "ota_pending_mark_" + versionSuffix,
 		Verdict:    map[bool]string{true: "PASS", false: "FAIL"}[pendingOK],
-		Detail:     fmt.Sprintf("Slot 1 marked as pending (%dms)", time.Since(t0).Milliseconds()),
+		Detail:     pendingDetail,
 		Measured:   int(time.Since(t0).Milliseconds()),
 		Units:      "ms",
 		LowerLimit: 1,
