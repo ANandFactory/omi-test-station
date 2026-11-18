@@ -162,9 +162,12 @@ _BUILD = $(if $(filter mfg,$(PHASE)),build-omi-1,build-$(PHASE))
 dev: $(_BUILD)
 	@echo ""
 	@echo "=== Running $(_BIN) ==="
-	$(BUILDDIR)/$(_BIN) run \
+	@$(BUILDDIR)/$(_BIN) run \
 		$(if $(NO_FLASH),--no-flash,) \
-		$(DEV_ARGS)
+		$(DEV_ARGS); \
+	_rc=$$?; \
+	$(MAKE) --no-print-directory report-preview || true; \
+	exit $$_rc
 
 deploy:
 	@test -n "$(PHASE)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
