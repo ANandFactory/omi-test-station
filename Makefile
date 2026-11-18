@@ -1,11 +1,9 @@
 # omi-test-station — Omi CV1 Manufacturing Test Station
 #
 # Quick start:
-#   make help              Show all targets
-#   make local-doctor      Check prerequisites
-#   make local-build PHASE=fct   Build one phase
-#   make local-run PHASE=fct     Build + run FCT
-#   make local-run-all           Run all phases
+#   make dev PHASE=mfg                        Build locally + run on hardware
+#   make deploy PHASE=mfg VERSION=v3.0.30     Full factory pipeline (push → release → build → download → run)
+#   make help                                 Show all targets
 
 CONFIG_FILE  := $(firstword $(wildcard config.yaml) config.yaml.example)
 GOMOD        := omi-test-station
@@ -44,7 +42,7 @@ platform = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG
 station_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('stations',{}).get('$(1)',''))" 2>/dev/null)
 
 # Station identity — injected at build time via -ldflags
-# Defaults enable zero-friction local dev: `make local-run PHASE=fct` just works.
+# Defaults enable zero-friction local dev: `make dev PHASE=fct` just works.
 # Override for production: make local-build PHASE=fct STATION_ID=FCT-SZ-01 ...
 STATION_ID       ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('id','DEV'))" 2>/dev/null || echo "DEV")
 STATION_LOCATION ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('location','local'))" 2>/dev/null || echo "local")
@@ -103,7 +101,7 @@ ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.Version=$(call phase_ver,$(1))'
 
 
-.PHONY: help clean setup doctor mode \
+.PHONY: help clean setup doctor mode dev deploy \
         companion-build companion-embed \
         local-build local-run local-build-all local-run-all local-doctor \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
@@ -116,7 +114,7 @@ ldflags_for = $(BASE_LDFLAGS) \
         firmware-build-fct firmware-build-rf firmware-build-acoustic firmware-build-slt firmware-build-all \
         platform-anf-status platform-anf-releases platform-anf-release platform-anf-release-all \
         platform-anf-push platform-anf-build platform-anf-download platform-anf-run \
-        platform-anf-programs-sync platform-anf-pipeline platform-anf-upload \
+        platform-anf-programs-sync platform-anf-pipeline platform-anf-upload platform-anf-full \
         report-preview
 
 # ============================================================================
@@ -126,54 +124,56 @@ ldflags_for = $(BASE_LDFLAGS) \
 help:
 	@echo "omi-test-station — Omi CV1 Manufacturing Test Station"
 	@echo ""
-	@echo "─── local-* (dev mode — no platform, no encrypt, no upload) ───"
+	@echo "─── Main ───"
 	@echo ""
-	@echo "  make local-build PHASE=fct          Build one phase"
-	@echo "  make local-run PHASE=fct            Build + flash + test on device"
-	@echo "  make local-run PHASE=fct NO_FLASH=1 Test only (skip flash)"
-	@echo "  make local-build-all                Build all 8 binaries"
-	@echo "  make local-run-all                  Run all phases sequentially"
-	@echo "  make local-doctor                   Check prerequisites"
+	@echo "  make dev PHASE=mfg                            Build locally + run on hardware"
+	@echo "  make dev PHASE=fct NO_FLASH=1                 Run without flashing"
+	@echo "  make deploy PHASE=mfg VERSION=v3.0.30         Full factory pipeline"
+	@echo "                                                (push → release → build → download → run)"
 	@echo ""
-	@echo "─── platform-anf-* (factory — encrypt + upload + station identity) ───"
+	@echo "─── Status ───"
 	@echo ""
+	@echo "  make doctor                         Check prerequisites"
+	@echo "  make mode                           Show current build mode + vars"
 	@echo "  make platform-anf-status            Programs + latest releases"
-	@echo "  make platform-anf-release PHASE=fct VERSION=v3.1.0"
-	@echo "                                      Create + publish release"
-	@echo "  make platform-anf-release-all VERSION=v3.1.0"
-	@echo "                                      Release all phases"
-	@echo "  make platform-anf-build PHASE=fct   Trigger build on platform"
-	@echo "  make platform-anf-download PHASE=fct"
-	@echo "                                      Download built binary"
-	@echo "  make platform-anf-run PHASE=fct     Run downloaded binary"
-	@echo "  make platform-anf-pipeline PHASE=fct VERSION=v3.1.0"
-	@echo "                                      push → release → build → download → run"
-	@echo "  make platform-anf-programs-sync              Sync build configs to platform"
-	@echo "  make platform-anf-upload RUN_DIR=runs/..."
-	@echo "                                      Upload test results"
-	@echo ""
-	@echo "─── Report ───"
-	@echo ""
-	@echo "  make report-preview                 Preview ANF report from latest run"
-	@echo "  make report-preview RUN_DIR=runs/..."
-	@echo "                                      Preview ANF report from specific run"
 	@echo ""
 	@echo "─── Firmware ───"
 	@echo ""
-	@echo "  make firmware-build-fct              Build FCT test firmware + embed hex"
+	@echo "  make firmware-build-fct             Build FCT test firmware + embed hex"
 	@echo "  make firmware-build-all             Build all 4 test firmwares"
 	@echo "  make update-golden-fw VERSION=3.0.18"
 	@echo ""
-	@echo "─── Companion App ───"
+	@echo "─── Other ───"
 	@echo ""
+	@echo "  make report-preview                 Preview report from latest run"
 	@echo "  make companion-build                Build companion APK (requires VPS)"
-	@echo "  make companion-embed                Copy APK to embed directory"
-	@echo "  make companion-version              Show companion version + hash"
-	@echo ""
-	@echo "  make mode                           Show current build mode + vars"
 	@echo "  make setup / make clean"
 
 .DEFAULT_GOAL := help
+
+# ============================================================================
+#  dev / deploy — the two commands you need
+# ============================================================================
+
+# Phase-to-binary mapping: mfg → omi-1, everything else → omi-$(PHASE)
+_BIN = $(if $(filter mfg,$(PHASE)),omi-1,omi-$(PHASE))
+_BUILD = $(if $(filter mfg,$(PHASE)),build-omi-1,build-$(PHASE))
+
+dev: $(_BUILD)
+	@echo ""
+	@echo "=== Running $(_BIN) ==="
+	$(BUILDDIR)/$(_BIN) run \
+		$(if $(NO_FLASH),--no-flash,) \
+		$(DEV_ARGS)
+
+deploy:
+	@test -n "$(PHASE)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
+	@test -n "$(VERSION)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
+	$(MAKE) platform-anf-push
+	$(MAKE) platform-anf-release PHASE=$(PHASE) VERSION=$(VERSION)
+	$(MAKE) platform-anf-build PHASE=$(PHASE)
+	$(MAKE) platform-anf-download PHASE=$(PHASE)
+	$(MAKE) platform-anf-run PHASE=$(PHASE)
 
 # ============================================================================
 #  Mode — show current build config
