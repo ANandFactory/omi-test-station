@@ -1583,33 +1583,21 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 
 // computeWER computes Word Error Rate using Levenshtein distance on word arrays.
 func transcribeWAV(wavPath string) string {
-	// Try platform STT first (ANF SDK)
-	if exe, err := os.Executable(); err == nil && exe != "" {
-		out, err := exec.Command(exe, "transcribe", wavPath).CombinedOutput()
-		if err == nil {
-			var txn struct {
-				Text string `json:"text"`
-			}
-			if json.Unmarshal(out, &txn) == nil && txn.Text != "" {
-				return txn.Text
-			}
-		}
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		fmt.Println("  transcribe: cannot find own binary")
+		return ""
 	}
-	// Fallback: local mlx_whisper (matches Python baseline _transcribe_local)
-	if mlx, err := exec.LookPath("mlx_whisper"); err == nil {
-		tmpDir, _ := os.MkdirTemp("", "whisper-*")
-		defer os.RemoveAll(tmpDir)
-		exec.Command(mlx, "--model", "mlx-community/whisper-small-mlx",
-			"--language", "en", "--output-dir", tmpDir, "--output-format", "json", wavPath).Run()
-		base := strings.TrimSuffix(filepath.Base(wavPath), filepath.Ext(wavPath))
-		if data, err := os.ReadFile(filepath.Join(tmpDir, base+".json")); err == nil {
-			var result struct {
-				Text string `json:"text"`
-			}
-			if json.Unmarshal(data, &result) == nil {
-				return strings.TrimSpace(result.Text)
-			}
-		}
+	out, err := exec.Command(exe, "transcribe", wavPath).CombinedOutput()
+	if err != nil {
+		fmt.Printf("  transcribe error: %s\n", strings.TrimSpace(string(out)))
+		return ""
+	}
+	var txn struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(out, &txn) == nil && txn.Text != "" {
+		return txn.Text
 	}
 	return ""
 }

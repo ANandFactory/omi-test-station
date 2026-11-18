@@ -56,15 +56,40 @@ type TranscribeResult struct {
 	WordCount int    `json:"word_count,omitempty"`
 }
 
-func (c *Client) Transcribe(ctx context.Context, providerID, programID, audioPath string) (*TranscribeResult, error) {
+type transcribeOpts struct {
+	stationID string
+	deviceID  string
+}
+
+type TranscribeOption func(*transcribeOpts)
+
+func WithStationID(id string) TranscribeOption {
+	return func(o *transcribeOpts) { o.stationID = id }
+}
+
+func WithDeviceID(id string) TranscribeOption {
+	return func(o *transcribeOpts) { o.deviceID = id }
+}
+
+func (c *Client) Transcribe(ctx context.Context, providerID, programID, audioPath string, opts ...TranscribeOption) (*TranscribeResult, error) {
+	o := transcribeOpts{}
+	for _, fn := range opts {
+		fn(&o)
+	}
 	fields := map[string]string{
 		"provider_id": providerID,
 		"program_id":  programID,
 	}
+	if o.stationID != "" {
+		fields["station_id"] = o.stationID
+	}
+	if o.deviceID != "" {
+		fields["device_id"] = o.deviceID
+	}
 	files := map[string]string{
 		"file": audioPath,
 	}
-	data, err := c.uploadMultipart(ctx, "/ai/transcribe", files, fields)
+	data, err := c.uploadMultipart(ctx, "/services/transcribe", files, fields)
 	if err != nil {
 		return nil, fmt.Errorf("transcribe: %w", err)
 	}
