@@ -881,7 +881,43 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		fmt.Printf("  Audio codec ID: %d\n", codecData[0])
 	}
 
-	// Start audio playback
+	// Subscribe to BLE audio notifications BEFORE starting playback.
+	// Python baseline does the same — notifications must be active when
+	// AAD wakes so the first frames are captured immediately.
+	var frames [][]byte
+	var timestamps []float64
+	startTime := time.Now()
+
+	notifyHandler := func(data []byte) {
+		if len(data) > 3 {
+			opusData := make([]byte, len(data)-3)
+			copy(opusData, data[3:])
+			frames = append(frames, opusData)
+			timestamps = append(timestamps, time.Since(startTime).Seconds())
+		}
+	}
+
+	err := st.conn.EnableNotifications(AudioDataUUID, notifyHandler)
+	if err != nil {
+		fmt.Printf("  BLE service error — reconnecting: %v\n", err)
+		if !st.reconnect() {
+			r.Verdict = "FAIL"
+			r.Detail = fmt.Sprintf("Enable notifications failed: %v", err)
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+			st.addResult(r)
+			return
+		}
+		err = st.conn.EnableNotifications(AudioDataUUID, notifyHandler)
+		if err != nil {
+			r.Verdict = "FAIL"
+			r.Detail = fmt.Sprintf("Enable notifications failed after reconnect: %v", err)
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+			st.addResult(r)
+			return
+		}
+	}
+
+	// Start audio playback AFTER notifications are active
 	var player *AudioPlayer
 	if st.audio != nil {
 		speechWAV := findSpeechWAV()
@@ -891,53 +927,12 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
 				if err == nil {
 					player = p
-					time.Sleep(1 * time.Second)
+					if st.ctx.Instruments.CompanionPhone != "" {
+						fmt.Println("  Waiting for Android media player to start...")
+						time.Sleep(4 * time.Second)
+					}
 				}
 			}
-		}
-	}
-
-	// Collect BLE audio notifications
-	var frames [][]byte
-	var timestamps []float64
-	startTime := time.Now()
-
-	err := st.conn.EnableNotifications(AudioDataUUID, func(data []byte) {
-		if len(data) > 3 {
-			opusData := make([]byte, len(data)-3)
-			copy(opusData, data[3:])
-			frames = append(frames, opusData)
-			timestamps = append(timestamps, time.Since(startTime).Seconds())
-		}
-	})
-
-	if err != nil {
-		if player != nil {
-			player.Stop()
-		}
-		// Retry with reconnect
-		fmt.Printf("  BLE service error — reconnecting: %v\n", err)
-		if !st.reconnect() {
-			r.Verdict = "FAIL"
-			r.Detail = fmt.Sprintf("Enable notifications failed: %v", err)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
-			st.addResult(r)
-			return
-		}
-		err = st.conn.EnableNotifications(AudioDataUUID, func(data []byte) {
-			if len(data) > 3 {
-				opusData := make([]byte, len(data)-3)
-				copy(opusData, data[3:])
-				frames = append(frames, opusData)
-				timestamps = append(timestamps, time.Since(startTime).Seconds())
-			}
-		})
-		if err != nil {
-			r.Verdict = "FAIL"
-			r.Detail = fmt.Sprintf("Enable notifications failed after reconnect: %v", err)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
-			st.addResult(r)
-			return
 		}
 	}
 
