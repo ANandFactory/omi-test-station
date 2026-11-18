@@ -2148,18 +2148,68 @@ func extractDFUBin(dfuZipPath string) (binPath string, sizeKB float64, err error
 		os.RemoveAll(tmpDir)
 		return "", 0, fmt.Errorf("unzip: %w (%s)", err, string(out))
 	}
-	entries, _ := os.ReadDir(tmpDir)
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".bin") {
-			p := filepath.Join(tmpDir, e.Name())
-			info, _ := os.Stat(p)
-			if info != nil {
-				return p, float64(info.Size()) / 1024, nil
+
+	// Read manifest.json to find the app-core binary (image_index 0, not net-core 1)
+	appFile := ""
+	manifestPath := filepath.Join(tmpDir, "manifest.json")
+	if data, err := os.ReadFile(manifestPath); err == nil {
+		var manifest struct {
+			Files []struct {
+				Type       string `json:"type"`
+				File       string `json:"file"`
+				ImageIndex string `json:"image_index"`
+			} `json:"files"`
+		}
+		if json.Unmarshal(data, &manifest) == nil {
+			for _, f := range manifest.Files {
+				if f.Type == "application" && f.ImageIndex == "0" {
+					appFile = f.File
+					break
+				}
+			}
+			if appFile == "" {
+				for _, f := range manifest.Files {
+					if strings.HasSuffix(f.File, ".signed.bin") {
+						appFile = f.File
+						break
+					}
+				}
 			}
 		}
 	}
-	os.RemoveAll(tmpDir)
-	return "", 0, fmt.Errorf("no .bin found in DFU zip")
+
+	// Fallback: prefer .signed.bin over any .bin
+	if appFile == "" {
+		entries, _ := os.ReadDir(tmpDir)
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".signed.bin") || strings.HasSuffix(e.Name(), "app_update.bin") {
+				appFile = e.Name()
+				break
+			}
+		}
+		if appFile == "" {
+			for _, e := range entries {
+				if strings.HasSuffix(e.Name(), ".bin") {
+					appFile = e.Name()
+					break
+				}
+			}
+		}
+	}
+
+	if appFile == "" {
+		os.RemoveAll(tmpDir)
+		return "", 0, fmt.Errorf("no application binary found in DFU zip")
+	}
+
+	p := filepath.Join(tmpDir, appFile)
+	info, err := os.Stat(p)
+	if err != nil {
+		os.RemoveAll(tmpDir)
+		return "", 0, fmt.Errorf("app binary not found: %s", appFile)
+	}
+	fmt.Printf("  Extracted %s (%.0f KB)\n", appFile, float64(info.Size())/1024)
+	return p, float64(info.Size()) / 1024, nil
 }
 
 func verdictGELE(val, lower, upper float64) string {
