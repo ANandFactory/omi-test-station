@@ -109,6 +109,10 @@ class BleManager(private val context: Context) {
         gatt.requestMtu(247)
         conn.mtuLatch.await(5, TimeUnit.SECONDS)
 
+        // Brief settle after MTU exchange — removeBond() + refresh() can leave
+        // the GATT stack busy, causing the first discoverServices() to fail
+        Thread.sleep(500)
+
         val handle = "conn_${++handleCounter}"
         connections[handle] = conn
         return ConnectResult(handle, conn.mtu)
@@ -125,10 +129,36 @@ class BleManager(private val context: Context) {
         val conn = connections[handle] ?: throw RuntimeException("Unknown handle: $handle")
         val gatt = conn.gatt ?: throw RuntimeException("No GATT for $handle")
 
-        conn.servicesLatch = CountDownLatch(1)
-        gatt.discoverServices()
-        if (!conn.servicesLatch!!.await(10, TimeUnit.SECONDS)) {
-            throw RuntimeException("Service discovery timeout")
+        // If services are already cached (e.g., from auto-discovery), return them
+        if (gatt.services.isNotEmpty()) {
+            Log.i(TAG, "Using ${gatt.services.size} cached services for $handle")
+            return gatt.services.map { svc ->
+                BleService(
+                    uuid = svc.uuid.toString(),
+                    characteristics = svc.characteristics.map { c ->
+                        BleCharacteristic(uuid = c.uuid.toString(), properties = decodeProperties(c.properties))
+                    }
+                )
+            }
+        }
+
+        // Retry service discovery — discoverServices() returns false if GATT is busy
+        for (attempt in 1..3) {
+            conn.servicesLatch = CountDownLatch(1)
+            val started = gatt.discoverServices()
+            if (!started) {
+                Log.w(TAG, "discoverServices() returned false (attempt $attempt/3), retrying after delay...")
+                Thread.sleep(1000)
+                continue
+            }
+            if (conn.servicesLatch!!.await(10, TimeUnit.SECONDS)) {
+                break
+            }
+            Log.w(TAG, "Service discovery timeout (attempt $attempt/3)")
+        }
+
+        if (gatt.services.isEmpty()) {
+            throw RuntimeException("Service discovery failed — no services found after 3 attempts")
         }
 
         return gatt.services.map { svc ->
