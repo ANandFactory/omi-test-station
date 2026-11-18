@@ -148,14 +148,6 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
 			fmt.Printf("  WARNING: companion restart failed: %v\n", err)
 		}
-		// Reconnect WebSocket to freshly started companion
-		if st.ble != nil {
-			st.ble.Close()
-			time.Sleep(1 * time.Second)
-			if err := st.ble.Open(context.Background()); err != nil {
-				fmt.Printf("  WARNING: BLE host reconnect failed: %v\n", err)
-			}
-		}
 	}
 
 	// Reset device to ensure it's in advertising mode
