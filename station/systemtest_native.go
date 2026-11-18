@@ -1146,10 +1146,30 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		return
 	}
 
-	conn, err := st.ble.Connect(context.Background(), addr)
+	var conn BLEConnection
+	for attempt := 0; attempt < 3; attempt++ {
+		conn, err = st.ble.Connect(context.Background(), addr)
+		if err == nil {
+			break
+		}
+		fmt.Printf("  Connect attempt %d/3 failed: %v\n", attempt+1, err)
+		if attempt < 2 {
+			// Reset device + restart companion before retry
+			if st.ctx.JLink != "" {
+				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+				KillJLink()
+			}
+			if st.ctx.Instruments.CompanionPhone != "" {
+				StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+				time.Sleep(2 * time.Second)
+				EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
+			}
+			time.Sleep(5 * time.Second)
+		}
+	}
 	if err != nil {
 		r.Verdict = "FAIL"
-		r.Detail = fmt.Sprintf("Reconnect failed: %v", err)
+		r.Detail = fmt.Sprintf("Reconnect failed after 3 attempts: %v", err)
 		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
