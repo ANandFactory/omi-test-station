@@ -9,6 +9,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 
 class HttpServer(
     private val port: Int,
@@ -120,6 +121,26 @@ class HttpServer(
 
         val activeNotifs = mutableMapOf<String, BleManager.NotificationListener>()
 
+        // Non-blocking notification queue — BLE binder thread enqueues, writer thread sends.
+        // Prevents binder thread from blocking on socket I/O (kills BLE at 50 frames/sec).
+        val notifQueue = LinkedBlockingQueue<String>(1024)
+        val notifWriter = Thread {
+            try {
+                while (!socket.isClosed) {
+                    val msg = notifQueue.take()
+                    if (msg == "<<STOP>>") break
+                    synchronized(output) {
+                        wsWriteText(output, msg)
+                    }
+                }
+            } catch (_: InterruptedException) {
+            } catch (e: Exception) {
+                Log.d(TAG, "Notification writer error: ${e.message}")
+            }
+        }
+        notifWriter.isDaemon = true
+        notifWriter.start()
+
         try {
             val input = socket.getInputStream()
             while (running && !socket.isClosed) {
@@ -152,6 +173,8 @@ class HttpServer(
                 bleManager.removeNotificationListener(handle, listener)
             }
             activeNotifs.clear()
+            notifQueue.offer("<<STOP>>")
+            notifWriter.interrupt()
             Log.i(TAG, "BLE WebSocket closed")
             try { socket.close() } catch (_: Exception) {}
         }
@@ -216,11 +239,9 @@ class HttpServer(
                         uuid = notifUuid,
                         data = android.util.Base64.encodeToString(notifData, android.util.Base64.NO_WRAP)
                     )
-                    synchronized(output) {
-                        wsWriteText(output, encodeEnvelope(notif.msgType, "", notif.toJSON()))
-                    }
+                    notifQueue.offer(encodeEnvelope(notif.msgType, "", notif.toJSON()))
                 } catch (e: Exception) {
-                    Log.d(TAG, "WS notification send failed: ${e.message}")
+                    Log.d(TAG, "WS notification enqueue failed: ${e.message}")
                 }
             }
 
