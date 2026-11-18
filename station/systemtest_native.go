@@ -178,33 +178,22 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	fmt.Println("\n[6/13] Battery Level")
 	st.testBattery()
 
-	// GROUP 3: LED Visual (isolated — owns its own disconnect/reconnect)
+	// GROUP 3: LED Blue — captured while BLE connected (LED is blue)
 	fmt.Println("\n[7/13] LED Blue (connected)")
 	st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
 	st.attachFile("led_visual_blue", "led_baseline.jpg", "image/jpeg", "LED Baseline")
 	st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
 		"led_connected_annotated.jpg", "led_connected.jpg")
 
-	fmt.Println("\n[8/13] LED Red (disconnect → wait → capture → reconnect)")
-	st.testLEDRed(ledBaselinePath)
-	st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
-	st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
-		"led_disconnected_annotated.jpg", "led_disconnected.jpg")
-
-	fmt.Println("\n  Reconnecting BLE after LED group...")
-	if !st.reconnect() {
-		fmt.Println("  WARNING: BLE reconnect failed after LED group — audio tests may skip")
-	}
-
-	// GROUP 4: Online Audio Path
+	// GROUP 4: Online Audio Path — runs while companion is healthy
 	exec.Command("osascript", "-e", "set volume output volume 100").Run()
 
-	fmt.Println("\n[9/13] Online Audio Stream (BLE)")
+	fmt.Println("\n[8/13] Online Audio Stream (BLE)")
 	st.testBLEAudioStream()
 	st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
 
 	// GROUP 5: Offline Audio Path
-	fmt.Println("\n[10/13] Offline Storage Prep")
+	fmt.Println("\n[9/13] Offline Storage Prep")
 	st.testOfflineStoragePrep()
 
 	// AAD keep-alive: play 2s sine tone to keep mic active through disconnect
@@ -230,7 +219,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		st.conn.Disconnect()
 		st.conn = nil
 	}
-	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "disable").Run()
+	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
 	if runtime.GOOS == "darwin" {
 		if blueutil, err := exec.LookPath("blueutil"); err == nil {
 			exec.Command(blueutil, "--power", "0").Run()
@@ -254,18 +243,27 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		}
 	}
 
-	fmt.Println("\n[11/13] Offline Recording")
+	fmt.Println("\n[10/13] Offline Recording")
 	st.testOfflineRecording()
 	if offlinePlayer != nil {
 		offlinePlayer.Stop()
 	}
 
-	fmt.Println("\n[12/13] BLE Reconnect")
+	fmt.Println("\n[11/13] BLE Reconnect")
 	st.testBLEReconnect()
 
-	fmt.Println("\n[13/13] Offline Audio Sync")
+	fmt.Println("\n[12/13] Offline Audio Sync")
 	st.testOfflineAudioSync()
 	st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
+
+	// GROUP 6: LED Red — LAST because BLE disable corrupts companion HTTP server.
+	// Camera capture uses companion HTTP API which still works (audio/camera endpoints
+	// don't depend on BLE). No reconnect needed after — test run is ending.
+	fmt.Println("\n[13/13] LED Red (disconnect → wait → capture)")
+	st.testLEDRed(ledBaselinePath)
+	st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
+	st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
+		"led_disconnected_annotated.jpg", "led_disconnected.jpg")
 
 	// Disconnect
 	if st.conn != nil {
@@ -796,8 +794,7 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 	t0 := time.Now()
 	r := TestResult{TestID: "ble_audio_stream", Group: "Audio Path — Online"}
 
-	// Fresh reconnect — GATT handles go stale after the LED group's
-	// disconnect/reconnect cycle, causing silent notification failure.
+	// Fresh reconnect — ensures clean GATT handles for notification subscription.
 	if !st.reconnect() {
 		r.Verdict = "FAIL"
 		r.Detail = "BLE reconnect failed before audio test"
@@ -1049,9 +1046,31 @@ func (st *NativeSystemTest) testBLEReconnect() {
 	time.Sleep(8 * time.Second)
 
 	// Re-enable Android BLE (disabled during offline recording)
-	exec.Command("adb", "forward", "tcp:8585", "tcp:8585").Run()
-	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
-	time.Sleep(5 * time.Second)
+	fmt.Println("  Re-enabling Android BLE...")
+	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
+	time.Sleep(3 * time.Second)
+
+	// Restart companion — BLE on/off cycle leaves its HTTP server unresponsive
+	if st.ctx.Instruments.CompanionPhone != "" {
+		fmt.Println("  Restarting companion app for fresh BLE stack...")
+		StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+		time.Sleep(2 * time.Second)
+		if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
+			r.Verdict = "FAIL"
+			r.Detail = fmt.Sprintf("Companion restart failed: %v", err)
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+			st.addResult(r)
+			return
+		}
+	}
+
+	// Reset device to restart advertising window
+	if st.ctx.JLink != "" {
+		fmt.Println("  Resetting device for fresh advertising...")
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		KillJLink()
+		time.Sleep(5 * time.Second)
+	}
 
 	// Toggle Bluetooth on macOS to clear CoreBluetooth cache
 	if runtime.GOOS == "darwin" {
