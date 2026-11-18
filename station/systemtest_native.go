@@ -73,6 +73,7 @@ type NativeSystemTest struct {
 	deviceAddr   string
 	deviceName   string
 	fwVersion    string
+	bleakPlayer  *AudioPlayer
 	offlineReady bool
 	refText      string // transcribed reference speech for WER comparison
 	results      []TestResult
@@ -1037,30 +1038,39 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		time.Sleep(1 * time.Second)
 	}
 
-	// Start audio playback BEFORE bleak connects (AAD needs sound to wake)
-	var player *AudioPlayer
-	if st.audio != nil {
-		speechWAV := findSpeechWAV()
-		if speechWAV != "" {
-			wavData, _ := os.ReadFile(speechWAV)
-			if len(wavData) > 0 {
-				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
-				if err == nil {
-					player = p
-					if _, ok := st.audio.(*AndroidAudioOutput); ok {
-						fmt.Println("  Waiting for Android media player to start...")
-						time.Sleep(4 * time.Second)
+	// bleakCaptureAudio prints "READY" to stdout when subscribed.
+	// We start audio playback AFTER that so the full 10s WAV is captured.
+	frames, timestamps := bleakCaptureAudio(st.deviceName, collectS, st.runDir, func() {
+		fmt.Println("  Bleak subscribed — starting audio playback")
+		if st.audio != nil {
+			speechWAV := findSpeechWAV()
+			if speechWAV != "" {
+				wavData, _ := os.ReadFile(speechWAV)
+				if len(wavData) > 0 {
+					p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+					if err == nil {
+						st.bleakPlayer = p
+						if _, ok := st.audio.(*AndroidAudioOutput); ok {
+							fmt.Println("  Waiting for Android media player to start...")
+							time.Sleep(4 * time.Second)
+						}
 					}
 				}
 			}
 		}
+	})
+
+	if st.bleakPlayer != nil {
+		st.bleakPlayer.Stop()
+		st.bleakPlayer = nil
 	}
 
-	frames, timestamps := bleakCaptureAudio(st.deviceName, collectS, st.runDir)
-
-	if player != nil {
-		player.Stop()
-	}
+	// Restart companion app — bleak took over BLE, companion GATT is stale
+	fmt.Println("  Restarting companion app after bleak capture...")
+	st.adbCmd("shell", "am", "force-stop", "com.anandfactory.omi").Run()
+	time.Sleep(1 * time.Second)
+	st.adbCmd("shell", "am", "start", "-n", "com.anandfactory.omi/.MainActivity").Run()
+	time.Sleep(3 * time.Second)
 
 	// Reconnect companion BLE for subsequent tests
 	fmt.Println("  Reconnecting companion BLE...")
@@ -2319,12 +2329,13 @@ asyncio.run(go())
 
 // bleakCaptureAudio uses bleak/CoreBluetooth to capture BLE audio notifications
 // directly, bypassing the companion app. Returns opus frames and timestamps.
-// The companion's Android BLE → ADB → WebSocket path drops ~70% of notifications;
-// CoreBluetooth delivers them all.
-func bleakCaptureAudio(deviceName string, collectS int, outDir string) (frames [][]byte, timestamps []float64) {
+// onReady is called when bleak has subscribed to notifications — the caller
+// should start audio playback at that point so the full WAV is captured.
+func bleakCaptureAudio(deviceName string, collectS int, outDir string, onReady func()) (frames [][]byte, timestamps []float64) {
 	framesFile := filepath.Join(outDir, "bleak_audio_frames.bin")
 	script := fmt.Sprintf(`
 import asyncio, struct, time, sys
+
 from bleak import BleakScanner, BleakClient
 
 AUDIO_DATA = '19b10001-e8f2-537e-4f6c-d104768a1214'
@@ -2341,6 +2352,8 @@ async def capture():
             break
     if not target:
         print("NOTFOUND", file=sys.stderr)
+        sys.stdout.write("ERROR\n")
+        sys.stdout.flush()
         return
 
     frames = []
@@ -2355,8 +2368,10 @@ async def capture():
 
     async with BleakClient(target, timeout=15) as client:
         await client.start_notify(AUDIO_DATA, handler)
+        sys.stdout.write("READY\n")
+        sys.stdout.flush()
 
-        # AAD wake gate
+        # AAD wake gate — wait up to 10s for first frame
         for _ in range(50):
             if frames:
                 break
@@ -2383,7 +2398,29 @@ asyncio.run(capture())
 
 	cmd := exec.Command("python3", "-c", script)
 	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		fmt.Printf("  bleak audio pipe error: %v\n", err)
+		return nil, nil
+	}
+
+	if err := cmd.Start(); err != nil {
+		fmt.Printf("  bleak audio start error: %v\n", err)
+		return nil, nil
+	}
+
+	// Wait for "READY" signal — bleak has connected and subscribed
+	buf := make([]byte, 64)
+	n, _ := stdout.Read(buf)
+	signal := strings.TrimSpace(string(buf[:n]))
+	if signal == "READY" && onReady != nil {
+		onReady()
+	} else {
+		fmt.Printf("  bleak signal: %s (expected READY)\n", signal)
+	}
+
+	if err := cmd.Wait(); err != nil {
 		fmt.Printf("  bleak audio capture error: %v\n", err)
 		return nil, nil
 	}
