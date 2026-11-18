@@ -149,60 +149,91 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	fmt.Println("\n[6/13] Battery Level")
 	st.testBattery()
 
-	// Phase 4: Connected LED
+	// GROUP 3: LED Visual (isolated — owns its own disconnect/reconnect)
 	fmt.Println("\n[7/13] LED Blue (connected)")
 	st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
 	st.attachFile("led_visual_blue", "led_baseline.jpg", "image/jpeg", "LED Baseline")
 	st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
 		"led_connected_annotated.jpg", "led_connected.jpg")
 
-	// Phase 5: Online audio
-	fmt.Println("\n[8/13] Online Audio Stream (BLE)")
+	fmt.Println("\n[8/13] LED Red (disconnect → wait → capture → reconnect)")
+	st.testLEDRed(ledBaselinePath)
+	st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
+	st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
+		"led_disconnected_annotated.jpg", "led_disconnected.jpg")
+
+	fmt.Println("\n  Reconnecting BLE after LED group...")
+	if !st.reconnect() {
+		fmt.Println("  WARNING: BLE reconnect failed after LED group — audio tests may skip")
+	}
+
+	// GROUP 4: Online Audio Path
+	exec.Command("osascript", "-e", "set volume output volume 100").Run()
+
+	fmt.Println("\n[9/13] Online Audio Stream (BLE)")
 	st.testBLEAudioStream()
 	st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
 
-	// Phase 5b: Offline storage prep
-	fmt.Println("\n[9/13] Offline Storage Prep")
+	// GROUP 5: Offline Audio Path
+	fmt.Println("\n[10/13] Offline Storage Prep")
 	st.testOfflineStoragePrep()
 
-	// Phase 6: Start audio BEFORE disconnect — T5838 AAD enters hardware
-	// sleep after 10s silence, which powers OFF the SD card. Keeping audio
-	// playing through the disconnect prevents AAD sleep.
+	// AAD keep-alive: play 2s sine tone to keep mic active through disconnect
+	exec.Command("osascript", "-e", "set volume output volume 100").Run()
+	if st.audio != nil {
+		toneWAV := findAADWakeTone()
+		if toneWAV != "" {
+			wavData, _ := os.ReadFile(toneWAV)
+			if len(wavData) > 0 {
+				fmt.Println("\n  AAD keep-alive burst (2s tone)...")
+				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
+				if err == nil {
+					time.Sleep(2500 * time.Millisecond)
+					p.Stop()
+				}
+			}
+		}
+	}
+
+	// Full BLE disconnect — disable ALL radios so companion can't auto-reconnect
+	fmt.Println("\n  Full BLE disconnect...")
+	if st.conn != nil {
+		st.conn.Disconnect()
+		st.conn = nil
+	}
+	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "disable").Run()
+	if runtime.GOOS == "darwin" {
+		if blueutil, err := exec.LookPath("blueutil"); err == nil {
+			exec.Command(blueutil, "--power", "0").Run()
+		}
+	}
+	fmt.Println("  All BLE radios OFF — device now in offline recording mode")
+
+	// Play the full 10s ref WAV after disconnect — all content goes to SD
 	var offlinePlayer *AudioPlayer
 	if st.audio != nil {
 		speechWAV := findSpeechWAV()
 		if speechWAV != "" {
 			wavData, _ := os.ReadFile(speechWAV)
 			if len(wavData) > 0 {
-				fmt.Println("\n  Starting audio playback before disconnect...")
+				fmt.Printf("  Playing %s (full 10s → SD)...\n", filepath.Base(speechWAV))
 				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
 				if err == nil {
 					offlinePlayer = p
-					time.Sleep(2 * time.Second)
 				}
 			}
 		}
 	}
 
-	// Phase 7: Disconnect + Red LED (audio still playing)
-	fmt.Println("\n[10/13] LED Red (disconnect)")
-	st.testLEDRed(ledBaselinePath)
-	st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
-	st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
-		"led_disconnected_annotated.jpg", "led_disconnected.jpg")
-
-	// Phase 8: Offline recording (audio already playing, AAD awake)
 	fmt.Println("\n[11/13] Offline Recording")
 	st.testOfflineRecording()
 	if offlinePlayer != nil {
 		offlinePlayer.Stop()
 	}
 
-	// Phase 9: Reconnect
 	fmt.Println("\n[12/13] BLE Reconnect")
 	st.testBLEReconnect()
 
-	// Phase 10: Offline sync
 	fmt.Println("\n[13/13] Offline Audio Sync")
 	st.testOfflineAudioSync()
 	st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
@@ -651,6 +682,24 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 	st.addResult(r)
 }
 
+// reconnect performs a BLE disconnect/reconnect cycle, returning true on success.
+func (st *NativeSystemTest) reconnect() bool {
+	if st.conn != nil {
+		st.conn.Disconnect()
+		st.conn = nil
+	}
+	time.Sleep(2 * time.Second)
+	if st.ble == nil || st.deviceAddr == "" {
+		return false
+	}
+	conn, err := st.ble.Connect(context.Background(), st.deviceAddr)
+	if err != nil {
+		return false
+	}
+	st.conn = conn
+	return true
+}
+
 func (st *NativeSystemTest) testLEDRed(baselinePath string) {
 	// Disable Android BLE first — companion auto-reconnects keeping LED blue
 	fmt.Println("  Disabling Android BLE (prevent companion auto-reconnect)...")
@@ -681,7 +730,6 @@ func (st *NativeSystemTest) testLEDRed(baselinePath string) {
 		if last.TestID == "led_visual_red" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected R") {
 			fmt.Println("  LED still blue — retrying after 15s...")
 			time.Sleep(15 * time.Second)
-			// Remove the failed result and retry
 			st.results = st.results[:len(st.results)-1]
 			st.testLED("led_visual_red", "R", baselinePath, "led_disconnected_retry.jpg")
 		}
@@ -701,17 +749,20 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 	t0 := time.Now()
 	r := TestResult{TestID: "ble_audio_stream", Group: "Audio Path — Online"}
 
-	if st.conn == nil {
-		r.Verdict = "SKIP"
-		r.Detail = "No BLE connection"
+	// Fresh reconnect — GATT handles go stale after the LED group's
+	// disconnect/reconnect cycle, causing silent notification failure.
+	if !st.reconnect() {
+		r.Verdict = "FAIL"
+		r.Detail = "BLE reconnect failed before audio test"
 		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
 
-	collectS := 10
+	audioS := 10
+	collectS := 15
 
-	// Read codec ID (parity with Python)
+	// Read codec ID
 	if codecData, err := st.conn.ReadCharacteristic(AudioCodecUUID); err == nil && len(codecData) > 0 {
 		fmt.Printf("  Audio codec ID: %d\n", codecData[0])
 	}
@@ -747,17 +798,53 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 	})
 
 	if err != nil {
-		r.Verdict = "FAIL"
-		r.Detail = fmt.Sprintf("Enable notifications failed: %v", err)
 		if player != nil {
 			player.Stop()
 		}
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		return
+		// Retry with reconnect
+		fmt.Printf("  BLE service error — reconnecting: %v\n", err)
+		if !st.reconnect() {
+			r.Verdict = "FAIL"
+			r.Detail = fmt.Sprintf("Enable notifications failed: %v", err)
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+			st.addResult(r)
+			return
+		}
+		err = st.conn.EnableNotifications(AudioDataUUID, func(data []byte) {
+			if len(data) > 3 {
+				opusData := make([]byte, len(data)-3)
+				copy(opusData, data[3:])
+				frames = append(frames, opusData)
+				timestamps = append(timestamps, time.Since(startTime).Seconds())
+			}
+		})
+		if err != nil {
+			r.Verdict = "FAIL"
+			r.Detail = fmt.Sprintf("Enable notifications failed after reconnect: %v", err)
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+			st.addResult(r)
+			return
+		}
 	}
 
-	fmt.Printf("  Capturing %ds of BLE audio...\n", collectS)
+	// AAD wake gate: wait for first BLE frame before starting capture timer.
+	// After LED red's 30s silence, mic is in AAD hardware sleep.
+	wakeT0 := time.Now()
+	wakeTimeout := 10 * time.Second
+	for time.Since(wakeT0) < wakeTimeout && len(frames) == 0 {
+		time.Sleep(200 * time.Millisecond)
+	}
+	if len(frames) > 0 {
+		fmt.Printf("  AAD wake: first frame after %.1fs\n", time.Since(wakeT0).Seconds())
+		frames = frames[:0]
+		timestamps = timestamps[:0]
+		startTime = time.Now()
+	} else {
+		fmt.Printf("  WARNING: No frames after %ds — capturing anyway\n", int(wakeTimeout.Seconds()))
+	}
+
+	fmt.Printf("  Playing %ds audio, capturing %ds (%ds audio + %ds buffer)...\n",
+		audioS, collectS, audioS, collectS-audioS)
 	time.Sleep(time.Duration(collectS) * time.Second)
 
 	if player != nil {
@@ -833,21 +920,6 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 func (st *NativeSystemTest) testOfflineStoragePrep() {
 	t0 := time.Now()
 	r := TestResult{TestID: "offline_storage_prep", Group: "Audio Path — Offline"}
-
-	// Force fresh BLE reconnect — companion connection often goes stale after audio streaming
-	if st.conn != nil {
-		fmt.Println("  [OFFLINE] Refreshing BLE connection...")
-		st.conn.Disconnect()
-		st.conn = nil
-		time.Sleep(2 * time.Second)
-
-		if st.ble != nil && st.deviceAddr != "" {
-			conn, err := st.ble.Connect(context.Background(), st.deviceAddr)
-			if err == nil {
-				st.conn = conn
-			}
-		}
-	}
 
 	if st.conn == nil {
 		r.Verdict = "FAIL"
@@ -928,6 +1000,11 @@ func (st *NativeSystemTest) testBLEReconnect() {
 
 	fmt.Println("  Waiting for SD flush (8s)...")
 	time.Sleep(8 * time.Second)
+
+	// Re-enable Android BLE (disabled during offline recording)
+	exec.Command("adb", "forward", "tcp:8585", "tcp:8585").Run()
+	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
+	time.Sleep(5 * time.Second)
 
 	// Toggle Bluetooth on macOS to clear CoreBluetooth cache
 	if runtime.GOOS == "darwin" {
@@ -1142,6 +1219,25 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	}
 	fmt.Printf("  [SYNC] Decoded: %d frames → %.1fs\n", decoded, durationS)
 
+	// Trim to capture window for WER — device records from disconnect to
+	// reconnect, which is longer than the reference audio.
+	trimS := 15.0
+	werWavPath := wavPath
+	if durationS > trimS+2 {
+		maxFrames := int(trimS / 0.02)
+		if maxFrames > len(frames) {
+			maxFrames = len(frames)
+		}
+		trimmed := frames[:maxFrames]
+		werWavPath = filepath.Join(st.runDir, "offline_audio_trimmed.wav")
+		trimResult, _ := DecodeOpusFrames(trimmed, werWavPath)
+		trimDur := 0.0
+		if trimResult != nil {
+			trimDur = trimResult.DurationS
+		}
+		fmt.Printf("  [SYNC] Trimmed for WER: %d frames → %.1fs (from %.1fs)\n", len(trimmed), trimDur, durationS)
+	}
+
 	r.Verdict = "PASS"
 	if decoded <= 10 {
 		r.Verdict = "FAIL"
@@ -1153,10 +1249,10 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 
-	// Transcribe
+	// Transcribe trimmed audio
 	if durationS >= 1.0 {
 		fmt.Println("  [SYNC] Transcribing offline audio...")
-		st.transcribeAndReport(wavPath, "offline", "Audio Path — Offline")
+		st.transcribeAndReport(werWavPath, "offline", "Audio Path — Offline")
 	}
 }
 
@@ -1457,6 +1553,24 @@ func findSpeechWAV() string {
 		}
 	}
 	return ""
+}
+
+func findAADWakeTone() string {
+	candidates := []string{
+		"phases/system/embed/scripts/audio/aad_wake_tone.wav",
+	}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(dir, "audio", "aad_wake_tone.wav"),
+		)
+	}
+	for _, p := range candidates {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return findSpeechWAV()
 }
 
 // RunNativeOTATest performs OTA firmware update test: upload mock DFU, verify hash changed.
