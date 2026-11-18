@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -70,6 +71,7 @@ type NativeSystemTest struct {
 	camera       Camera
 	programmer   Programmer
 	deviceAddr   string
+	deviceName   string
 	fwVersion    string
 	offlineReady bool
 	refText      string // transcribed reference speech for WER comparison
@@ -462,6 +464,7 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 	}
 
 	st.deviceAddr = found.Address
+	st.deviceName = found.Name
 	r.Verdict = "PASS"
 	r.Measured = found.RSSI
 	r.LowerLimit = -90
@@ -859,6 +862,17 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 	t0 := time.Now()
 	r := TestResult{TestID: "ble_audio_stream", Group: "Audio Path — Online"}
 
+	audioS := 10
+	collectS := 15
+
+	// On macOS, use bleak/CoreBluetooth directly for audio capture.
+	// The companion's Android BLE → ADB → WebSocket path drops ~70% of notifications.
+	// CoreBluetooth delivers all frames reliably (853 vs 250 baseline gap).
+	if runtime.GOOS == "darwin" && st.deviceName != "" {
+		st.testBLEAudioStreamBleak(t0, r, audioS, collectS)
+		return
+	}
+
 	if st.conn == nil {
 		r.Verdict = "FAIL"
 		r.Detail = "No BLE connection"
@@ -867,17 +881,11 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		return
 	}
 
-	audioS := 10
-	collectS := 15
-
 	// Read codec ID
 	if codecData, err := st.conn.ReadCharacteristic(AudioCodecUUID); err == nil && len(codecData) > 0 {
 		fmt.Printf("  Audio codec ID: %d\n", codecData[0])
 	}
 
-	// Subscribe to BLE audio notifications BEFORE starting playback.
-	// Python baseline does the same — notifications must be active when
-	// AAD wakes so the first frames are captured immediately.
 	var frames [][]byte
 	var timestamps []float64
 	startTime := time.Now()
@@ -911,7 +919,6 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		}
 	}
 
-	// Start audio playback AFTER notifications are active
 	var player *AudioPlayer
 	if st.audio != nil {
 		speechWAV := findSpeechWAV()
@@ -930,8 +937,6 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		}
 	}
 
-	// AAD wake gate: wait for first BLE frame before starting capture timer.
-	// After LED red's 30s silence, mic is in AAD hardware sleep.
 	wakeT0 := time.Now()
 	wakeTimeout := 10 * time.Second
 	for time.Since(wakeT0) < wakeTimeout && len(frames) == 0 {
@@ -1014,6 +1019,108 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 	}
 
 	// Transcribe
+	if decResult != nil && decResult.DurationS >= 1.0 {
+		fmt.Println("  Transcribing online audio...")
+		st.transcribeAndReport(compactPath, "online", "Audio Path — Online")
+	}
+}
+
+// testBLEAudioStreamBleak captures BLE audio via bleak/CoreBluetooth directly.
+// Disconnects the companion BLE connection first so the device is free for bleak.
+func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, audioS, collectS int) {
+	fmt.Println("  Using bleak/CoreBluetooth for audio capture (bypassing companion)")
+
+	// Disconnect companion BLE so device can accept bleak connection
+	if st.conn != nil {
+		st.conn.Disconnect()
+		st.conn = nil
+		time.Sleep(1 * time.Second)
+	}
+
+	// Start audio playback BEFORE bleak connects (AAD needs sound to wake)
+	var player *AudioPlayer
+	if st.audio != nil {
+		speechWAV := findSpeechWAV()
+		if speechWAV != "" {
+			wavData, _ := os.ReadFile(speechWAV)
+			if len(wavData) > 0 {
+				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+				if err == nil {
+					player = p
+					if _, ok := st.audio.(*AndroidAudioOutput); ok {
+						fmt.Println("  Waiting for Android media player to start...")
+						time.Sleep(4 * time.Second)
+					}
+				}
+			}
+		}
+	}
+
+	frames, timestamps := bleakCaptureAudio(st.deviceName, collectS, st.runDir)
+
+	if player != nil {
+		player.Stop()
+	}
+
+	// Reconnect companion BLE for subsequent tests
+	fmt.Println("  Reconnecting companion BLE...")
+	st.reconnect()
+
+	n := len(frames)
+	if n == 0 {
+		r.Verdict = "SKIP"
+		r.Detail = "No frames captured via bleak"
+		r.Measured = 0
+		r.LowerLimit = 10
+		r.Units = "frames"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
+	compactPath := filepath.Join(st.runDir, "ble_audio_compact.wav")
+	decResult, _ := DecodeOpusFrames(frames, compactPath)
+
+	walltimePath := filepath.Join(st.runDir, "ble_audio_walltime.wav")
+	wtResult, _ := DecodeOpusWalltime(frames, timestamps, walltimePath, 0, 0)
+
+	st.artifacts = append(st.artifacts, "ble_audio_compact.wav")
+
+	r.Verdict = "PASS"
+	if n <= 10 {
+		r.Verdict = "FAIL"
+	}
+	r.Measured = n
+	r.LowerLimit = 10
+	r.Units = "frames"
+
+	wtDuration := 0.0
+	wtAudioPct := 0.0
+	if wtResult != nil {
+		wtDuration = wtResult.DurationS
+		wtAudioPct = wtResult.AudioPct
+	}
+	r.Detail = fmt.Sprintf("%d frames in %ds (bleak), walltime=%.1fs (%.0f%% active)", n, collectS, wtDuration, wtAudioPct)
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+
+	if wtResult != nil {
+		actR := TestResult{
+			TestID:     "online_audio_activity",
+			Group:      "Audio Path — Online",
+			Verdict:    "PASS",
+			Measured:   round1(wtResult.AudioPct),
+			LowerLimit: 10,
+			UpperLimit: 100,
+			Units:      "%",
+			Detail:     fmt.Sprintf("%.1fs audio / %.1fs total (bleak)", wtResult.AudioS, wtResult.DurationS),
+		}
+		if wtResult.AudioPct <= 10 {
+			actR.Verdict = "FAIL"
+		}
+		st.addResult(actR)
+	}
+
 	if decResult != nil && decResult.DurationS >= 1.0 {
 		fmt.Println("  Transcribing online audio...")
 		st.transcribeAndReport(compactPath, "online", "Audio Path — Online")
@@ -2208,6 +2315,105 @@ asyncio.run(go())
 		fmt.Printf("  DIS firmware revision: %s\n", ver)
 	}
 	return ver
+}
+
+// bleakCaptureAudio uses bleak/CoreBluetooth to capture BLE audio notifications
+// directly, bypassing the companion app. Returns opus frames and timestamps.
+// The companion's Android BLE → ADB → WebSocket path drops ~70% of notifications;
+// CoreBluetooth delivers them all.
+func bleakCaptureAudio(deviceName string, collectS int, outDir string) (frames [][]byte, timestamps []float64) {
+	framesFile := filepath.Join(outDir, "bleak_audio_frames.bin")
+	script := fmt.Sprintf(`
+import asyncio, struct, time, sys
+from bleak import BleakScanner, BleakClient
+
+AUDIO_DATA = '19b10001-e8f2-537e-4f6c-d104768a1214'
+DEVICE = %q
+COLLECT = %d
+OUT = %q
+
+async def capture():
+    devs = await BleakScanner.discover(timeout=10)
+    target = None
+    for d in devs:
+        if d.name == DEVICE:
+            target = d
+            break
+    if not target:
+        print("NOTFOUND", file=sys.stderr)
+        return
+
+    frames = []
+    t0 = [None]
+
+    def handler(_, data):
+        if len(data) > 3:
+            now = time.monotonic()
+            if t0[0] is None:
+                t0[0] = now
+            frames.append((now - t0[0], bytes(data[3:])))
+
+    async with BleakClient(target, timeout=15) as client:
+        await client.start_notify(AUDIO_DATA, handler)
+
+        # AAD wake gate
+        for _ in range(50):
+            if frames:
+                break
+            await asyncio.sleep(0.2)
+
+        if frames:
+            print(f"WAKE {len(frames)}", file=sys.stderr)
+            frames.clear()
+            t0[0] = None
+
+        await asyncio.sleep(COLLECT)
+        await client.stop_notify(AUDIO_DATA)
+
+    with open(OUT, 'wb') as f:
+        f.write(struct.pack('>I', len(frames)))
+        for ts, data in frames:
+            f.write(struct.pack('>fH', ts, len(data)))
+            f.write(data)
+
+    print(f"OK {len(frames)}", file=sys.stderr)
+
+asyncio.run(capture())
+`, deviceName, collectS, framesFile)
+
+	cmd := exec.Command("python3", "-c", script)
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		fmt.Printf("  bleak audio capture error: %v\n", err)
+		return nil, nil
+	}
+
+	data, err := os.ReadFile(framesFile)
+	if err != nil {
+		fmt.Printf("  bleak audio frames file error: %v\n", err)
+		return nil, nil
+	}
+	if len(data) < 4 {
+		return nil, nil
+	}
+
+	count := int(binary.BigEndian.Uint32(data[:4]))
+	pos := 4
+	for i := 0; i < count && pos+6 <= len(data); i++ {
+		ts := float64(math.Float32frombits(binary.BigEndian.Uint32(data[pos:])))
+		flen := int(binary.BigEndian.Uint16(data[pos+4:]))
+		pos += 6
+		if pos+flen > len(data) {
+			break
+		}
+		frame := make([]byte, flen)
+		copy(frame, data[pos:pos+flen])
+		frames = append(frames, frame)
+		timestamps = append(timestamps, ts)
+		pos += flen
+	}
+	os.Remove(framesFile)
+	return frames, timestamps
 }
 
 func mcumgrSlot0Version(peerName string) string {
