@@ -1,6 +1,7 @@
 package station
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"os"
@@ -14,7 +15,6 @@ var companionAPK []byte
 
 var (
 	CompanionVersion string // set via ldflags, overridable via build.companion_version in config.yaml
-	CompanionAPKHash string // set via ldflags, overridable via build.companion_apk_hash in config.yaml
 )
 
 const (
@@ -48,12 +48,6 @@ func EnsureCompanionApp(phoneSerial string) error {
 			return fmt.Errorf("upgrade companion APK: %w", err)
 		}
 		fmt.Printf("  [companion] Upgraded to %s\n", CompanionVersion)
-	} else if CompanionAPKHash != "" && !apkHashMatches(adb) {
-		fmt.Printf("  [companion] APK hash changed — reinstalling v%s...\n", installedVersion)
-		if err := installAPK(adb); err != nil {
-			return fmt.Errorf("reinstall companion APK: %w", err)
-		}
-		fmt.Printf("  [companion] Reinstalled v%s\n", CompanionVersion)
 	} else {
 		fmt.Printf("  [companion] Already installed (v%s)\n", installedVersion)
 	}
@@ -180,33 +174,21 @@ func installAPK(adb func(...string) *exec.Cmd) error {
 	tmpFile.Close()
 
 	// -r = replace existing, -g = grant all runtime permissions
-	out, err := adb("install", "-r", "-g", tmpFile.Name()).CombinedOutput()
+	// Use context timeout — adb install hangs if Play Protect shows a dialog
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := adb("install", "-r", "-g", tmpFile.Name())
+	cmd = exec.CommandContext(ctx, cmd.Path, cmd.Args[1:]...)
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		return fmt.Errorf("adb install timed out after 60s (Play Protect dialog? Run: adb shell settings put global verifier_verify_adb_installs 0)")
+	}
 	if err != nil {
 		return fmt.Errorf("%w\n%s", err, out)
 	}
 	return nil
 }
 
-func apkHashMatches(adb func(...string) *exec.Cmd) bool {
-	// Use pm path to get the actual installed APK path (avoids glob issues with ~~random== dirs)
-	pathOut, err := adb("shell", "pm", "path", companionPackage).CombinedOutput()
-	if err != nil {
-		return false
-	}
-	apkPath := strings.TrimPrefix(strings.TrimSpace(string(pathOut)), "package:")
-	if apkPath == "" {
-		return false
-	}
-	out, err := adb("shell", "sha256sum", apkPath).CombinedOutput()
-	if err != nil {
-		return false
-	}
-	fields := strings.Fields(string(out))
-	if len(fields) == 0 {
-		return false
-	}
-	return fields[0] == CompanionAPKHash
-}
 
 // CompanionAPKSize returns the size of the embedded APK.
 func CompanionAPKSize() int {

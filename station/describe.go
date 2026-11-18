@@ -123,9 +123,6 @@ func CmdDescribe() {
 			fmt.Printf("  Version:  %s\n", CompanionVersion)
 		}
 		fmt.Printf("  Size:     %.1f KB\n", float64(CompanionAPKSize())/1024)
-		if CompanionAPKHash != "" {
-			fmt.Printf("  SHA256:   %s\n", CompanionAPKHash)
-		}
 	}
 
 	// Capabilities

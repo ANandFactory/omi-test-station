@@ -67,8 +67,10 @@ run:
 
 # --- Platform (AnandFactory) ---
 # Program IDs and station IDs are shared across all stations.
-# Tokens are NOT stored here — use ANF_TOKEN env var or build-time ldflags.
+# For local dev: set token here or via ANF_TOKEN env var.
+# Platform builds burn the token via ldflags (overrides this).
 platform:
+  token: ""  # st_... upload token (local dev only — platform builds use ldflags)
   base_url: "https://platform.anandfactory.com"
   product_id: "a503ef31-8b58-4b47-a693-8e2075728b71"
   revision_id: "ab97a79f-52ad-43d6-a115-ba89e9a53835"

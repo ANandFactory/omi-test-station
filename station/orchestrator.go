@@ -18,8 +18,8 @@ func bgCtx() context.Context { return context.Background() }
 
 func RunSingle(phase Phase) {
 	info := phase.Info()
-	ValidatePlatformVars()
 	InitViper()
+	ValidatePlatformVars()
 
 	Init(PhaseConfig{
 		ID: info.ID, Name: info.Name, FullName: info.FullName,
@@ -133,8 +133,8 @@ func RunSingle(phase Phase) {
 }
 
 func RunMultiV2(binaryName string, phases []Phase) {
-	ValidatePlatformVars()
 	InitViper()
+	ValidatePlatformVars()
 
 	// Initialize with first phase
 	if len(phases) > 0 {

@@ -16,7 +16,7 @@ type savedVars struct {
 	ANFToken, ANFPublicKey                      string
 	ANFProductID, ANFRevisionID                 string
 	ANFSTTProvider, ANFVisionProvider           string
-	CompVersion, CompHash                       string
+	CompVersion string
 }
 
 func saveVars() savedVars {
@@ -27,7 +27,7 @@ func saveVars() savedVars {
 		ANFToken: ANFToken, ANFPublicKey: ANFPublicKey,
 		ANFProductID: ANFProductID, ANFRevisionID: ANFRevisionID,
 		ANFSTTProvider: ANFSTTProvider, ANFVisionProvider: ANFVisionProvider,
-		CompVersion: CompanionVersion, CompHash: CompanionAPKHash,
+		CompVersion: CompanionVersion,
 	}
 }
 
@@ -49,7 +49,6 @@ func restoreVars(s savedVars) {
 	ANFSTTProvider = s.ANFSTTProvider
 	ANFVisionProvider = s.ANFVisionProvider
 	CompanionVersion = s.CompVersion
-	CompanionAPKHash = s.CompHash
 }
 
 func resetViper() {

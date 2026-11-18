@@ -100,8 +100,7 @@ BASE_LDFLAGS := -s -w \
   -X '$(GOMOD)/station.ANFSTTProvider=$(ANF_STT_PROVIDER)' \
   -X '$(GOMOD)/station.ANFVisionProvider=$(ANF_VISION_PROVIDER)' \
   -X '$(GOMOD)/station.ANFStationUUID=$(ANF_STATION_UUID)' \
-  -X '$(GOMOD)/station.CompanionVersion=$(COMPANION_VERSION)' \
-  -X '$(GOMOD)/station.CompanionAPKHash=$(COMPANION_HASH)'
+  -X '$(GOMOD)/station.CompanionVersion=$(COMPANION_VERSION)'
 
 ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.ANFProgramID=$(if $(ANF_PROGRAM_ID),$(ANF_PROGRAM_ID),$(call program_id,$(1)))' \
