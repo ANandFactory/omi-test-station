@@ -746,15 +746,23 @@ func (st *NativeSystemTest) adbCmd(args ...string) *exec.Cmd {
 }
 
 func (st *NativeSystemTest) testLEDRed(baselinePath string) {
-	// Disable Android BLE first — companion auto-reconnects keeping LED blue
-	fmt.Println("  Disabling Android BLE (prevent companion auto-reconnect)...")
-	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
-
+	// Disconnect BLE FIRST (while BLE stack is still active), then kill companion
 	if st.conn != nil {
 		fmt.Println("  Disconnecting BLE...")
 		st.conn.Disconnect()
 		st.conn = nil
 	}
+	time.Sleep(1 * time.Second)
+
+	// Force-stop companion to close all GATT connections at the Android level
+	if st.ctx.Instruments.CompanionPhone != "" {
+		fmt.Println("  Stopping companion app (force close all GATT)...")
+		StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+	}
+
+	// Disable Android BLE — prevents any auto-reconnect
+	fmt.Println("  Disabling Android BLE...")
+	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
 
 	// Disable macOS BLE too so nothing reconnects
 	if runtime.GOOS == "darwin" {
@@ -763,9 +771,10 @@ func (st *NativeSystemTest) testLEDRed(baselinePath string) {
 		}
 	}
 
-	// Wait for advertising window to expire (20-30s)
-	fmt.Println("  Waiting 30s for advertising window to expire...")
-	time.Sleep(30 * time.Second)
+	// Wait for device to detect disconnection and switch to red LED.
+	// nRF5340 BLE connection timeout is ~20s after last activity.
+	fmt.Println("  Waiting 25s for device disconnect timeout...")
+	time.Sleep(25 * time.Second)
 
 	st.testLED("led_visual_red", "R", baselinePath, "led_disconnected.jpg")
 
@@ -1134,10 +1143,20 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		return
 	}
 
+	// Discover services on the new connection — required for characteristic reads/writes
+	services, err := conn.DiscoverServices()
+	if err != nil {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Service discovery after reconnect failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
 	st.conn = conn
 	st.deviceAddr = addr
 	r.Verdict = "PASS"
-	r.Detail = fmt.Sprintf("Reconnected (MTU=%d)", conn.MTU())
+	r.Detail = fmt.Sprintf("Reconnected (MTU=%d, %d services)", conn.MTU(), len(services))
 	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
