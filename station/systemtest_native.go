@@ -927,7 +927,7 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
 				if err == nil {
 					player = p
-					if st.ctx.Instruments.CompanionPhone != "" {
+					if _, ok := st.audio.(*AndroidAudioOutput); ok {
 						fmt.Println("  Waiting for Android media player to start...")
 						time.Sleep(4 * time.Second)
 					}
