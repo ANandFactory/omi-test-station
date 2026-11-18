@@ -796,10 +796,9 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 	t0 := time.Now()
 	r := TestResult{TestID: "ble_audio_stream", Group: "Audio Path — Online"}
 
-	// Fresh reconnect — ensures clean GATT handles for notification subscription.
-	if !st.reconnect() {
+	if st.conn == nil {
 		r.Verdict = "FAIL"
-		r.Detail = "BLE reconnect failed before audio test"
+		r.Detail = "No BLE connection"
 		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
