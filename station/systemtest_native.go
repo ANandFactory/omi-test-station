@@ -1145,39 +1145,29 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		st.bleakPlayer = nil
 	}
 
-	// Full BLE reset after bleak capture:
-	// 1. Reset device via J-Link to force fresh advertising
-	// 2. Restart companion + poll /health (must be up before BLE ops)
-	// 3. Toggle BLE radios to clear stale CoreBluetooth/Android caches
-	// 4. Reconnect with retry
-	fmt.Println("  Resetting device for fresh advertising...")
+	// Full BLE reset after standalone bleak capture:
+	// Standalone bleak steals the peripheral from the bridge's BleakClient,
+	// leaving it with stale service discovery state. Must kill + restart
+	// the bridge process to get a fresh CoreBluetooth context.
+	fmt.Println("  Restarting BLE bridge (standalone bleak invalidated bridge state)...")
+	if st.ble != nil {
+		st.ble.Close()
+	}
+
 	if st.ctx.JLink != "" {
+		fmt.Println("  Resetting device for fresh advertising...")
 		RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
 		KillJLink()
-	}
-	time.Sleep(2 * time.Second)
-
-	fmt.Println("  Restarting companion app...")
-	phone := st.ctx.Instruments.CompanionPhone
-	if phone != "" {
-		EnsureCompanionAlive(phone)
+		time.Sleep(5 * time.Second)
 	}
 
-	if runtime.GOOS == "darwin" {
-		if blueutil, err := exec.LookPath("blueutil"); err == nil {
-			exec.Command(blueutil, "--power", "0").Run()
-			time.Sleep(2 * time.Second)
-			exec.Command(blueutil, "--power", "1").Run()
-			time.Sleep(3 * time.Second)
+	if st.ble != nil {
+		if err := st.ble.Open(context.Background()); err != nil {
+			fmt.Printf("  WARNING: bridge restart failed: %v\n", err)
 		}
 	}
 
-	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
-	time.Sleep(2 * time.Second)
-	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
-	time.Sleep(3 * time.Second)
-
-	fmt.Println("  Reconnecting companion BLE...")
+	fmt.Println("  Reconnecting BLE via fresh bridge...")
 	for attempt := 1; attempt <= 3; attempt++ {
 		if st.reconnect() {
 			break
