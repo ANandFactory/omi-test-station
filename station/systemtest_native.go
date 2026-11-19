@@ -1130,6 +1130,12 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		}
 	}
 
+	if st.conn != nil {
+		fmt.Println("  Waiting for GATT service discovery...")
+		time.Sleep(3 * time.Second)
+		st.conn.DiscoverServices()
+	}
+
 	n := len(frames)
 	if n == 0 {
 		r.Verdict = "SKIP"
