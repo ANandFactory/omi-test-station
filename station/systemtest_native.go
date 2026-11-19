@@ -1650,8 +1650,28 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 		return
 	}
 
+	// Wake AAD to power on SD card before reading ring data. After 40+
+	// seconds of silence (flush + bridge restart + reconnect), AAD enters
+	// sleep and calls sd_request_power(false). Ring metadata is in RAM but
+	// actual packet data is on the powered-off SD card.
+	if st.audio != nil {
+		toneWAV := findAADWakeTone()
+		if toneWAV != "" {
+			wavData, _ := os.ReadFile(toneWAV)
+			if len(wavData) > 0 {
+				fmt.Println("  [SYNC] AAD wake tone (powering on SD card)...")
+				exec.Command("osascript", "-e", "set volume output volume 100").Run()
+				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
+				if err == nil {
+					time.Sleep(2500 * time.Millisecond)
+					p.Stop()
+					time.Sleep(1 * time.Second)
+				}
+			}
+		}
+	}
+
 	// Verify notification channel works before starting bulk transfer.
-	// Send another ring info request and confirm we get a response.
 	fmt.Println("  [SYNC] Verifying notification channel...")
 	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
 	select {
