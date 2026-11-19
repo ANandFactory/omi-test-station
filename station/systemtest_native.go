@@ -1712,8 +1712,10 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	}
 	fmt.Printf("  [SYNC] Decoded: %d frames → %.1fs\n", decoded, durationS)
 
-	// Trim to capture window for WER — device records from disconnect to
-	// reconnect, which is longer than the reference audio.
+	// Trim to capture window for WER — the device records from disconnect
+	// to reconnect (~60-100s), but speech was played right after disconnect.
+	// Take the FIRST 15s of frames (speech starts at frame 0 since SD was
+	// cleared in offline_storage_prep).
 	trimS := 15.0
 	werWavPath := wavPath
 	if durationS > trimS+2 {
@@ -1729,6 +1731,26 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 			trimDur = trimResult.DurationS
 		}
 		fmt.Printf("  [SYNC] Trimmed for WER: %d frames → %.1fs (from %.1fs)\n", len(trimmed), trimDur, durationS)
+	}
+
+	// Also decode last 15s for comparison — speech may be at tail if
+	// ring buffer has pre-disconnect data
+	if durationS > trimS+2 {
+		tailFrames := int(trimS / 0.02)
+		if tailFrames > len(frames) {
+			tailFrames = len(frames)
+		}
+		tailStart := len(frames) - tailFrames
+		if tailStart < 0 {
+			tailStart = 0
+		}
+		tailPath := filepath.Join(st.runDir, "offline_audio_tail.wav")
+		tailResult, _ := DecodeOpusFrames(frames[tailStart:], tailPath)
+		tailDur := 0.0
+		if tailResult != nil {
+			tailDur = tailResult.DurationS
+		}
+		fmt.Printf("  [SYNC] Tail 15s for debug: %d frames → %.1fs\n", len(frames)-tailStart, tailDur)
 	}
 
 	r.Verdict = "PASS"
@@ -1789,13 +1811,18 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 	text := transcribeWAV(wavPath)
 
 	if text == "" {
+		fi, _ := os.Stat(wavPath)
+		sizeKB := 0.0
+		if fi != nil {
+			sizeKB = float64(fi.Size()) / 1024
+		}
 		st.addResult(TestResult{
 			TestID: prefix + "_wer", Group: group, Verdict: "SKIP",
-			Detail: "Transcription unavailable (no platform or local whisper)",
+			Detail: fmt.Sprintf("Transcription returned empty text (%.1f KB audio sent)", sizeKB),
 		})
 		st.addResult(TestResult{
 			TestID: prefix + "_keyword_match", Group: group, Verdict: "SKIP",
-			Detail: "Transcription unavailable",
+			Detail: "Transcription returned empty text",
 		})
 		return
 	}
@@ -1919,7 +1946,8 @@ func transcribeWAV(wavPath string) string {
 		fmt.Printf("  transcribe: file not found: %s\n", wavPath)
 		return ""
 	}
-	fmt.Printf("  transcribe: uploading %s (%.1f KB)...\n", filepath.Base(wavPath), float64(fi.Size())/1024)
+	sizeKB := float64(fi.Size()) / 1024
+	fmt.Printf("  transcribe: uploading %s (%.1f KB)...\n", filepath.Base(wavPath), sizeKB)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
@@ -1934,7 +1962,13 @@ func transcribeWAV(wavPath string) string {
 		fmt.Printf("  transcribe error: %v\n", err)
 		return ""
 	}
-	return strings.TrimSpace(result.Text)
+	text := strings.TrimSpace(result.Text)
+	if text == "" {
+		fmt.Printf("  transcribe: platform returned empty text for %.1f KB audio\n", sizeKB)
+	} else {
+		fmt.Printf("  transcribe: got %d words\n", len(strings.Fields(text)))
+	}
+	return text
 }
 
 func computeWER(reference, hypothesis string) (wer float64, subs, ins, dels int) {
