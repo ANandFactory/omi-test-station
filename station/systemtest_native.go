@@ -1712,45 +1712,30 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	}
 	fmt.Printf("  [SYNC] Decoded: %d frames → %.1fs\n", decoded, durationS)
 
-	// Trim to capture window for WER — the device records from disconnect
-	// to reconnect (~60-100s), but speech was played right after disconnect.
-	// Take the FIRST 15s of frames (speech starts at frame 0 since SD was
-	// cleared in offline_storage_prep).
-	trimS := 15.0
+	// Skip the AAD tone at the start of the ring buffer — the 2s tone
+	// played before BLE disconnect gets recorded to SD and causes ASR to
+	// return empty text (1kHz clipping confuses the model).
+	// Skip first 5s (250 frames) to bypass tone, take next 20s for WER.
 	werWavPath := wavPath
-	if durationS > trimS+2 {
-		maxFrames := int(trimS / 0.02)
-		if maxFrames > len(frames) {
-			maxFrames = len(frames)
-		}
-		trimmed := frames[:maxFrames]
+	skipS := 5.0
+	captureS := 20.0
+	skipFrames := int(skipS / 0.02)
+	captureFrames := int(captureS / 0.02)
+	if len(frames) > skipFrames+captureFrames {
+		trimmed := frames[skipFrames : skipFrames+captureFrames]
 		werWavPath = filepath.Join(st.runDir, "offline_audio_trimmed.wav")
 		trimResult, _ := DecodeOpusFrames(trimmed, werWavPath)
 		trimDur := 0.0
 		if trimResult != nil {
 			trimDur = trimResult.DurationS
 		}
-		fmt.Printf("  [SYNC] Trimmed for WER: %d frames → %.1fs (from %.1fs)\n", len(trimmed), trimDur, durationS)
-	}
-
-	// Also decode last 15s for comparison — speech may be at tail if
-	// ring buffer has pre-disconnect data
-	if durationS > trimS+2 {
-		tailFrames := int(trimS / 0.02)
-		if tailFrames > len(frames) {
-			tailFrames = len(frames)
-		}
-		tailStart := len(frames) - tailFrames
-		if tailStart < 0 {
-			tailStart = 0
-		}
-		tailPath := filepath.Join(st.runDir, "offline_audio_tail.wav")
-		tailResult, _ := DecodeOpusFrames(frames[tailStart:], tailPath)
-		tailDur := 0.0
-		if tailResult != nil {
-			tailDur = tailResult.DurationS
-		}
-		fmt.Printf("  [SYNC] Tail 15s for debug: %d frames → %.1fs\n", len(frames)-tailStart, tailDur)
+		fmt.Printf("  [SYNC] Trimmed for WER: skip %.0fs, take %d frames → %.1fs (from %.1fs total)\n",
+			skipS, len(trimmed), trimDur, durationS)
+	} else if len(frames) > skipFrames {
+		trimmed := frames[skipFrames:]
+		werWavPath = filepath.Join(st.runDir, "offline_audio_trimmed.wav")
+		DecodeOpusFrames(trimmed, werWavPath)
+		fmt.Printf("  [SYNC] Trimmed for WER: skip %.0fs, take remaining %d frames\n", skipS, len(trimmed))
 	}
 
 	r.Verdict = "PASS"
