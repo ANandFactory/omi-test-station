@@ -941,16 +941,14 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 	audioS := 10
 	collectS := 15
 
-	// Fresh reconnect before audio — GATT handles go stale after the LED
-	// group's disconnect/reconnect cycle, causing silent notification failure.
-	// Python 3.0.29 does this same reconnect at line 1175.
-	// Uses the BLE bridge (bleak WebSocket on localhost) which delivers
-	// notifications at full rate — no ADB bottleneck.
-	if !st.reconnect() {
-		r.Verdict = "FAIL"
-		r.Detail = "BLE reconnect failed before audio test"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
+	// Use standalone bleak subprocess for audio capture on macOS.
+	// The bridge's bleak client retains stale CoreBluetooth CCCD state from
+	// the LED red disconnect/reconnect cycle — notifications silently fail
+	// even though GATT reads work. A fresh Python process creates a new
+	// CoreBluetooth context with no cached notification state.
+	// Python 3.0.29 baseline also uses standalone bleak for audio.
+	if runtime.GOOS == "darwin" && st.deviceName != "" {
+		st.testBLEAudioStreamBleak(t0, r, audioS, collectS)
 		return
 	}
 
@@ -975,84 +973,54 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		}
 	}
 
+	// Non-macOS path: use bridge connection for notifications (Linux)
 	// Read codec ID
 	if codecData, err := st.conn.ReadCharacteristic(AudioCodecUUID); err == nil && len(codecData) > 0 {
 		fmt.Printf("  Audio codec ID: %d\n", codecData[0])
 	}
 
-	// Attempt audio capture with one retry. CoreBluetooth CCCD state can be
-	// stale after LED red's disconnect/reconnect cycle — notifications silently
-	// fail even though GATT reads work. A BT toggle clears the CCCD state.
-	for attempt := 0; attempt < 2; attempt++ {
-		if attempt > 0 {
-			fmt.Println("  Retry: toggling macOS BT to clear CoreBluetooth CCCD state...")
-			if runtime.GOOS == "darwin" {
-				if blueutil, err := exec.LookPath("blueutil"); err == nil {
-					exec.Command(blueutil, "--power", "0").Run()
-					time.Sleep(2 * time.Second)
-					exec.Command(blueutil, "--power", "1").Run()
-					time.Sleep(3 * time.Second)
-				}
-			}
-			if st.ctx.JLink != "" {
-				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
-				KillJLink()
-				time.Sleep(3 * time.Second)
-			}
-			if !st.reconnect() {
-				continue
-			}
-			frames = frames[:0]
-			timestamps = timestamps[:0]
-			startTime = time.Now()
-		}
+	err := st.conn.EnableNotifications(AudioDataUUID, notifyHandler)
+	if err != nil {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Enable notifications failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
 
-		err := st.conn.EnableNotifications(AudioDataUUID, notifyHandler)
-		if err != nil {
-			fmt.Printf("  BLE notification subscribe failed: %v\n", err)
-			continue
-		}
-
-		// Play speech — conversational audio naturally wakes AAD
-		var player *AudioPlayer
-		if st.audio != nil {
-			speechWAV := findSpeechWAV()
-			if speechWAV != "" {
-				wavData, _ := os.ReadFile(speechWAV)
-				if len(wavData) > 0 {
-					p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
-					if err == nil {
-						player = p
-					}
+	var player *AudioPlayer
+	if st.audio != nil {
+		speechWAV := findSpeechWAV()
+		if speechWAV != "" {
+			wavData, _ := os.ReadFile(speechWAV)
+			if len(wavData) > 0 {
+				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+				if err == nil {
+					player = p
 				}
 			}
 		}
+	}
 
-		wakeT0 := time.Now()
-		wakeTimeout := 10 * time.Second
-		for time.Since(wakeT0) < wakeTimeout && len(frames) == 0 {
-			time.Sleep(200 * time.Millisecond)
-		}
+	wakeT0 := time.Now()
+	wakeTimeout := 10 * time.Second
+	for time.Since(wakeT0) < wakeTimeout && len(frames) == 0 {
+		time.Sleep(200 * time.Millisecond)
+	}
+	if len(frames) > 0 {
+		fmt.Printf("  AAD wake: first frame after %.1fs\n", time.Since(wakeT0).Seconds())
+		frames = frames[:0]
+		timestamps = timestamps[:0]
+		startTime = time.Now()
+	} else {
+		fmt.Printf("  WARNING: No frames after %ds — capturing anyway\n", int(wakeTimeout.Seconds()))
+	}
 
-		if len(frames) > 0 {
-			fmt.Printf("  AAD wake: first frame after %.1fs\n", time.Since(wakeT0).Seconds())
-			frames = frames[:0]
-			timestamps = timestamps[:0]
-			startTime = time.Now()
-			fmt.Printf("  Capturing %ds (%ds audio + %ds buffer)...\n",
-				collectS, audioS, collectS-audioS)
-			time.Sleep(time.Duration(collectS) * time.Second)
-			if player != nil {
-				player.Stop()
-			}
-			break
-		}
-
-		// 0 frames — stop speech, will retry with BT toggle
-		if player != nil {
-			player.Stop()
-		}
-		fmt.Printf("  Attempt %d: 0 frames after %ds wake gate\n", attempt+1, int(wakeTimeout.Seconds()))
+	fmt.Printf("  Capturing %ds (%ds audio + %ds buffer)...\n",
+		collectS, audioS, collectS-audioS)
+	time.Sleep(time.Duration(collectS) * time.Second)
+	if player != nil {
+		player.Stop()
 	}
 	time.Sleep(2 * time.Second)
 
@@ -1126,21 +1094,28 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, audioS, collectS int) {
 	fmt.Println("  Using bleak/CoreBluetooth for audio capture (bypassing companion)")
 
-	// Disconnect companion BLE so device can accept bleak connection
+	// Disconnect bridge BLE so device can accept standalone bleak connection
 	if st.conn != nil {
 		st.conn.Disconnect()
 		st.conn = nil
 		time.Sleep(1 * time.Second)
 	}
 
-	// Reset device to start fresh 20s advertising window for bleak scan.
-	// After LED red's BT toggle, CoreBluetooth cache is cleared — a fresh
-	// advertising burst ensures bleak can discover the device by name.
+	// Full CoreBluetooth reset: toggle BT to clear all cached peripheral and
+	// CCCD state, then reset device for fresh advertising. The standalone
+	// bleak subprocess starts with a completely new CoreBluetooth context.
+	if blueutil, err := exec.LookPath("blueutil"); err == nil {
+		fmt.Println("  Toggling macOS BT to clear CoreBluetooth cache...")
+		exec.Command(blueutil, "--power", "0").Run()
+		time.Sleep(2 * time.Second)
+		exec.Command(blueutil, "--power", "1").Run()
+		time.Sleep(3 * time.Second)
+	}
 	if st.ctx.JLink != "" {
-		fmt.Println("  Resetting device for fresh advertising (bleak scan)...")
+		fmt.Println("  Resetting device for fresh advertising...")
 		RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
 		KillJLink()
-		time.Sleep(3 * time.Second)
+		time.Sleep(5 * time.Second)
 	}
 
 	// bleakCaptureAudio prints "READY" to stdout when subscribed.
