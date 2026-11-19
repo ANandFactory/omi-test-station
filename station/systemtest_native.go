@@ -1101,20 +1101,14 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		time.Sleep(1 * time.Second)
 	}
 
-	// Full CoreBluetooth reset: toggle BT to clear all cached peripheral and
-	// CCCD state, then reset device for fresh advertising. The standalone
-	// bleak subprocess starts with a completely new CoreBluetooth context.
+	// Clear CoreBluetooth cache so standalone bleak gets a fresh context.
+	// No device reset — device is already advertising after LED red disconnect,
+	// and a J-Link reset clears AAD state needed for offline recording.
 	if blueutil, err := exec.LookPath("blueutil"); err == nil {
 		fmt.Println("  Toggling macOS BT to clear CoreBluetooth cache...")
 		exec.Command(blueutil, "--power", "0").Run()
 		time.Sleep(2 * time.Second)
 		exec.Command(blueutil, "--power", "1").Run()
-		time.Sleep(3 * time.Second)
-	}
-	if st.ctx.JLink != "" {
-		fmt.Println("  Resetting device for fresh advertising...")
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
-		KillJLink()
 		time.Sleep(5 * time.Second)
 	}
 
