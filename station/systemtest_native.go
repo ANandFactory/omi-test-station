@@ -276,6 +276,26 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		fmt.Println("\n[10/13] Offline Storage Prep")
 		st.testOfflineStoragePrep()
 
+		// AAD keep-alive: play a 2s tone BEFORE disconnecting BLE.
+		// After ~35s silence (LED red + reconnect + SD clear), AAD enters
+		// hardware sleep and powers off SD via sd_request_power(false).
+		// This tone wakes AAD and keeps SD powered for offline recording.
+		exec.Command("osascript", "-e", "set volume output volume 100").Run()
+		if st.audio != nil {
+			toneWAV := findAADWakeTone()
+			if toneWAV != "" {
+				wavData, _ := os.ReadFile(toneWAV)
+				if len(wavData) > 0 {
+					fmt.Println("  AAD keep-alive burst (2s tone — powers on SD card)...")
+					p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
+					if err == nil {
+						time.Sleep(2500 * time.Millisecond)
+						p.Stop()
+					}
+				}
+			}
+		}
+
 		// Disconnect ALL radios — device enters offline recording mode
 		fmt.Println("\n  Full BLE disconnect...")
 		if st.conn != nil {

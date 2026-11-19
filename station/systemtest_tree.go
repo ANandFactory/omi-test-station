@@ -219,8 +219,23 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 					},
 					{
 						ID:   "offline_disconnect",
-						Name: "Radio Disconnect",
+						Name: "AAD Wake + Radio Disconnect",
 						Run: func(nc *NodeCtx) {
+							exec.Command("osascript", "-e", "set volume output volume 100").Run()
+							if st.audio != nil {
+								toneWAV := findAADWakeTone()
+								if toneWAV != "" {
+									wavData, _ := os.ReadFile(toneWAV)
+									if len(wavData) > 0 {
+										fmt.Println("  AAD keep-alive burst (2s tone — powers on SD card)...")
+										p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
+										if err == nil {
+											time.Sleep(2500 * time.Millisecond)
+											p.Stop()
+										}
+									}
+								}
+							}
 							fmt.Println("\n  Full BLE disconnect...")
 							if st.conn != nil {
 								st.conn.Disconnect()
