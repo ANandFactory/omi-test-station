@@ -191,6 +191,7 @@ APPROTECT-safe nRF5340 flash:
 | File | Contents | Who edits |
 |------|----------|-----------|
 | `config.yaml` | Unified config: station, instruments, calibration, run, platform (programs, stations, AI), build (phases, companion) | Dev (bump versions on release), Platform ops (program IDs, stations) |
+| `docs/ble-protocol.md` | Omi CV1 BLE protocol spec — all 12 services, online/offline audio paths, ring buffer sync, AAD, connection lifecycle. Line-by-line firmware source citations. Source of truth for system tests. | Dev (update on FW version bump) |
 
 ## Formatting
 
