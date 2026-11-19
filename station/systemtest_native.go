@@ -2203,9 +2203,20 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	time.Sleep(25 * time.Second)
 	otaToggleMacBLE()
 
-	// Step 6: Verify hash changed
+	// Step 6: Verify hash changed (retry if swap not yet complete)
 	t0 = time.Now()
-	postHash := mcumgrSlot0Hash(peerName)
+	var postHash string
+	for hashAttempt := 1; hashAttempt <= 3; hashAttempt++ {
+		postHash = mcumgrSlot0Hash(peerName)
+		if postHash != "" && postHash != preHash {
+			break
+		}
+		if hashAttempt < 3 {
+			fmt.Printf("  [OTA] Hash unchanged (attempt %d/3), waiting 10s for MCUboot swap...\n", hashAttempt)
+			time.Sleep(10 * time.Second)
+			otaToggleMacBLE()
+		}
+	}
 	dur = int(time.Since(t0).Milliseconds())
 	rebootSec := round1(float64(dur) / 1000.0)
 	hashChanged := preHash != "" && postHash != "" && preHash != postHash
