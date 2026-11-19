@@ -920,11 +920,16 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 	audioS := 10
 	collectS := 15
 
-	// On macOS, use bleak/CoreBluetooth directly for audio capture.
-	// The companion's Android BLE → ADB → WebSocket path drops ~70% of notifications.
-	// CoreBluetooth delivers all frames reliably (853 vs 250 baseline gap).
-	if runtime.GOOS == "darwin" && st.deviceName != "" {
-		st.testBLEAudioStreamBleak(t0, r, audioS, collectS)
+	// Fresh reconnect before audio — GATT handles go stale after the LED
+	// group's disconnect/reconnect cycle, causing silent notification failure.
+	// Python 3.0.29 does this same reconnect at line 1175.
+	// Uses the BLE bridge (bleak WebSocket on localhost) which delivers
+	// notifications at full rate — no ADB bottleneck.
+	if !st.reconnect() {
+		r.Verdict = "FAIL"
+		r.Detail = "BLE reconnect failed before audio test"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
 		return
 	}
 
@@ -1090,6 +1095,16 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		st.conn.Disconnect()
 		st.conn = nil
 		time.Sleep(1 * time.Second)
+	}
+
+	// Reset device to start fresh 20s advertising window for bleak scan.
+	// After LED red's BT toggle, CoreBluetooth cache is cleared — a fresh
+	// advertising burst ensures bleak can discover the device by name.
+	if st.ctx.JLink != "" {
+		fmt.Println("  Resetting device for fresh advertising (bleak scan)...")
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		KillJLink()
+		time.Sleep(3 * time.Second)
 	}
 
 	// bleakCaptureAudio prints "READY" to stdout when subscribed.
@@ -2227,19 +2242,15 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		return results
 	}
 
-	// Step 5: Reset and wait for MCUboot
+	// Step 5: Reset and wait for MCUboot swap
+	// Use mcumgr reset only — a J-Link hard reset here would trigger a SECOND
+	// reboot, and since we used "image test" (not "image confirm"), MCUboot
+	// reverts the swap on the second boot because the mock firmware doesn't
+	// call boot_write_img_confirmed().
 	fmt.Println("  [OTA] Triggering MCUboot reset via mcumgr...")
 	mcumgrCmd(peerName, "reset")
-	time.Sleep(3 * time.Second)
-
-	// J-Link hard reset as backup — mcumgr BLE reset may not reach device
-	if ctx.JLink != "" {
-		fmt.Println("  [OTA] J-Link hard reset for MCUboot swap...")
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
-		KillJLink()
-	}
-	fmt.Println("  Waiting 25s for MCUboot + reboot...")
-	time.Sleep(25 * time.Second)
+	fmt.Println("  Waiting 30s for MCUboot swap + reboot...")
+	time.Sleep(30 * time.Second)
 	otaToggleMacBLE()
 
 	// Step 6: Verify hash changed (retry if swap not yet complete)
@@ -2419,10 +2430,11 @@ import asyncio, sys
 from bleak import BleakScanner, BleakClient
 DIS_FW = '00002a26-0000-1000-8000-00805f9b34fb'
 async def go():
-    devs = await BleakScanner.discover(timeout=10)
-    for d in devs:
-        if d.name == %q:
-            async with BleakClient(d) as c:
+    discovered = await BleakScanner.discover(timeout=10, return_adv=True)
+    for addr, (device, adv_data) in discovered.items():
+        name = adv_data.local_name or device.name or ''
+        if name == %q:
+            async with BleakClient(device) as c:
                 v = await c.read_gatt_char(DIS_FW)
                 print(v.decode().strip())
                 return
@@ -2458,11 +2470,12 @@ COLLECT = %d
 OUT = %q
 
 async def capture():
-    devs = await BleakScanner.discover(timeout=10)
+    discovered = await BleakScanner.discover(timeout=10, return_adv=True)
     target = None
-    for d in devs:
-        if d.name == DEVICE:
-            target = d
+    for addr, (device, adv_data) in discovered.items():
+        name = adv_data.local_name or device.name or ''
+        if name == DEVICE:
+            target = device
             break
     if not target:
         print("NOTFOUND", file=sys.stderr)
