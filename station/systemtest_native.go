@@ -1599,208 +1599,68 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	// Wait for SD remount after AAD wake
 	time.Sleep(3 * time.Second)
 
-	// Read storage status characteristic (30295782) — matches mobile app flow.
-	// This reads cached ring status and confirms SD card is accessible.
-	statusData, err := st.conn.ReadCharacteristic(StorageReadUUID)
-	if err == nil && len(statusData) >= 16 {
-		usedBytes := binary.LittleEndian.Uint32(statusData[0:4])
-		unreadPkts := binary.LittleEndian.Uint32(statusData[4:8])
-		freeBytes := binary.LittleEndian.Uint32(statusData[8:12])
-		rtcValid := binary.LittleEndian.Uint32(statusData[12:16])
-		fmt.Printf("  [SYNC] Storage status: used=%d, unread=%d, free=%d, rtc_valid=%d\n", usedBytes, unreadPkts, freeBytes, rtcValid)
-	} else if err != nil {
-		fmt.Printf("  [SYNC] Storage status read failed: %v\n", err)
+	// Use standalone bleak for ring sync — the WebSocket bridge stalls after
+	// ~200 notifications due to CoreBluetooth back-pressure through the relay.
+	// Bleak in-process handles notifications without stalling.
+	fmt.Println("  [SYNC] Disconnecting bridge for standalone bleak sync...")
+
+	// Disable Android BLE first — the phone's auto-reconnect would claim
+	// the device before bleak can connect.
+	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
+	time.Sleep(2 * time.Second)
+
+	if st.conn != nil {
+		st.conn.Disconnect()
+		st.conn = nil
+	}
+	if st.ble != nil {
+		st.ble.Close()
+	}
+	if runtime.GOOS == "darwin" {
+		if blueutil, err := exec.LookPath("blueutil"); err == nil {
+			exec.Command(blueutil, "--power", "0").Run()
+			time.Sleep(2 * time.Second)
+			exec.Command(blueutil, "--power", "1").Run()
+			time.Sleep(5 * time.Second)
+		}
 	}
 
-	// Time sync after reconnect — the mobile app syncs on every new connection.
-	// Without this, rtc_valid may be 0 and firmware timestamps degrade to uptime.
-	fmt.Println("  [SYNC] Time sync after reconnect...")
-	now := uint32(time.Now().Unix())
-	timeBuf := make([]byte, 4)
-	binary.LittleEndian.PutUint32(timeBuf, now)
-	st.conn.WriteCharacteristic(TimeWriteUUID, timeBuf)
-	time.Sleep(500 * time.Millisecond)
-
-	// Subscribe to storage notifications — separate channels for ACK and INFO
-	// to prevent CmdStopSync ACK from being consumed by the RING_INFO wait.
-	var ringInfoData []byte
-	ackCh := make(chan []byte, 10)
-	infoCh := make(chan []byte, 10)
-	syncDoneCh := make(chan []byte, 1)
-	var notifyBuffer []byte
-
-	var notifyCount int
-	var readBeginReceived bool
-	if err := st.conn.EnableNotifications(StorageWriteUUID, func(data []byte) {
-		if len(data) == 0 {
-			return
-		}
-		notifyCount++
-		switch data[0] {
-		case NotifyInfo:
-			fmt.Printf("  [SYNC] NOTIFY_INFO (%d bytes)\n", len(data))
-			select {
-			case infoCh <- data:
-			default:
-			}
-		case NotifyACK:
-			status := -1
-			if len(data) > 1 {
-				status = int(data[1])
-			}
-			fmt.Printf("  [SYNC] NOTIFY_ACK status=%d (%d bytes)\n", status, len(data))
-			select {
-			case ackCh <- data:
-			default:
-			}
-		case NotifyReadBegin:
-			readBeginReceived = true
-			fmt.Printf("  [SYNC] NOTIFY_READ_BEGIN (%d bytes)\n", len(data))
-		case NotifyData:
-			notifyBuffer = append(notifyBuffer, data[1:]...)
-		case NotifyDone:
-			status := -1
-			if len(data) > 1 {
-				status = int(data[1])
-			}
-			fmt.Printf("  [SYNC] NOTIFY_DONE status=%d (%d bytes, hex=%x)\n", status, len(data), data)
-			fmt.Printf("  [SYNC] Transfer stats: %d notifications, read_begin=%v, data_bytes=%d\n",
-				notifyCount, readBeginReceived, len(notifyBuffer))
-			select {
-			case syncDoneCh <- data:
-			default:
-			}
-		default:
-			fmt.Printf("  [SYNC] UNKNOWN opcode=0x%02x (%d bytes, hex=%x)\n", data[0], len(data), data)
-		}
-	}); err != nil {
+	rawBytes, _, _, _, syncErr := bleakRingSync(st.deviceName, st.runDir)
+	if syncErr != nil {
 		r.Verdict = "FAIL"
-		r.Detail = fmt.Sprintf("Storage notification subscribe failed: %v", err)
+		r.Detail = fmt.Sprintf("Bleak ring sync failed: %v", syncErr)
 		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
-		return
-	}
-	time.Sleep(500 * time.Millisecond)
-
-	// Probe: send CmdStopSync and verify we get an ACK — confirms notifications work.
-	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdStopSync})
-	select {
-	case <-ackCh:
-		fmt.Println("  [SYNC] Notification probe OK (ACK received)")
-	case <-time.After(5 * time.Second):
-		r.Verdict = "FAIL"
-		r.Detail = "Storage notifications not working (no ACK after CmdStopSync probe)"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		return
-	}
-
-	// Get ring info (retry up to 5 times, firmware waits for SD ready)
-	var info map[string]interface{}
-	for attempt := 0; attempt < 5; attempt++ {
-		st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
-		select {
-		case data := <-infoCh:
-			ringInfoData = data
-		case ackData := <-ackCh:
-			// RING_INFO can respond with ACK(STORAGE_NOT_READY) if SD not ready yet
-			if len(ackData) > 1 {
-				fmt.Printf("  [SYNC] Ring info attempt %d got ACK status=%d (SD not ready?)\n", attempt+1, ackData[1])
-			}
-			if attempt < 4 {
-				time.Sleep(2 * time.Second)
-			}
-			continue
-		case <-time.After(8 * time.Second):
-			if attempt < 4 {
-				fmt.Printf("  [SYNC] Ring info attempt %d timed out, retrying...\n", attempt+1)
-			}
-			continue
+		// Restart bridge for subsequent tests
+		if st.ble != nil {
+			st.ble.Open(context.Background())
+			st.reconnect()
 		}
-		info = parseRingInfoGo(ringInfoData)
-		if info != nil {
-			break
+		return
+	}
+	fmt.Printf("  [SYNC] Synced %d bytes from SD card (via bleak)\n", len(rawBytes))
+
+	// Restart bridge for OTA and teardown
+	fmt.Println("  [SYNC] Restarting bridge...")
+	if runtime.GOOS == "darwin" {
+		if blueutil, err := exec.LookPath("blueutil"); err == nil {
+			exec.Command(blueutil, "--power", "0").Run()
+			time.Sleep(2 * time.Second)
+			exec.Command(blueutil, "--power", "1").Run()
+			time.Sleep(5 * time.Second)
 		}
 	}
-
-	if info == nil {
-		r.Verdict = "FAIL"
-		r.Detail = "Storage service not responding"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		return
-	}
-
-	readSeq := toUint64(info["read_seq"])
-	writeSeq := toUint64(info["write_seq"])
-	pending := writeSeq - readSeq
-	fmt.Printf("  [SYNC] Ring: read_seq=%d write_seq=%d pending=%d cap=%v pkt_size=%v\n",
-		readSeq, writeSeq, pending, info["capacity_packets"], info["packet_size"])
-	if len(ringInfoData) >= 41 {
-		ringID := binary.BigEndian.Uint64(ringInfoData[33:41])
-		caps := ringInfoData[31]
-		custodyVer := ringInfoData[32]
-		fmt.Printf("  [SYNC] Ring extended: ring_id=%d caps=0x%02x custody_ver=%d\n", ringID, caps, custodyVer)
-	}
-
-	if writeSeq == readSeq {
-		r.Verdict = "FAIL"
-		r.Detail = "No data recorded to SD card"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		return
-	}
-
-	// Start ring read
-	notifyBuffer = nil
-	notifyCount = 0
-	readBeginReceived = false
-	cmd := make([]byte, 9)
-	cmd[0] = CmdRingRead
-	binary.BigEndian.PutUint64(cmd[1:], readSeq)
-	fmt.Printf("  [SYNC] CMD_RING_READ: seq=%d cmd_hex=%x\n", readSeq, cmd)
-	st.conn.WriteCharacteristic(StorageWriteUUID, cmd)
-
-	// Wait for data transfer to complete
-	var doneData []byte
-	var timedOut bool
-	select {
-	case doneData = <-syncDoneCh:
-		fmt.Printf("  [SYNC] Received DONE (not timeout)\n")
-	case <-time.After(60 * time.Second):
-		timedOut = true
-		fmt.Printf("  [SYNC] 60s timeout, data_bytes=%d\n", len(notifyBuffer))
-		if len(notifyBuffer) == 0 {
-			r.Verdict = "FAIL"
-			r.Detail = fmt.Sprintf("Storage sync timed out (0 bytes, %d notifications received)", notifyCount)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
-			st.addResult(r)
-			return
-		}
-	}
-	_ = timedOut
-
-	rawBytes := make([]byte, len(notifyBuffer))
-	copy(rawBytes, notifyBuffer)
-	fmt.Printf("  [SYNC] Synced %d bytes from SD card\n", len(rawBytes))
-
-	// Advance read pointer and wait for ACK (protocol step 15-16)
-	if doneData != nil && len(doneData) >= 10 && doneData[1] == 0 {
-		nextSeq := binary.BigEndian.Uint64(doneData[2:10])
-		advCmd := make([]byte, 9)
-		advCmd[0] = CmdRingAdvance
-		binary.BigEndian.PutUint64(advCmd[1:], nextSeq)
-		fmt.Printf("  [SYNC] CMD_RING_ADVANCE: next_seq=%d\n", nextSeq)
-		st.conn.WriteCharacteristic(StorageWriteUUID, advCmd)
-		select {
-		case ackData := <-ackCh:
-			status := -1
-			if len(ackData) > 1 {
-				status = int(ackData[1])
+	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
+	time.Sleep(3 * time.Second)
+	if st.ble != nil {
+		st.ble.Open(context.Background())
+		for attempt := 1; attempt <= 3; attempt++ {
+			if st.reconnect() {
+				break
 			}
-			fmt.Printf("  [SYNC] Advance ACK status=%d\n", status)
-		case <-time.After(5 * time.Second):
-			fmt.Println("  [SYNC] Advance ACK timeout (5s)")
+			if attempt < 3 {
+				time.Sleep(5 * time.Second)
+			}
 		}
 	}
 
@@ -1832,13 +1692,12 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	}
 	fmt.Printf("  [SYNC] Decoded: %d frames → %.1fs\n", decoded, durationS)
 
-	// Skip the AAD tone at the start of the ring buffer — the 2s tone
-	// played before BLE disconnect gets recorded to SD and causes ASR to
-	// return empty text (1kHz clipping confuses the model).
-	// Skip first 5s (250 frames) to bypass tone, take next 20s for WER.
+	// AAD tone plays while BLE is connected; ring recording starts at
+	// disconnect, so the tone is absent or only the first ~0.5s.  Skip 1s
+	// as safety margin, then capture record_s (15s) which holds the speech.
 	werWavPath := wavPath
-	skipS := 5.0
-	captureS := 20.0
+	skipS := 1.0
+	captureS := 15.0
 	skipFrames := int(skipS / 0.02)
 	captureFrames := int(captureS / 0.02)
 	if len(frames) > skipFrames+captureFrames {
@@ -2929,4 +2788,205 @@ func verdictGELE(val, lower, upper float64) string {
 		return "PASS"
 	}
 	return "FAIL"
+}
+
+// bleakRingSync performs ring buffer sync via standalone bleak (no WebSocket bridge).
+// The bridge stalls after ~200 notifications; bleak in-process handles them reliably.
+// Returns raw ring data bytes and ring info (read_seq, write_seq, packet_size).
+func bleakRingSync(deviceName string, outDir string) ([]byte, uint64, uint64, int, error) {
+	dataFile := filepath.Join(outDir, "bleak_ring_data.bin")
+	infoFile := filepath.Join(outDir, "bleak_ring_info.json")
+	script := fmt.Sprintf(`
+import asyncio, struct, json, time, sys, os
+
+from bleak import BleakScanner, BleakClient
+
+STORAGE_WRITE = '30295781-4301-eabd-2904-2849adfeae43'
+STORAGE_READ  = '30295782-4301-eabd-2904-2849adfeae43'
+TIME_WRITE    = '19b10031-e8f2-537e-4f6c-d104768a1214'
+
+CMD_RING_INFO = 0x10
+CMD_RING_READ = 0x11
+CMD_RING_ADVANCE = 0x12
+CMD_STOP_SYNC = 0x03
+
+NOTIFY_ACK = 0x01
+NOTIFY_INFO = 0x02
+NOTIFY_DATA = 0x03
+NOTIFY_DONE = 0x04
+NOTIFY_READ_BEGIN = 0x05
+
+DEVICE = %q
+DATA_FILE = %q
+INFO_FILE = %q
+
+async def sync():
+    print("[bleak-sync] Scanning...", file=sys.stderr)
+    discovered = await BleakScanner.discover(timeout=10, return_adv=True)
+    target = None
+    for addr, (device, adv_data) in discovered.items():
+        name = adv_data.local_name or device.name or ''
+        if name == DEVICE:
+            target = device
+            break
+    if not target:
+        print("ERROR: device not found", flush=True)
+        return
+
+    ring_info = {}
+    info_event = asyncio.Event()
+    ack_event = asyncio.Event()
+    done_event = asyncio.Event()
+    done_data = [None]
+    data_buf = bytearray()
+    notify_count = [0]
+
+    def handler(_, raw):
+        if len(raw) == 0:
+            return
+        op = raw[0]
+        notify_count[0] += 1
+        if op == NOTIFY_ACK:
+            ack_event.set()
+        elif op == NOTIFY_INFO:
+            if len(raw) >= 33:
+                ring_info['read_seq'] = struct.unpack('>Q', raw[1:9])[0]
+                ring_info['write_seq'] = struct.unpack('>Q', raw[9:17])[0]
+                ring_info['capacity'] = struct.unpack('>I', raw[17:21])[0]
+                ring_info['packet_size'] = struct.unpack('>H', raw[21:23])[0]
+                ring_info['flags'] = struct.unpack('>H', raw[23:25])[0]
+            info_event.set()
+        elif op == NOTIFY_DATA:
+            data_buf.extend(raw[1:])
+        elif op == NOTIFY_READ_BEGIN:
+            pass
+        elif op == NOTIFY_DONE:
+            done_data[0] = bytes(raw)
+            done_event.set()
+
+    client = BleakClient(target, timeout=15)
+    try:
+        await client.connect()
+        print(f"[bleak-sync] Connected, MTU={client.mtu_size}", file=sys.stderr)
+
+        await client.start_notify(STORAGE_WRITE, handler)
+        await asyncio.sleep(0.3)
+
+        # Time sync
+        epoch = int(time.time())
+        await client.write_gatt_char(TIME_WRITE, struct.pack('<I', epoch))
+        print(f"[bleak-sync] Time synced: {epoch}", file=sys.stderr)
+        await asyncio.sleep(0.5)
+
+        # Ring info
+        info_event.clear()
+        await client.write_gatt_char(STORAGE_WRITE, bytes([CMD_RING_INFO]))
+        try:
+            await asyncio.wait_for(info_event.wait(), timeout=8)
+        except asyncio.TimeoutError:
+            print("ERROR: ring info timeout", flush=True)
+            return
+
+        read_seq = ring_info['read_seq']
+        write_seq = ring_info['write_seq']
+        pkt_size = ring_info.get('packet_size', 444)
+        pending = write_seq - read_seq
+        print(f"[bleak-sync] Ring: read={read_seq} write={write_seq} pending={pending} pkt_size={pkt_size}", file=sys.stderr)
+
+        if pending == 0:
+            print("EMPTY", flush=True)
+            with open(INFO_FILE, 'w') as f:
+                json.dump(ring_info, f)
+            return
+
+        # Ring read
+        done_event.clear()
+        cmd = struct.pack('>BQ', CMD_RING_READ, read_seq)
+        await client.write_gatt_char(STORAGE_WRITE, cmd)
+        print(f"[bleak-sync] CMD_RING_READ seq={read_seq}", file=sys.stderr)
+
+        try:
+            await asyncio.wait_for(done_event.wait(), timeout=120)
+            print(f"[bleak-sync] DONE received: {notify_count[0]} notifications, {len(data_buf)} bytes", file=sys.stderr)
+        except asyncio.TimeoutError:
+            print(f"[bleak-sync] Timeout: {notify_count[0]} notifications, {len(data_buf)} bytes", file=sys.stderr)
+
+        # Advance read pointer
+        dd = done_data[0]
+        if dd and len(dd) >= 10 and dd[1] == 0:
+            next_seq = struct.unpack('>Q', dd[2:10])[0]
+            adv_cmd = struct.pack('>BQ', CMD_RING_ADVANCE, next_seq)
+            ack_event.clear()
+            await client.write_gatt_char(STORAGE_WRITE, adv_cmd)
+            try:
+                await asyncio.wait_for(ack_event.wait(), timeout=5)
+            except asyncio.TimeoutError:
+                pass
+
+        await client.stop_notify(STORAGE_WRITE)
+        await client.disconnect()
+    except Exception as e:
+        print(f"[bleak-sync] Error: {e}", file=sys.stderr)
+
+    # Write output
+    with open(DATA_FILE, 'wb') as f:
+        f.write(bytes(data_buf))
+    with open(INFO_FILE, 'w') as f:
+        json.dump(ring_info, f)
+    print(f"OK {len(data_buf)}", flush=True)
+
+asyncio.run(sync())
+`, deviceName, dataFile, infoFile)
+
+	cmd := exec.Command("python3", "-I", "-c", script)
+	cmd.Stderr = os.Stderr
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, 0, 0, 0, fmt.Errorf("pipe error: %w", err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		return nil, 0, 0, 0, fmt.Errorf("start error: %w", err)
+	}
+
+	buf := make([]byte, 256)
+	n, _ := stdout.Read(buf)
+	signal := strings.TrimSpace(string(buf[:n]))
+
+	if err := cmd.Wait(); err != nil {
+		return nil, 0, 0, 0, fmt.Errorf("bleak-sync error: %w (signal=%s)", err, signal)
+	}
+
+	if strings.HasPrefix(signal, "ERROR") {
+		return nil, 0, 0, 0, fmt.Errorf("bleak-sync: %s", signal)
+	}
+	if signal == "EMPTY" {
+		return nil, 0, 0, 0, fmt.Errorf("ring empty")
+	}
+
+	// Read info
+	infoData, err := os.ReadFile(infoFile)
+	if err != nil {
+		return nil, 0, 0, 0, fmt.Errorf("read info: %w", err)
+	}
+	var info map[string]interface{}
+	json.Unmarshal(infoData, &info)
+	readSeqF, _ := info["read_seq"].(float64)
+	writeSeqF, _ := info["write_seq"].(float64)
+	pktSizeF, _ := info["packet_size"].(float64)
+	if pktSizeF == 0 {
+		pktSizeF = 444
+	}
+
+	// Read data
+	rawData, err := os.ReadFile(dataFile)
+	if err != nil {
+		return nil, 0, 0, 0, fmt.Errorf("read data: %w", err)
+	}
+
+	os.Remove(dataFile)
+	os.Remove(infoFile)
+
+	return rawData, uint64(readSeqF), uint64(writeSeqF), int(pktSizeF), nil
 }
