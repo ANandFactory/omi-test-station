@@ -297,7 +297,11 @@ func (ctx *RunContext) CreateRunDir(phaseID string) error {
 	if phaseID == "fct" {
 		prefix = ""
 	}
-	ctx.RunID = fmt.Sprintf("%s%s_%s", prefix, strings.ToUpper(strings.ReplaceAll(ctx.DutID, " ", "-")), tsStr)
+	dutLabel := ctx.DutID
+	if ctx.Identity != nil && ctx.Identity.Serial != "" {
+		dutLabel = ctx.Identity.Serial
+	}
+	ctx.RunID = fmt.Sprintf("%s%s_%s", prefix, strings.ToUpper(strings.ReplaceAll(dutLabel, " ", "-")), tsStr)
 	outDir := ctx.OutputDir
 	if !filepath.IsAbs(outDir) {
 		if abs, err := filepath.Abs(outDir); err == nil {
