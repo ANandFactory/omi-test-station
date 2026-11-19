@@ -17,6 +17,23 @@ import (
 	"time"
 )
 
+func shouldRunGroup(ctx *RunContext, group string) bool {
+	if len(ctx.OnlyGroups) > 0 {
+		for _, g := range ctx.OnlyGroups {
+			if g == group {
+				return true
+			}
+		}
+		return false
+	}
+	for _, g := range ctx.SkipGroups {
+		if g == group {
+			return false
+		}
+	}
+	return true
+}
+
 func ExtractEmbedFS(fsys embed.FS, prefix, destDir string) error {
 	return fs.WalkDir(fsys, prefix, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -337,13 +354,17 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	writeNativeResults(runDir, testResults, meta)
 	fmt.Println()
 
-	fmt.Println("--- [3/3] OTA Test (golden-base → mock) ---")
-	otaResults := RunNativeOTATest(ctx, workspace, meta["fw_version"])
-	allResults = append(allResults, otaResults...)
-	if len(otaResults) > 0 && otaResults[0].Group != "" {
-		meta["ota_group"] = otaResults[0].Group
+	if shouldRunGroup(ctx, "ota") {
+		fmt.Println("--- [3/3] OTA Test (golden-base → mock) ---")
+		otaResults := RunNativeOTATest(ctx, workspace, meta["fw_version"])
+		allResults = append(allResults, otaResults...)
+		if len(otaResults) > 0 && otaResults[0].Group != "" {
+			meta["ota_group"] = otaResults[0].Group
+		}
+		fmt.Println()
+	} else {
+		fmt.Println("--- [3/3] OTA Test — SKIPPED (--only/--skip) ---")
 	}
-	fmt.Println()
 
 	fmt.Println("Generating artifact checksums...")
 	t0arch := time.Now()

@@ -266,6 +266,13 @@ func ConfigToRunContext(fs *pflag.FlagSet) *RunContext {
 
 	ctx.Instruments, ctx.VisionCalibration = buildInstrumentsFromConfig(cfg)
 
+	if only, _ := fs.GetString("only"); only != "" {
+		ctx.OnlyGroups = strings.Split(only, ",")
+	}
+	if skip, _ := fs.GetString("skip"); skip != "" {
+		ctx.SkipGroups = strings.Split(skip, ",")
+	}
+
 	return ctx
 }
 

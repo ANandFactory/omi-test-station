@@ -62,6 +62,16 @@ var productionBLENames = map[string]bool{"Omi": true, "Omi CV1": true}
 
 var referenceKeywords = []string{"goal", "personal computers", "proud", "family", "friends", "ship"}
 
+// Test group names for --only / --skip filtering
+var validTestGroups = map[string]bool{
+	"ble":     true, // BLE scan, connect, GATT, DIS, battery
+	"time":    true, // Time sync
+	"led":     true, // LED blue + LED red
+	"online":  true, // Online audio stream + WER
+	"offline": true, // Offline storage prep, recording, sync + WER
+	"ota":     true, // OTA firmware update
+}
+
 type NativeSystemTest struct {
 	ctx          *RunContext
 	runDir       string
@@ -79,6 +89,10 @@ type NativeSystemTest struct {
 	results      []TestResult
 	artifacts    []string
 	meta         map[string]string
+}
+
+func (st *NativeSystemTest) shouldRun(group string) bool {
+	return shouldRunGroup(st.ctx, group)
 }
 
 // RunNativeSystemTest executes the full system test suite in Go.
@@ -110,6 +124,12 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 
 	fmt.Println("=" + strings.Repeat("=", 59))
 	fmt.Println("System Test Run (Go native)")
+	if len(ctx.OnlyGroups) > 0 {
+		fmt.Printf("  --only: %s\n", strings.Join(ctx.OnlyGroups, ","))
+	}
+	if len(ctx.SkipGroups) > 0 {
+		fmt.Printf("  --skip: %s\n", strings.Join(ctx.SkipGroups, ","))
+	}
 	fmt.Println("=" + strings.Repeat("=", 59))
 
 	// Phase 1: Boot log
@@ -171,125 +191,126 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		time.Sleep(5 * time.Second)
 	}
 
-	// Phase 2: BLE scan + connect
+	// BLE scan + connect — always runs (required setup for all groups)
 	fmt.Println("\n[2/13] BLE Advertising + Connect")
 	st.testBLEAdvertising()
 
 	fmt.Println("\n[3/13] GATT Service Discovery")
 	st.testGATTDiscovery()
 
-	fmt.Println("\n[4/13] Device Information Service")
-	st.testDIS()
-
-	// Phase 3: System services immediately after connect
-	// Time sync must happen before SD operations — firmware uses synced UTC
-	// for SD filenames (omi_record_timestamp needs rtc_is_valid()==true).
-	fmt.Println("\n[5/13] Time Sync")
-	st.testTimeSync()
-	time.Sleep(2 * time.Second)
-
-	fmt.Println("\n[6/13] Battery Level")
-	st.testBattery()
-
-	// GROUP 3: LED Blue — captured while BLE connected (LED is blue)
-	time.Sleep(3 * time.Second)
-	fmt.Println("\n[7/13] LED Blue (connected)")
-	st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
-
-	// Retry if camera caught the red→blue transition (device hadn't switched yet)
-	if len(st.results) > 0 {
-		last := st.results[len(st.results)-1]
-		if last.TestID == "led_visual_blue" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected B") {
-			fmt.Println("  LED still red — retrying after 3s...")
-			time.Sleep(3 * time.Second)
-			st.results = st.results[:len(st.results)-1]
-			st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected_retry.jpg")
-		}
+	if st.shouldRun("ble") {
+		fmt.Println("\n[4/13] Device Information Service")
+		st.testDIS()
 	}
 
-	st.attachFile("led_visual_blue", "led_baseline.jpg", "image/jpeg", "LED Baseline")
-	st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
-		"led_connected_annotated.jpg", "led_connected_retry.jpg", "led_connected.jpg")
+	if st.shouldRun("time") {
+		fmt.Println("\n[5/13] Time Sync")
+		st.testTimeSync()
+		time.Sleep(2 * time.Second)
+	}
 
-	// GROUP 4: Online Audio Path — runs while companion is healthy
-	exec.Command("osascript", "-e", "set volume output volume 100").Run()
+	if st.shouldRun("ble") {
+		fmt.Println("\n[6/13] Battery Level")
+		st.testBattery()
+	}
 
-	fmt.Println("\n[8/13] Online Audio Stream (BLE)")
-	st.testBLEAudioStream()
-	st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
+	if st.shouldRun("led") {
+		time.Sleep(3 * time.Second)
+		fmt.Println("\n[7/13] LED Blue (connected)")
+		st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
 
-	// GROUP 5: Offline Audio Path
-	fmt.Println("\n[9/13] Offline Storage Prep")
-	st.testOfflineStoragePrep()
+		if len(st.results) > 0 {
+			last := st.results[len(st.results)-1]
+			if last.TestID == "led_visual_blue" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected B") {
+				fmt.Println("  LED still red — retrying after 3s...")
+				time.Sleep(3 * time.Second)
+				st.results = st.results[:len(st.results)-1]
+				st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected_retry.jpg")
+			}
+		}
 
-	// AAD keep-alive: play 2s sine tone to keep mic active through disconnect
-	exec.Command("osascript", "-e", "set volume output volume 100").Run()
-	if st.audio != nil {
-		toneWAV := findAADWakeTone()
-		if toneWAV != "" {
-			wavData, _ := os.ReadFile(toneWAV)
-			if len(wavData) > 0 {
-				fmt.Println("\n  AAD keep-alive burst (2s tone)...")
-				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
-				if err == nil {
-					time.Sleep(2500 * time.Millisecond)
-					p.Stop()
+		st.attachFile("led_visual_blue", "led_baseline.jpg", "image/jpeg", "LED Baseline")
+		st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
+			"led_connected_annotated.jpg", "led_connected_retry.jpg", "led_connected.jpg")
+	}
+
+	if st.shouldRun("online") {
+		exec.Command("osascript", "-e", "set volume output volume 100").Run()
+
+		fmt.Println("\n[8/13] Online Audio Stream (BLE)")
+		st.testBLEAudioStream()
+		st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
+	}
+
+	if st.shouldRun("offline") {
+		fmt.Println("\n[9/13] Offline Storage Prep")
+		st.testOfflineStoragePrep()
+
+		exec.Command("osascript", "-e", "set volume output volume 100").Run()
+		if st.audio != nil {
+			toneWAV := findAADWakeTone()
+			if toneWAV != "" {
+				wavData, _ := os.ReadFile(toneWAV)
+				if len(wavData) > 0 {
+					fmt.Println("\n  AAD keep-alive burst (2s tone)...")
+					p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
+					if err == nil {
+						time.Sleep(2500 * time.Millisecond)
+						p.Stop()
+					}
 				}
 			}
 		}
-	}
 
-	// Full BLE disconnect — disable ALL radios so companion can't auto-reconnect
-	fmt.Println("\n  Full BLE disconnect...")
-	if st.conn != nil {
-		st.conn.Disconnect()
-		st.conn = nil
-	}
-	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
-	if runtime.GOOS == "darwin" {
-		if blueutil, err := exec.LookPath("blueutil"); err == nil {
-			exec.Command(blueutil, "--power", "0").Run()
+		fmt.Println("\n  Full BLE disconnect...")
+		if st.conn != nil {
+			st.conn.Disconnect()
+			st.conn = nil
 		}
-	}
-	fmt.Println("  All BLE radios OFF — device now in offline recording mode")
+		st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
+		if runtime.GOOS == "darwin" {
+			if blueutil, err := exec.LookPath("blueutil"); err == nil {
+				exec.Command(blueutil, "--power", "0").Run()
+			}
+		}
+		fmt.Println("  All BLE radios OFF — device now in offline recording mode")
 
-	// Play the full 10s ref WAV after disconnect — all content goes to SD
-	var offlinePlayer *AudioPlayer
-	if st.audio != nil {
-		speechWAV := findSpeechWAV()
-		if speechWAV != "" {
-			wavData, _ := os.ReadFile(speechWAV)
-			if len(wavData) > 0 {
-				fmt.Printf("  Playing %s (full 10s → SD)...\n", filepath.Base(speechWAV))
-				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
-				if err == nil {
-					offlinePlayer = p
+		var offlinePlayer *AudioPlayer
+		if st.audio != nil {
+			speechWAV := findSpeechWAV()
+			if speechWAV != "" {
+				wavData, _ := os.ReadFile(speechWAV)
+				if len(wavData) > 0 {
+					fmt.Printf("  Playing %s (full 10s → SD)...\n", filepath.Base(speechWAV))
+					p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+					if err == nil {
+						offlinePlayer = p
+					}
 				}
 			}
 		}
+
+		fmt.Println("\n[10/13] Offline Recording")
+		st.testOfflineRecording()
+		if offlinePlayer != nil {
+			offlinePlayer.Stop()
+		}
+
+		fmt.Println("\n[11/13] BLE Reconnect")
+		st.testBLEReconnect()
+
+		fmt.Println("\n[12/13] Offline Audio Sync")
+		st.testOfflineAudioSync()
+		st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
 	}
 
-	fmt.Println("\n[10/13] Offline Recording")
-	st.testOfflineRecording()
-	if offlinePlayer != nil {
-		offlinePlayer.Stop()
+	if st.shouldRun("led") {
+		fmt.Println("\n[13/13] LED Red (disconnect → wait → capture)")
+		st.testLEDRed(ledBaselinePath)
+		st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
+		st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
+			"led_disconnected_annotated.jpg", "led_disconnected.jpg")
 	}
-
-	fmt.Println("\n[11/13] BLE Reconnect")
-	st.testBLEReconnect()
-
-	fmt.Println("\n[12/13] Offline Audio Sync")
-	st.testOfflineAudioSync()
-	st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
-
-	// GROUP 6: LED Red — LAST because BLE disable corrupts companion HTTP server.
-	// Camera capture uses companion HTTP API which still works (audio/camera endpoints
-	// don't depend on BLE). No reconnect needed after — test run is ending.
-	fmt.Println("\n[13/13] LED Red (disconnect → wait → capture)")
-	st.testLEDRed(ledBaselinePath)
-	st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
-	st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
-		"led_disconnected_annotated.jpg", "led_disconnected.jpg")
 
 	// Disconnect
 	if st.conn != nil {

@@ -318,6 +318,8 @@ func parseRunFlags(args []string) *RunContext {
 	fs.String("server", "", "Override upload server URL")
 	fs.String("fw-version", "", "Override firmware version string")
 	fs.Bool("verbose", false, "Show measured values")
+	fs.String("only", "", "Run only these test groups (comma-separated: ble,time,led,online,offline,ota)")
+	fs.String("skip", "", "Skip these test groups (comma-separated: ble,time,led,online,offline,ota)")
 
 	fs.Parse(args)
 
@@ -958,6 +960,8 @@ Run options:
   --no-encrypt          Skip encryption
   --preserve-uicr       Preserve UICR during flash
   --station-config <f>  Station config JSON (persistent instrument config)
+  --only <groups>       Run only these test groups (ble,time,led,online,offline,ota)
+  --skip <groups>       Skip these test groups (ble,time,led,online,offline,ota)
 
 `, bin, info.FullName, sid, bin)
 

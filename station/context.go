@@ -43,6 +43,10 @@ type RunContext struct {
 
 	Instruments       *InstrumentSet
 	VisionCalibration *VisionCalibration
+
+	// Test filtering (--only / --skip group names)
+	OnlyGroups []string
+	SkipGroups []string
 }
 
 func (ctx *RunContext) DetectJLinkIfNeeded() {
