@@ -115,13 +115,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 			// [4/13] DIS
 			DISNode(st),
 
-			// [5/13] Time Sync
-			TimeSyncNode(st),
-
-			// [6/13] Battery
-			BatteryNode(st),
-
-			// [7/13] LED Blue
+			// [5/13] LED Blue
 			{
 				ID:       "led_blue_group",
 				Name:     "LED Blue Group",
@@ -129,7 +123,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 				Requires: []Capability{CapCamera},
 				Run: func(nc *NodeCtx) {
 					time.Sleep(3 * time.Second)
-					fmt.Println("\n[7/13] LED Blue (connected)")
+					fmt.Println("\n[5/13] LED Blue (connected)")
 					st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
 
 					if len(st.results) > 0 {
@@ -148,20 +142,20 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 				},
 			},
 
-			// [8/13] Online Audio Stream
+			// [6/13] Online Audio Stream
 			{
 				ID:   "online_audio",
 				Name: "Online Audio Stream",
 				Tag:  "online",
 				Run: func(nc *NodeCtx) {
 					exec.Command("osascript", "-e", "set volume output volume 100").Run()
-					fmt.Println("\n[8/13] Online Audio Stream (BLE)")
+					fmt.Println("\n[6/13] Online Audio Stream (BLE)")
 					st.testBLEAudioStream()
 					st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
 				},
 			},
 
-			// [9-12/13] Offline group
+			// [7-10/13] Offline group
 			{
 				ID:   "offline_group",
 				Name: "Offline Audio Path",
@@ -171,7 +165,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						ID:   "offline_storage_prep",
 						Name: "Offline Storage Prep",
 						Run: func(nc *NodeCtx) {
-							fmt.Println("\n[9/13] Offline Storage Prep")
+							fmt.Println("\n[7/13] Offline Storage Prep")
 							st.testOfflineStoragePrep()
 						},
 					},
@@ -228,7 +222,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 								}
 							}
 
-							fmt.Println("\n[10/13] Offline Recording")
+							fmt.Println("\n[8/13] Offline Recording")
 							st.testOfflineRecording()
 							if offlinePlayer != nil {
 								offlinePlayer.Stop()
@@ -239,7 +233,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						ID:   "ble_reconnect",
 						Name: "BLE Reconnect",
 						Run: func(nc *NodeCtx) {
-							fmt.Println("\n[11/13] BLE Reconnect")
+							fmt.Println("\n[9/13] BLE Reconnect")
 							st.testBLEReconnect()
 						},
 					},
@@ -247,13 +241,19 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						ID:   "offline_audio_sync",
 						Name: "Offline Audio Sync",
 						Run: func(nc *NodeCtx) {
-							fmt.Println("\n[12/13] Offline Audio Sync")
+							fmt.Println("\n[10/13] Offline Audio Sync")
 							st.testOfflineAudioSync()
 							st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
 						},
 					},
 				},
 			},
+
+			// [11/13] Time Sync
+			TimeSyncNode(st),
+
+			// [12/13] Battery
+			BatteryNode(st),
 
 			// [13/13] LED Red
 			{

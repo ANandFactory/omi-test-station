@@ -37,7 +37,7 @@ func (p *systemPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error)
 	info := p.Info()
 	result := &station.PhaseResult{
 		Meta:       map[string]string{},
-		GroupOrder: []string{"Setup", "Firmware Flash", "Boot", "BLE Connectivity", "System Services", "LED Visual", "Audio Path — Online", "Audio Path — Offline", "OTA Update", "Teardown"},
+		GroupOrder: []string{"Setup", "Firmware Flash", "Boot", "BLE Connectivity", "LED Visual", "Audio Path — Online", "Audio Path — Offline", "System Services", "OTA Update", "Teardown"},
 	}
 
 	ctx.DetectJLinkIfNeeded()

@@ -84,31 +84,31 @@ func (p *localProvisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult
 	fmt.Println("Writing UICR serial cache...")
 	if err := station.WriteUICRSerial(jlink, serial); err != nil {
 		result.Results = append(result.Results, station.TestResult{
-			TestID: "uicr_write", Verdict: "FAIL", Detail: err.Error(),
+			TestID: "write_serial", Verdict: "FAIL", Group: "Tests", Detail: err.Error(),
 		})
 		return result, fmt.Errorf("write UICR serial: %w", err)
 	}
 	result.Results = append(result.Results, station.TestResult{
-		TestID: "uicr_write", Verdict: "PASS", Measured: serial, Units: "serial",
-		Detail: "UICR serial cache written",
+		TestID: "write_serial", Verdict: "PASS", Group: "Tests", Measured: serial, Units: "serial",
+		Detail: fmt.Sprintf("%s -> UICR.CUSTOMER", serial),
 	})
 
 	// Step 5: Verify UICR readback
 	readback := station.ReadUICRSerial(jlink)
 	if readback != serial {
 		result.Results = append(result.Results, station.TestResult{
-			TestID: "uicr_verify", Verdict: "FAIL",
+			TestID: "verify_serial", Verdict: "FAIL", Group: "Tests",
 			Measured: readback, LowerLimit: serial, UpperLimit: serial,
 			Comparator: "EQ", Units: "serial",
-			Detail: fmt.Sprintf("UICR readback mismatch: got %q, expected %q", readback, serial),
+			Detail: fmt.Sprintf("readback mismatch: got %q, expected %q", readback, serial),
 		})
 		return result, fmt.Errorf("UICR verify failed: got %q, expected %q", readback, serial)
 	}
 	result.Results = append(result.Results, station.TestResult{
-		TestID: "uicr_verify", Verdict: "PASS",
+		TestID: "verify_serial", Verdict: "PASS", Group: "Tests",
 		Measured: readback, LowerLimit: serial, UpperLimit: serial,
 		Comparator: "EQ", Units: "serial",
-		Detail: "UICR readback matches",
+		Detail: fmt.Sprintf("readback=%s, expected=%s", readback, serial),
 	})
 
 	totalMs := int(time.Since(t0).Milliseconds())

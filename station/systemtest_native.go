@@ -2056,13 +2056,13 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 
 	if dfuPath == "" {
 		addResult(TestResult{
-			TestID: "ota_dfu_available", Verdict: "SKIP",
+			TestID: "ota_flash_base", Verdict: "SKIP",
 			Detail: "No mock DFU package found", DurationMs: 0,
 		})
 		return results
 	}
 	addResult(TestResult{
-		TestID: "ota_dfu_available_" + versionSuffix, Verdict: "PASS",
+		TestID: "ota_flash_base_" + versionSuffix, Verdict: "PASS",
 		Detail: fmt.Sprintf("Mock DFU: %s (%s)", mockVersion, filepath.Base(dfuPath)), DurationMs: 0,
 	})
 

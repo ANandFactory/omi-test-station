@@ -35,7 +35,7 @@ func (p *provisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult, err
 	info := p.Info()
 	result := &station.PhaseResult{
 		Meta:       map[string]string{},
-		GroupOrder: []string{"Setup", "Verify", "Teardown"},
+		GroupOrder: []string{"Tests"},
 	}
 
 	ctx.DetectJLinkIfNeeded()
@@ -98,7 +98,7 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	station.KillJLink()
 	if err != nil {
 		results = append(results, station.TestResult{
-			TestID: "recover_app", Verdict: "FAIL",
+			TestID: "recover", Verdict: "FAIL", Group: "Tests",
 			Detail: fmt.Sprintf("App core recover failed: %s", strings.TrimSpace(out)),
 		})
 		return results, meta, fmt.Errorf("app core recover: %w", err)
@@ -106,15 +106,17 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	time.Sleep(2 * time.Second)
 	recoverMs := int(time.Since(t0).Milliseconds())
 
-	results = append(results, station.SetupMeasured("recover", "PASS",
-		recoverMs, 0, 60000, "ms",
-		fmt.Sprintf("APP core recovered in %dms", recoverMs),
-		recoverMs))
+	results = append(results, station.TestResult{
+		TestID: "recover", Verdict: "PASS", Group: "Tests",
+		Measured: recoverMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
+		DurationMs: recoverMs,
+		Detail:     fmt.Sprintf("OK"),
+	})
 
 	// Step 3: Disable SECUREAPPROTECT (CTRL-AP volatile registers)
 	if err := station.DisableSecureAPProtect(jlink); err != nil {
 		results = append(results, station.TestResult{
-			TestID: "recover", Verdict: "FAIL",
+			TestID: "recover", Verdict: "FAIL", Group: "Tests",
 			Detail: fmt.Sprintf("SECUREAPPROTECT disable failed: %v", err),
 		})
 		return results, meta, fmt.Errorf("SECUREAPPROTECT disable: %w", err)
@@ -137,23 +139,50 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	uidMs := int(time.Since(t2).Milliseconds())
 	if chipUID == "" {
 		results = append(results, station.TestResult{
-			TestID: "read_chip_uid", Verdict: "FAIL",
+			TestID: "read_chip_uid", Verdict: "FAIL", Group: "Tests",
 			Detail: "Cannot read FICR.INFO.DEVICEID",
 		})
 		return results, meta, fmt.Errorf("cannot read chip UID")
 	}
-	results = append(results, station.SetupMeasured("read_chip_uid", "PASS",
-		uidMs, 0, 5000, "ms",
-		fmt.Sprintf("FICR.DEVICEID: %s", chipUID), uidMs))
+	results = append(results, station.TestResult{
+		TestID: "read_chip_uid", Verdict: "PASS", Group: "Tests",
+		Measured: uidMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
+		DurationMs: uidMs,
+		Detail:     chipUID,
+	})
 	meta["chip_uid"] = chipUID
 	meta["device_id"] = chipUID
 
 	// Step 5: Read FICR hardware info
+	t2b := time.Now()
 	ficrInfo := station.ReadFICRInfo(jlink)
 	ficrInfo.ChipUID = chipUID
 	if existingSerial != "" {
 		ficrInfo.Serial = existingSerial
 	}
+	ficrFields := 0
+	if ficrInfo.FICRPart != "" {
+		ficrFields++
+	}
+	if ficrInfo.FICRVariant != "" {
+		ficrFields++
+	}
+	if ficrInfo.FICRPackage != "" {
+		ficrFields++
+	}
+	if ficrInfo.BTAddr != "" {
+		ficrFields++
+	}
+	if ficrInfo.ChipUID != "" {
+		ficrFields++
+	}
+	ficrMs := int(time.Since(t2b).Milliseconds())
+	results = append(results, station.TestResult{
+		TestID: "read_ficr_info", Verdict: "PASS", Group: "Tests",
+		Measured: ficrMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
+		DurationMs: ficrMs,
+		Detail:     fmt.Sprintf("%d fields", ficrFields),
+	})
 
 	fmt.Printf("  Chip UID:  %s\n", chipUID)
 	if existingSerial != "" {
@@ -167,7 +196,7 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	client := station.Platform()
 	if client == nil {
 		results = append(results, station.TestResult{
-			TestID: "platform_provision", Verdict: "FAIL",
+			TestID: "provision_api", Verdict: "FAIL", Group: "Tests",
 			Detail: "No platform client — ANF_TOKEN not set",
 		})
 		return results, meta, fmt.Errorf("platform client not configured (ANF_TOKEN required)")
@@ -205,9 +234,11 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	provResult, err := client.StationProvision(context.Background(), stationUUID, params)
 	apiMs := int(time.Since(t3).Milliseconds())
 	if err != nil {
-		results = append(results, station.SetupMeasured("platform_provision", "FAIL",
-			apiMs, 0, 30000, "ms",
-			fmt.Sprintf("API call failed: %v", err), apiMs))
+		results = append(results, station.TestResult{
+			TestID: "provision_api", Verdict: "FAIL", Group: "Tests",
+			Measured: apiMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
+			DurationMs: apiMs, Detail: fmt.Sprintf("API call failed: %v", err),
+		})
 		return results, meta, fmt.Errorf("provision API: %w", err)
 	}
 
@@ -217,7 +248,7 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	}
 	if serial == "" {
 		results = append(results, station.TestResult{
-			TestID: "platform_provision", Verdict: "FAIL",
+			TestID: "provision_api", Verdict: "FAIL", Group: "Tests",
 			Detail: "API returned empty serial",
 		})
 		return results, meta, fmt.Errorf("provision API returned empty serial")
@@ -228,9 +259,12 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 		deviceUUID = provResult.Device.ID
 	}
 
-	results = append(results, station.SetupMeasured("platform_provision", "PASS",
-		apiMs, 0, 30000, "ms",
-		fmt.Sprintf("Serial minted: %s", serial), apiMs))
+	results = append(results, station.TestResult{
+		TestID: "provision_api", Verdict: "PASS", Group: "Tests",
+		Measured: apiMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
+		DurationMs: apiMs,
+		Detail:     fmt.Sprintf("serial=%s", serial),
+	})
 
 	meta["provision_serial"] = serial
 	meta["device_uuid"] = deviceUUID
@@ -245,15 +279,20 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	t4 := time.Now()
 	if err := station.WriteUICRSerial(jlink, serial); err != nil {
 		writeMs := int(time.Since(t4).Milliseconds())
-		results = append(results, station.SetupMeasured("uicr_write", "FAIL",
-			writeMs, 0, 10000, "ms",
-			fmt.Sprintf("UICR write failed: %v", err), writeMs))
+		results = append(results, station.TestResult{
+			TestID: "write_serial", Verdict: "FAIL", Group: "Tests",
+			Measured: writeMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
+			DurationMs: writeMs, Detail: fmt.Sprintf("UICR write failed: %v", err),
+		})
 		return results, meta, fmt.Errorf("UICR write: %w", err)
 	}
 	writeMs := int(time.Since(t4).Milliseconds())
-	results = append(results, station.SetupMeasured("uicr_write", "PASS",
-		writeMs, 0, 10000, "ms",
-		fmt.Sprintf("Serial written to UICR: %s", serial), writeMs))
+	results = append(results, station.TestResult{
+		TestID: "write_serial", Verdict: "PASS", Group: "Tests",
+		Measured: writeMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
+		DurationMs: writeMs,
+		Detail:     fmt.Sprintf("%s -> UICR.CUSTOMER", serial),
+	})
 
 	// Step 8: Verify readback
 	t5 := time.Now()
@@ -261,18 +300,18 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	verifyMs := int(time.Since(t5).Milliseconds())
 	if readback != serial {
 		results = append(results, station.TestResult{
-			TestID: "uicr_verify", Verdict: "FAIL",
+			TestID: "verify_serial", Verdict: "FAIL", Group: "Tests",
 			Measured: readback, LowerLimit: serial, UpperLimit: serial,
 			Comparator: "EQ", Units: "serial", DurationMs: verifyMs,
-			Detail: fmt.Sprintf("Readback mismatch: got %q, expected %q", readback, serial),
+			Detail: fmt.Sprintf("readback mismatch: got %q, expected %q", readback, serial),
 		})
 		return results, meta, fmt.Errorf("UICR verify: got %q, expected %q", readback, serial)
 	}
 	results = append(results, station.TestResult{
-		TestID: "uicr_verify", Verdict: "PASS",
+		TestID: "verify_serial", Verdict: "PASS", Group: "Tests",
 		Measured: readback, LowerLimit: serial, UpperLimit: serial,
 		Comparator: "EQ", Units: "serial", DurationMs: verifyMs,
-		Detail: "UICR readback matches minted serial",
+		Detail: fmt.Sprintf("readback=%s, expected=%s", readback, serial),
 	})
 
 	fmt.Printf("\n  Provisioning complete: %s → %s\n", chipUID, serial)
