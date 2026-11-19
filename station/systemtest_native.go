@@ -1544,6 +1544,8 @@ func (st *NativeSystemTest) testBLEReconnect() {
 
 	st.conn = conn
 	st.deviceAddr = addr
+	fmt.Println("  Waiting for GATT to settle (3s)...")
+	time.Sleep(3 * time.Second)
 	r.Verdict = "PASS"
 	r.Detail = fmt.Sprintf("Reconnected (MTU=%d, %d services)", conn.MTU(), len(services))
 	r.DurationMs = int(time.Since(t0).Milliseconds())
@@ -1648,11 +1650,23 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 		return
 	}
 
+	// Verify notification channel works before starting bulk transfer.
+	// Send another ring info request and confirm we get a response.
+	fmt.Println("  [SYNC] Verifying notification channel...")
+	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
+	select {
+	case <-notifyCh:
+		fmt.Println("  [SYNC] Notification channel verified")
+	case <-time.After(5 * time.Second):
+		fmt.Println("  [SYNC] WARNING: notification channel not responding")
+	}
+
 	// Start ring read
 	notifyBuffer = nil
 	cmd := make([]byte, 9)
 	cmd[0] = CmdRingRead
 	binary.BigEndian.PutUint64(cmd[1:], readSeq)
+	fmt.Printf("  [SYNC] Starting ring read from seq %d (%d packets)...\n", readSeq, pending)
 	st.conn.WriteCharacteristic(StorageWriteUUID, cmd)
 
 	// Wait for data transfer to complete
