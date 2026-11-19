@@ -140,6 +140,7 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 			fmt.Printf("  %s: OK\n", coproc)
 			KillJLink()
 		}
+		time.Sleep(2 * time.Second)
 		fmt.Println("Disabling SECUREAPPROTECT...")
 		if err := DisableSecureAPProtect(serial); err != nil {
 			return fmt.Errorf("disable SECUREAPPROTECT after recover: %w", err)
@@ -194,6 +195,7 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 					if recoverErr != nil {
 						return fmt.Errorf("recover for APPROTECT: %w\nOutput: %s", recoverErr, recoverOut)
 					}
+					time.Sleep(2 * time.Second)
 					if err := DisableSecureAPProtect(serial); err != nil {
 						return fmt.Errorf("disable SECUREAPPROTECT after APPROTECT recover: %w", err)
 					}

@@ -28,6 +28,7 @@ func ReProvision(jlink, serial string) ([]TestResult, error) {
 		return results, fmt.Errorf("re-provision recover: %w", err)
 	}
 	KillJLink()
+	time.Sleep(2 * time.Second)
 	if err := DisableSecureAPProtect(jlink); err != nil {
 		results = append(results, TestResult{
 			TestID: "reprovision_recover", Verdict: "FAIL",
