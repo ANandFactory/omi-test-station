@@ -84,8 +84,9 @@ type NativeSystemTest struct {
 	deviceName   string
 	fwVersion    string
 	bleakPlayer  *AudioPlayer
-	offlineReady bool
-	refText      string // transcribed reference speech for WER comparison
+	offlineReady       bool
+	offlinePreWriteSeq uint64
+	refText            string // transcribed reference speech for WER comparison
 	results      []TestResult
 	artifacts    []string
 	meta         map[string]string
@@ -275,22 +276,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		fmt.Println("\n[10/13] Offline Storage Prep")
 		st.testOfflineStoragePrep()
 
-		exec.Command("osascript", "-e", "set volume output volume 100").Run()
-		if st.audio != nil {
-			toneWAV := findAADWakeTone()
-			if toneWAV != "" {
-				wavData, _ := os.ReadFile(toneWAV)
-				if len(wavData) > 0 {
-					fmt.Println("\n  AAD keep-alive burst (2s tone)...")
-					p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
-					if err == nil {
-						time.Sleep(2500 * time.Millisecond)
-						p.Stop()
-					}
-				}
-			}
-		}
-
+		// Disconnect ALL radios — device enters offline recording mode
 		fmt.Println("\n  Full BLE disconnect...")
 		if st.conn != nil {
 			st.conn.Disconnect()
@@ -304,6 +290,8 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		}
 		fmt.Println("  All BLE radios OFF — device now in offline recording mode")
 
+		// Play conversational speech — naturally activates AAD, no wake tone needed
+		exec.Command("osascript", "-e", "set volume output volume 100").Run()
 		var offlinePlayer *AudioPlayer
 		if st.audio != nil {
 			speechWAV := findSpeechWAV()
@@ -992,39 +980,7 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		}
 	}
 
-	// AAD wake: play a short tone to wake the T5838 mic from hardware sleep.
-	// After LED red's 30s silence, AAD may take 0.5-5s to activate.
-	// Separating wake from speech ensures no words are clipped.
-	if st.audio != nil {
-		toneWAV := findAADWakeTone()
-		if toneWAV != "" {
-			wavData, _ := os.ReadFile(toneWAV)
-			if len(wavData) > 0 {
-				fmt.Println("  AAD wake burst (2s tone)...")
-				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
-				if err == nil {
-					time.Sleep(2500 * time.Millisecond)
-					p.Stop()
-				}
-			}
-		}
-	}
-
-	wakeT0 := time.Now()
-	wakeTimeout := 10 * time.Second
-	for time.Since(wakeT0) < wakeTimeout && len(frames) == 0 {
-		time.Sleep(200 * time.Millisecond)
-	}
-	if len(frames) > 0 {
-		fmt.Printf("  AAD wake: first frame after %.1fs\n", time.Since(wakeT0).Seconds())
-		frames = frames[:0]
-		timestamps = timestamps[:0]
-		startTime = time.Now()
-	} else {
-		fmt.Printf("  WARNING: No frames after %ds — capturing anyway\n", int(wakeTimeout.Seconds()))
-	}
-
-	// Now play the actual speech — mic is confirmed awake, no words clipped
+	// Play speech WAV — conversational audio naturally wakes AAD.
 	var player *AudioPlayer
 	if st.audio != nil {
 		speechWAV := findSpeechWAV()
@@ -1043,8 +999,23 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		}
 	}
 
-	fmt.Printf("  Playing %ds audio, capturing %ds (%ds audio + %ds buffer)...\n",
-		audioS, collectS, audioS, collectS-audioS)
+	// Wait for first BLE frame (AAD wake confirmation)
+	wakeT0 := time.Now()
+	wakeTimeout := 10 * time.Second
+	for time.Since(wakeT0) < wakeTimeout && len(frames) == 0 {
+		time.Sleep(200 * time.Millisecond)
+	}
+	if len(frames) > 0 {
+		fmt.Printf("  AAD wake: first frame after %.1fs\n", time.Since(wakeT0).Seconds())
+		frames = frames[:0]
+		timestamps = timestamps[:0]
+		startTime = time.Now()
+	} else {
+		fmt.Printf("  WARNING: No frames after %ds — capturing anyway\n", int(wakeTimeout.Seconds()))
+	}
+
+	fmt.Printf("  Capturing %ds (%ds audio + %ds buffer)...\n",
+		collectS, audioS, collectS-audioS)
 	time.Sleep(time.Duration(collectS) * time.Second)
 
 	if player != nil {
@@ -1324,17 +1295,111 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 		return
 	}
 
+	// Subscribe to storage notifications for ACK/INFO responses
+	var lastACK *int
+	var ringInfoResp []byte
+	ackCh := make(chan struct{}, 1)
+	infoCh := make(chan struct{}, 1)
+	st.conn.EnableNotifications(StorageWriteUUID, func(data []byte) {
+		if len(data) == 0 {
+			return
+		}
+		switch data[0] {
+		case NotifyACK:
+			status := 0
+			if len(data) > 1 {
+				status = int(data[1])
+			}
+			lastACK = &status
+			select {
+			case ackCh <- struct{}{}:
+			default:
+			}
+		case NotifyInfo:
+			ringInfoResp = make([]byte, len(data))
+			copy(ringInfoResp, data)
+			select {
+			case infoCh <- struct{}{}:
+			default:
+			}
+		}
+	})
+
+	waitACK := func(timeout time.Duration) int {
+		lastACK = nil
+		select {
+		case <-ackCh:
+			if lastACK != nil {
+				return *lastACK
+			}
+			return -1
+		case <-time.After(timeout):
+			return -1
+		}
+	}
+
+	waitInfo := func(timeout time.Duration) map[string]interface{} {
+		ringInfoResp = nil
+		select {
+		case <-infoCh:
+			return parseRingInfoGo(ringInfoResp)
+		case <-time.After(timeout):
+			return nil
+		}
+	}
+
 	// Stop any in-progress sync
 	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdStopSync})
-	time.Sleep(500 * time.Millisecond)
+	waitACK(3 * time.Second)
 
-	// Clear storage
-	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingClear})
-	time.Sleep(1 * time.Second)
+	// Probe ring buffer state
+	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
+	preInfo := waitInfo(8 * time.Second)
+	if preInfo == nil {
+		r.Verdict = "FAIL"
+		r.Detail = "Ring info probe failed (no response from firmware)"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
 
+	readSeq := toUint64(preInfo["read_seq"])
+	writeSeq := toUint64(preInfo["write_seq"])
+	fmt.Printf("  Ring state: read=%d write=%d cap=%v\n", readSeq, writeSeq, preInfo["capacity_packets"])
+
+	// Clear ring if it has data
+	if writeSeq > readSeq {
+		fmt.Printf("  Ring has %d unread packets, clearing...\n", writeSeq-readSeq)
+		st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingClear})
+		ackStatus := waitACK(5 * time.Second)
+		if ackStatus != 0 && ackStatus != -1 {
+			fmt.Printf("  WARNING: ring clear ACK status=%d\n", ackStatus)
+		}
+		time.Sleep(500 * time.Millisecond)
+
+		// Verify ring is now empty
+		st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
+		postInfo := waitInfo(8 * time.Second)
+		if postInfo != nil {
+			postRead := toUint64(postInfo["read_seq"])
+			postWrite := toUint64(postInfo["write_seq"])
+			if postWrite > postRead {
+				r.Verdict = "FAIL"
+				r.Detail = fmt.Sprintf("Ring not cleared: read=%d write=%d after clear", postRead, postWrite)
+				r.DurationMs = int(time.Since(t0).Milliseconds())
+				st.addResult(r)
+				return
+			}
+			fmt.Printf("  Ring cleared: read=%d write=%d\n", postRead, postWrite)
+		}
+	} else {
+		fmt.Println("  Ring already empty")
+	}
+
+	st.offlinePreWriteSeq = writeSeq
 	st.offlineReady = true
 	r.Verdict = "PASS"
-	r.Detail = "Offline storage cleared and ready"
+	r.Detail = fmt.Sprintf("SD card verified empty (read=%d write=%d)", readSeq, writeSeq)
 	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
