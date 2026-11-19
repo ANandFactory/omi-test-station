@@ -1465,20 +1465,16 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		}
 	}
 
-	if st.ctx.JLink != "" {
-		fmt.Println("  Resetting device for fresh advertising...")
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
-		KillJLink()
-		time.Sleep(5 * time.Second)
-	}
-
+	// No J-Link reset — device has unsynced SD data that would be lost on
+	// reboot if ring metadata isn't fully flushed. Device auto-advertises
+	// after BLE supervision timeout (~10s).
 	if runtime.GOOS == "darwin" {
 		if blueutil, err := exec.LookPath("blueutil"); err == nil {
 			fmt.Println("  Toggling Bluetooth (CoreBluetooth cache refresh)...")
 			exec.Command(blueutil, "--power", "0").Run()
 			time.Sleep(2 * time.Second)
 			exec.Command(blueutil, "--power", "1").Run()
-			time.Sleep(3 * time.Second)
+			time.Sleep(5 * time.Second)
 		}
 	}
 
@@ -1514,15 +1510,6 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		}
 		fmt.Printf("  Connect attempt %d/3 failed: %v\n", attempt+1, err)
 		if attempt < 2 {
-			if st.ctx.JLink != "" {
-				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
-				KillJLink()
-			}
-			if st.ctx.Instruments.CompanionPhone != "" {
-				StopCompanionApp(st.ctx.Instruments.CompanionPhone)
-				time.Sleep(2 * time.Second)
-				EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
-			}
 			time.Sleep(5 * time.Second)
 		}
 	}
