@@ -384,7 +384,7 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	fmt.Println()
 
 	fmt.Println("--- [2/3] Production Feature Tests (Go native) ---")
-	testResults, meta, err := RunNativeSystemTest(ctx)
+	testResults, meta, err := RunNativeSystemTestTree(ctx)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: native system test failed: %v\n", err)
 	}

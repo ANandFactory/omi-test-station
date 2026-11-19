@@ -280,6 +280,8 @@ func RunNativeSystemTestTree(ctx *RunContext) ([]TestResult, map[string]string, 
 	if fwVer == "" {
 		fwVer = Version
 	}
+	nc := NewNodeCtx(ctx)
+
 	st := &NativeSystemTest{
 		ctx:        ctx,
 		runDir:     ctx.RunDir,
@@ -289,16 +291,15 @@ func RunNativeSystemTestTree(ctx *RunContext) ([]TestResult, map[string]string, 
 		programmer: ctx.Instruments.Programmer,
 		fwVersion:  fwVer,
 		meta:       map[string]string{},
+		nodeCtx:    nc,
 	}
 
 	tree := BuildSystemTestTree(st)
-
-	nc := NewNodeCtx(ctx)
 	nr := Walk(tree, nc)
 
-	_ = nr // summary available if needed
+	passed, failed, skipped := Summarize(nc.Results)
+	fmt.Printf("\nTestNode tree: %dP/%dF/%dS (verdict: %s, %s)\n",
+		passed, failed, skipped, nr.Verdict, nr.Duration.Truncate(time.Millisecond))
 
-	// Results are accumulated in st.results (existing pattern),
-	// not nc.Results, because existing test functions call st.addResult.
 	return st.results, st.meta, nil
 }
