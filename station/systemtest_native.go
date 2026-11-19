@@ -1606,59 +1606,114 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 		usedBytes := binary.LittleEndian.Uint32(statusData[0:4])
 		unreadPkts := binary.LittleEndian.Uint32(statusData[4:8])
 		freeBytes := binary.LittleEndian.Uint32(statusData[8:12])
-		fmt.Printf("  [SYNC] Storage status: used=%d, unread=%d, free=%d\n", usedBytes, unreadPkts, freeBytes)
+		rtcValid := binary.LittleEndian.Uint32(statusData[12:16])
+		fmt.Printf("  [SYNC] Storage status: used=%d, unread=%d, free=%d, rtc_valid=%d\n", usedBytes, unreadPkts, freeBytes, rtcValid)
 	} else if err != nil {
 		fmt.Printf("  [SYNC] Storage status read failed: %v\n", err)
 	}
 
-	// Subscribe to storage notifications
+	// Time sync after reconnect — the mobile app syncs on every new connection.
+	// Without this, rtc_valid may be 0 and firmware timestamps degrade to uptime.
+	fmt.Println("  [SYNC] Time sync after reconnect...")
+	now := uint32(time.Now().Unix())
+	timeBuf := make([]byte, 4)
+	binary.LittleEndian.PutUint32(timeBuf, now)
+	st.conn.WriteCharacteristic(TimeWriteUUID, timeBuf)
+	time.Sleep(500 * time.Millisecond)
+
+	// Subscribe to storage notifications — separate channels for ACK and INFO
+	// to prevent CmdStopSync ACK from being consumed by the RING_INFO wait.
 	var ringInfoData []byte
-	notifyCh := make(chan []byte, 100)
+	ackCh := make(chan []byte, 10)
+	infoCh := make(chan []byte, 10)
 	syncDoneCh := make(chan []byte, 1)
 	var notifyBuffer []byte
 
-	st.conn.EnableNotifications(StorageWriteUUID, func(data []byte) {
+	var notifyCount int
+	var readBeginReceived bool
+	if err := st.conn.EnableNotifications(StorageWriteUUID, func(data []byte) {
 		if len(data) == 0 {
 			return
 		}
+		notifyCount++
 		switch data[0] {
 		case NotifyInfo:
+			fmt.Printf("  [SYNC] NOTIFY_INFO (%d bytes)\n", len(data))
 			select {
-			case notifyCh <- data:
+			case infoCh <- data:
 			default:
 			}
 		case NotifyACK:
+			status := -1
+			if len(data) > 1 {
+				status = int(data[1])
+			}
+			fmt.Printf("  [SYNC] NOTIFY_ACK status=%d (%d bytes)\n", status, len(data))
 			select {
-			case notifyCh <- data:
+			case ackCh <- data:
 			default:
 			}
 		case NotifyReadBegin:
-			// just signal
+			readBeginReceived = true
+			fmt.Printf("  [SYNC] NOTIFY_READ_BEGIN (%d bytes)\n", len(data))
 		case NotifyData:
 			notifyBuffer = append(notifyBuffer, data[1:]...)
 		case NotifyDone:
+			status := -1
+			if len(data) > 1 {
+				status = int(data[1])
+			}
+			fmt.Printf("  [SYNC] NOTIFY_DONE status=%d (%d bytes, hex=%x)\n", status, len(data), data)
+			fmt.Printf("  [SYNC] Transfer stats: %d notifications, read_begin=%v, data_bytes=%d\n",
+				notifyCount, readBeginReceived, len(notifyBuffer))
 			select {
 			case syncDoneCh <- data:
 			default:
 			}
+		default:
+			fmt.Printf("  [SYNC] UNKNOWN opcode=0x%02x (%d bytes, hex=%x)\n", data[0], len(data), data)
 		}
-	})
+	}); err != nil {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Storage notification subscribe failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
 	time.Sleep(500 * time.Millisecond)
 
-	// Stop any in-progress sync
+	// Probe: send CmdStopSync and verify we get an ACK — confirms notifications work.
 	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdStopSync})
-	time.Sleep(500 * time.Millisecond)
+	select {
+	case <-ackCh:
+		fmt.Println("  [SYNC] Notification probe OK (ACK received)")
+	case <-time.After(5 * time.Second):
+		r.Verdict = "FAIL"
+		r.Detail = "Storage notifications not working (no ACK after CmdStopSync probe)"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
 
 	// Get ring info (retry up to 5 times, firmware waits for SD ready)
 	var info map[string]interface{}
 	for attempt := 0; attempt < 5; attempt++ {
 		st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
 		select {
-		case data := <-notifyCh:
+		case data := <-infoCh:
 			ringInfoData = data
+		case ackData := <-ackCh:
+			// RING_INFO can respond with ACK(STORAGE_NOT_READY) if SD not ready yet
+			if len(ackData) > 1 {
+				fmt.Printf("  [SYNC] Ring info attempt %d got ACK status=%d (SD not ready?)\n", attempt+1, ackData[1])
+			}
+			if attempt < 4 {
+				time.Sleep(2 * time.Second)
+			}
+			continue
 		case <-time.After(8 * time.Second):
 			if attempt < 4 {
-				fmt.Printf("  [SYNC] Ring info attempt %d failed, retrying...\n", attempt+1)
+				fmt.Printf("  [SYNC] Ring info attempt %d timed out, retrying...\n", attempt+1)
 			}
 			continue
 		}
@@ -1679,7 +1734,14 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	readSeq := toUint64(info["read_seq"])
 	writeSeq := toUint64(info["write_seq"])
 	pending := writeSeq - readSeq
-	fmt.Printf("  [SYNC] Ring: %d packets pending\n", pending)
+	fmt.Printf("  [SYNC] Ring: read_seq=%d write_seq=%d pending=%d cap=%v pkt_size=%v\n",
+		readSeq, writeSeq, pending, info["capacity_packets"], info["packet_size"])
+	if len(ringInfoData) >= 41 {
+		ringID := binary.BigEndian.Uint64(ringInfoData[33:41])
+		caps := ringInfoData[31]
+		custodyVer := ringInfoData[32]
+		fmt.Printf("  [SYNC] Ring extended: ring_id=%d caps=0x%02x custody_ver=%d\n", ringID, caps, custodyVer)
+	}
 
 	if writeSeq == readSeq {
 		r.Verdict = "FAIL"
@@ -1691,25 +1753,32 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 
 	// Start ring read
 	notifyBuffer = nil
+	notifyCount = 0
+	readBeginReceived = false
 	cmd := make([]byte, 9)
 	cmd[0] = CmdRingRead
 	binary.BigEndian.PutUint64(cmd[1:], readSeq)
-	fmt.Printf("  [SYNC] Starting ring read from seq %d (%d packets)...\n", readSeq, pending)
+	fmt.Printf("  [SYNC] CMD_RING_READ: seq=%d cmd_hex=%x\n", readSeq, cmd)
 	st.conn.WriteCharacteristic(StorageWriteUUID, cmd)
 
 	// Wait for data transfer to complete
 	var doneData []byte
+	var timedOut bool
 	select {
 	case doneData = <-syncDoneCh:
+		fmt.Printf("  [SYNC] Received DONE (not timeout)\n")
 	case <-time.After(60 * time.Second):
+		timedOut = true
+		fmt.Printf("  [SYNC] 60s timeout, data_bytes=%d\n", len(notifyBuffer))
 		if len(notifyBuffer) == 0 {
 			r.Verdict = "FAIL"
-			r.Detail = "Storage sync timed out"
+			r.Detail = fmt.Sprintf("Storage sync timed out (0 bytes, %d notifications received)", notifyCount)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 			st.addResult(r)
 			return
 		}
 	}
+	_ = timedOut
 
 	rawBytes := make([]byte, len(notifyBuffer))
 	copy(rawBytes, notifyBuffer)
