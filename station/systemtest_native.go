@@ -2199,6 +2199,14 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	// Step 5: Reset and wait for MCUboot
 	fmt.Println("  [OTA] Triggering MCUboot reset via mcumgr...")
 	mcumgrCmd(peerName, "reset")
+	time.Sleep(3 * time.Second)
+
+	// J-Link hard reset as backup — mcumgr BLE reset may not reach device
+	if ctx.JLink != "" {
+		fmt.Println("  [OTA] J-Link hard reset for MCUboot swap...")
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		KillJLink()
+	}
 	fmt.Println("  Waiting 25s for MCUboot + reboot...")
 	time.Sleep(25 * time.Second)
 	otaToggleMacBLE()
@@ -2212,7 +2220,11 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 			break
 		}
 		if hashAttempt < 3 {
-			fmt.Printf("  [OTA] Hash unchanged (attempt %d/3), waiting 10s for MCUboot swap...\n", hashAttempt)
+			fmt.Printf("  [OTA] Hash unchanged (attempt %d/3), J-Link reset + 10s settle...\n", hashAttempt)
+			if ctx.JLink != "" {
+				RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+				KillJLink()
+			}
 			time.Sleep(10 * time.Second)
 			otaToggleMacBLE()
 		}
