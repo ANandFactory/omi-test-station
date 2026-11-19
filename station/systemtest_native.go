@@ -1991,6 +1991,9 @@ func findSpeechWAV() string {
 			return p
 		}
 	}
+	if p := EmbeddedAudioPath("conv_speech_10s.wav"); p != "" {
+		return p
+	}
 	return ""
 }
 
@@ -2008,6 +2011,9 @@ func findAADWakeTone() string {
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
+	}
+	if p := EmbeddedAudioPath("aad_wake_tone.wav"); p != "" {
+		return p
 	}
 	return findSpeechWAV()
 }
