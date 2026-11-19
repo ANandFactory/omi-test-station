@@ -140,6 +140,11 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 			fmt.Printf("  %s: OK\n", coproc)
 			KillJLink()
 		}
+		fmt.Println("Disabling SECUREAPPROTECT...")
+		if err := DisableSecureAPProtect(serial); err != nil {
+			return fmt.Errorf("disable SECUREAPPROTECT after recover: %w", err)
+		}
+		fmt.Println("  SECUREAPPROTECT: disabled")
 	}
 
 	type flashTarget struct {
@@ -188,6 +193,9 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 					KillJLink()
 					if recoverErr != nil {
 						return fmt.Errorf("recover for APPROTECT: %w\nOutput: %s", recoverErr, recoverOut)
+					}
+					if err := DisableSecureAPProtect(serial); err != nil {
+						return fmt.Errorf("disable SECUREAPPROTECT after APPROTECT recover: %w", err)
 					}
 					fmt.Println("  UICR cache cleared by recovery (identity preserved in platform DB)")
 					out2, err2 := RunNrfjprog("--program", t.hex, "-f", "NRF53",
@@ -380,6 +388,21 @@ func ReadUICRSerial(jlinkSerial string) string {
 		return ""
 	}
 	return string(raw[8 : 8+length])
+}
+
+// DisableSecureAPProtect writes 0x50FA50FA to SECUREAPPROTECT registers
+// (0x50004000 PROTECT and 0x50004004 SECUREPROTECT) on nRF5340.
+// Must be called after every --recover because golden firmware re-enables
+// APPROTECT on boot, leaving the device locked for subsequent debug access.
+func DisableSecureAPProtect(jlinkSerial string) error {
+	for _, addr := range []string{"0x50004000", "0x50004004"} {
+		out, err := RunNrfjprog("--memwr", addr, "--val", "0x50FA50FA", "-f", "NRF53", "--snr", jlinkSerial)
+		KillJLink()
+		if err != nil {
+			return fmt.Errorf("SECUREAPPROTECT disable at %s: %w\nOutput: %s", addr, err, out)
+		}
+	}
+	return nil
 }
 
 func WriteUICRSerial(jlinkSerial, serialStr string) error {

@@ -28,9 +28,16 @@ func ReProvision(jlink, serial string) ([]TestResult, error) {
 		return results, fmt.Errorf("re-provision recover: %w", err)
 	}
 	KillJLink()
+	if err := DisableSecureAPProtect(jlink); err != nil {
+		results = append(results, TestResult{
+			TestID: "reprovision_recover", Verdict: "FAIL",
+			Detail: fmt.Sprintf("SECUREAPPROTECT disable: %v", err),
+		})
+		return results, fmt.Errorf("re-provision SECUREAPPROTECT: %w", err)
+	}
 	recoverMs := int(time.Since(t0).Milliseconds())
 	results = append(results, SetupMeasured("reprovision_recover", "PASS",
-		recoverMs, 0, 30000, "ms", "APP core recovered — both cores unlocked", recoverMs))
+		recoverMs, 0, 30000, "ms", "APP core recovered — SECUREAPPROTECT disabled", recoverMs))
 
 	// Step 2: Verify FICR chip_uid is still readable
 	chipUID := ReadChipUID(jlink)
