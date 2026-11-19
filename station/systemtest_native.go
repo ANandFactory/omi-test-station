@@ -1784,14 +1784,24 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	copy(rawBytes, notifyBuffer)
 	fmt.Printf("  [SYNC] Synced %d bytes from SD card\n", len(rawBytes))
 
-	// Advance read pointer
+	// Advance read pointer and wait for ACK (protocol step 15-16)
 	if doneData != nil && len(doneData) >= 10 && doneData[1] == 0 {
 		nextSeq := binary.BigEndian.Uint64(doneData[2:10])
 		advCmd := make([]byte, 9)
 		advCmd[0] = CmdRingAdvance
 		binary.BigEndian.PutUint64(advCmd[1:], nextSeq)
+		fmt.Printf("  [SYNC] CMD_RING_ADVANCE: next_seq=%d\n", nextSeq)
 		st.conn.WriteCharacteristic(StorageWriteUUID, advCmd)
-		time.Sleep(1 * time.Second)
+		select {
+		case ackData := <-ackCh:
+			status := -1
+			if len(ackData) > 1 {
+				status = int(ackData[1])
+			}
+			fmt.Printf("  [SYNC] Advance ACK status=%d\n", status)
+		case <-time.After(5 * time.Second):
+			fmt.Println("  [SYNC] Advance ACK timeout (5s)")
+		}
 	}
 
 	// Parse frames
