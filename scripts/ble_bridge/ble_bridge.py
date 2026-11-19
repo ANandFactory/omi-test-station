@@ -251,15 +251,12 @@ class BLEBridge:
     # --- Handlers ---
 
     async def handle_scan(self, ws: Any, msg_id: str, req: ScanReq) -> None:
-        devices = await BleakScanner.discover(timeout=req.timeout)
+        discovered = await BleakScanner.discover(timeout=req.timeout, return_adv=True)
         result: list[ScanDevice] = []
-        for d in devices:
-            name = d.name or ''
-            if not name and d.metadata:
-                ad = d.metadata.get('advertisement_data', {})
-                if isinstance(ad, dict):
-                    name = ad.get('local_name', '')
-            result.append(ScanDevice(address=d.address, name=name, rssi=d.rssi))
+        for addr, (device, adv_data) in discovered.items():
+            name = adv_data.local_name or device.name or ''
+            rssi = adv_data.rssi if adv_data.rssi is not None else -127
+            result.append(ScanDevice(address=device.address, name=name, rssi=rssi))
         await self.send_response(ws, MsgType.SCAN_RESULT, msg_id, ScanResult(devices=result))
 
     async def handle_connect(self, ws: Any, msg_id: str, req: ConnectReq) -> None:
