@@ -962,11 +962,6 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		return
 	}
 
-	// Read codec ID
-	if codecData, err := st.conn.ReadCharacteristic(AudioCodecUUID); err == nil && len(codecData) > 0 {
-		fmt.Printf("  Audio codec ID: %d\n", codecData[0])
-	}
-
 	var frames [][]byte
 	var timestamps []float64
 	startTime := time.Now()
@@ -980,66 +975,84 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		}
 	}
 
-	err := st.conn.EnableNotifications(AudioDataUUID, notifyHandler)
-	if err != nil {
-		fmt.Printf("  BLE service error — reconnecting: %v\n", err)
-		if !st.reconnect() {
-			r.Verdict = "FAIL"
-			r.Detail = fmt.Sprintf("Enable notifications failed: %v", err)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
-			st.addResult(r)
-			return
-		}
-		err = st.conn.EnableNotifications(AudioDataUUID, notifyHandler)
-		if err != nil {
-			r.Verdict = "FAIL"
-			r.Detail = fmt.Sprintf("Enable notifications failed after reconnect: %v", err)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
-			st.addResult(r)
-			return
-		}
+	// Read codec ID
+	if codecData, err := st.conn.ReadCharacteristic(AudioCodecUUID); err == nil && len(codecData) > 0 {
+		fmt.Printf("  Audio codec ID: %d\n", codecData[0])
 	}
 
-	// Play speech WAV — conversational audio naturally wakes AAD.
-	var player *AudioPlayer
-	if st.audio != nil {
-		speechWAV := findSpeechWAV()
-		if speechWAV != "" {
-			wavData, _ := os.ReadFile(speechWAV)
-			if len(wavData) > 0 {
-				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
-				if err == nil {
-					player = p
-					if _, ok := st.audio.(*AndroidAudioOutput); ok {
-						fmt.Println("  Waiting for Android media player to start...")
-						time.Sleep(4 * time.Second)
+	// Attempt audio capture with one retry. CoreBluetooth CCCD state can be
+	// stale after LED red's disconnect/reconnect cycle — notifications silently
+	// fail even though GATT reads work. A BT toggle clears the CCCD state.
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			fmt.Println("  Retry: toggling macOS BT to clear CoreBluetooth CCCD state...")
+			if runtime.GOOS == "darwin" {
+				if blueutil, err := exec.LookPath("blueutil"); err == nil {
+					exec.Command(blueutil, "--power", "0").Run()
+					time.Sleep(2 * time.Second)
+					exec.Command(blueutil, "--power", "1").Run()
+					time.Sleep(3 * time.Second)
+				}
+			}
+			if st.ctx.JLink != "" {
+				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+				KillJLink()
+				time.Sleep(3 * time.Second)
+			}
+			if !st.reconnect() {
+				continue
+			}
+			frames = frames[:0]
+			timestamps = timestamps[:0]
+			startTime = time.Now()
+		}
+
+		err := st.conn.EnableNotifications(AudioDataUUID, notifyHandler)
+		if err != nil {
+			fmt.Printf("  BLE notification subscribe failed: %v\n", err)
+			continue
+		}
+
+		// Play speech — conversational audio naturally wakes AAD
+		var player *AudioPlayer
+		if st.audio != nil {
+			speechWAV := findSpeechWAV()
+			if speechWAV != "" {
+				wavData, _ := os.ReadFile(speechWAV)
+				if len(wavData) > 0 {
+					p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+					if err == nil {
+						player = p
 					}
 				}
 			}
 		}
-	}
 
-	// Wait for first BLE frame (AAD wake confirmation)
-	wakeT0 := time.Now()
-	wakeTimeout := 10 * time.Second
-	for time.Since(wakeT0) < wakeTimeout && len(frames) == 0 {
-		time.Sleep(200 * time.Millisecond)
-	}
-	if len(frames) > 0 {
-		fmt.Printf("  AAD wake: first frame after %.1fs\n", time.Since(wakeT0).Seconds())
-		frames = frames[:0]
-		timestamps = timestamps[:0]
-		startTime = time.Now()
-	} else {
-		fmt.Printf("  WARNING: No frames after %ds — capturing anyway\n", int(wakeTimeout.Seconds()))
-	}
+		wakeT0 := time.Now()
+		wakeTimeout := 10 * time.Second
+		for time.Since(wakeT0) < wakeTimeout && len(frames) == 0 {
+			time.Sleep(200 * time.Millisecond)
+		}
 
-	fmt.Printf("  Capturing %ds (%ds audio + %ds buffer)...\n",
-		collectS, audioS, collectS-audioS)
-	time.Sleep(time.Duration(collectS) * time.Second)
+		if len(frames) > 0 {
+			fmt.Printf("  AAD wake: first frame after %.1fs\n", time.Since(wakeT0).Seconds())
+			frames = frames[:0]
+			timestamps = timestamps[:0]
+			startTime = time.Now()
+			fmt.Printf("  Capturing %ds (%ds audio + %ds buffer)...\n",
+				collectS, audioS, collectS-audioS)
+			time.Sleep(time.Duration(collectS) * time.Second)
+			if player != nil {
+				player.Stop()
+			}
+			break
+		}
 
-	if player != nil {
-		player.Stop()
+		// 0 frames — stop speech, will retry with BT toggle
+		if player != nil {
+			player.Stop()
+		}
+		fmt.Printf("  Attempt %d: 0 frames after %ds wake gate\n", attempt+1, int(wakeTimeout.Seconds()))
 	}
 	time.Sleep(2 * time.Second)
 
