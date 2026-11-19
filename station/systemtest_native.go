@@ -992,19 +992,19 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		}
 	}
 
-	var player *AudioPlayer
+	// AAD wake: play a short tone to wake the T5838 mic from hardware sleep.
+	// After LED red's 30s silence, AAD may take 0.5-5s to activate.
+	// Separating wake from speech ensures no words are clipped.
 	if st.audio != nil {
-		speechWAV := findSpeechWAV()
-		if speechWAV != "" {
-			wavData, _ := os.ReadFile(speechWAV)
+		toneWAV := findAADWakeTone()
+		if toneWAV != "" {
+			wavData, _ := os.ReadFile(toneWAV)
 			if len(wavData) > 0 {
-				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+				fmt.Println("  AAD wake burst (2s tone)...")
+				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
 				if err == nil {
-					player = p
-					if _, ok := st.audio.(*AndroidAudioOutput); ok {
-						fmt.Println("  Waiting for Android media player to start...")
-						time.Sleep(4 * time.Second)
-					}
+					time.Sleep(2500 * time.Millisecond)
+					p.Stop()
 				}
 			}
 		}
@@ -1022,6 +1022,25 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		startTime = time.Now()
 	} else {
 		fmt.Printf("  WARNING: No frames after %ds — capturing anyway\n", int(wakeTimeout.Seconds()))
+	}
+
+	// Now play the actual speech — mic is confirmed awake, no words clipped
+	var player *AudioPlayer
+	if st.audio != nil {
+		speechWAV := findSpeechWAV()
+		if speechWAV != "" {
+			wavData, _ := os.ReadFile(speechWAV)
+			if len(wavData) > 0 {
+				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+				if err == nil {
+					player = p
+					if _, ok := st.audio.(*AndroidAudioOutput); ok {
+						fmt.Println("  Waiting for Android media player to start...")
+						time.Sleep(4 * time.Second)
+					}
+				}
+			}
+		}
 	}
 
 	fmt.Printf("  Playing %ds audio, capturing %ds (%ds audio + %ds buffer)...\n",
