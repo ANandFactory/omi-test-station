@@ -208,6 +208,10 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	}
 
 	if st.shouldRun("led") {
+		if st.conn == nil {
+			fmt.Println("  BLE disconnected before LED — reconnecting...")
+			st.reconnect()
+		}
 		time.Sleep(5 * time.Second)
 		fmt.Println("\n[6/13] LED Blue (connected)")
 		st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
