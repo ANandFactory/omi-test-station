@@ -294,7 +294,9 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 		Detail:     fmt.Sprintf("%s -> UICR.CUSTOMER", serial),
 	})
 
-	// Step 8: Verify readback
+	// Step 8: Verify readback (WriteUICRSerial already does internal verify;
+	// this is a separate J-Link session readback for the test record)
+	time.Sleep(2 * time.Second)
 	t5 := time.Now()
 	readback := station.ReadUICRSerial(jlink)
 	verifyMs := int(time.Since(t5).Milliseconds())

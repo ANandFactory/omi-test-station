@@ -408,24 +408,35 @@ func DisableSecureAPProtect(jlinkSerial string) error {
 	return nil
 }
 
-func WriteUICRSerial(jlinkSerial, serialStr string) error {
-	jlinkSettle := 500 * time.Millisecond
-
-	// Write magic "OMI1" = 0x4F4D4931
-	out, err := RunNrfjprog("--memwr", "0x00FF8200", "--val", "0x4F4D4931", "-f", "NRF53", "--snr", jlinkSerial)
-	KillJLink()
-	if err != nil {
-		return fmt.Errorf("write magic: %w\nOutput: %s", err, out)
+func uicrMemwr(jlinkSerial, addr, val, label string) error {
+	settle := 1500 * time.Millisecond
+	for attempt := 0; attempt < 3; attempt++ {
+		out, err := RunNrfjprog("--memwr", addr, "--val", val, "-f", "NRF53", "--snr", jlinkSerial)
+		KillJLink()
+		if err == nil {
+			time.Sleep(settle)
+			return nil
+		}
+		if attempt < 2 {
+			fmt.Printf("  UICR %s retry %d: %s\n", label, attempt+1, strings.TrimSpace(out))
+			time.Sleep(2 * time.Second)
+			continue
+		}
+		return fmt.Errorf("%s: %w\nOutput: %s", label, err, out)
 	}
-	time.Sleep(jlinkSettle)
+	return nil
+}
+
+func WriteUICRSerial(jlinkSerial, serialStr string) error {
+	// Write magic "OMI1" = 0x4F4D4931
+	if err := uicrMemwr(jlinkSerial, "0x00FF8200", "0x4F4D4931", "write magic"); err != nil {
+		return err
+	}
 
 	// Write serial length
-	out, err = RunNrfjprog("--memwr", "0x00FF8204", "--val", fmt.Sprintf("0x%08X", len(serialStr)), "-f", "NRF53", "--snr", jlinkSerial)
-	KillJLink()
-	if err != nil {
-		return fmt.Errorf("write length: %w\nOutput: %s", err, out)
+	if err := uicrMemwr(jlinkSerial, "0x00FF8204", fmt.Sprintf("0x%08X", len(serialStr)), "write length"); err != nil {
+		return err
 	}
-	time.Sleep(jlinkSettle)
 
 	// Write serial string in 4-byte words
 	data := []byte(serialStr)
@@ -435,15 +446,13 @@ func WriteUICRSerial(jlinkSerial, serialStr string) error {
 	for i := 0; i < len(data); i += 4 {
 		val := uint32(data[i]) | uint32(data[i+1])<<8 | uint32(data[i+2])<<16 | uint32(data[i+3])<<24
 		addr := 0x00FF8208 + i
-		out, err = RunNrfjprog("--memwr", fmt.Sprintf("0x%08X", addr), "--val", fmt.Sprintf("0x%08X", val), "-f", "NRF53", "--snr", jlinkSerial)
-		KillJLink()
-		if err != nil {
-			return fmt.Errorf("write serial word at 0x%08X: %w\nOutput: %s", addr, err, out)
+		if err := uicrMemwr(jlinkSerial, fmt.Sprintf("0x%08X", addr), fmt.Sprintf("0x%08X", val), fmt.Sprintf("write word @0x%08X", addr)); err != nil {
+			return err
 		}
-		time.Sleep(jlinkSettle)
 	}
 
 	// Verify readback
+	time.Sleep(1 * time.Second)
 	readback := ReadUICRSerial(jlinkSerial)
 	if readback != serialStr {
 		return fmt.Errorf("verify failed: wrote %q, read back %q", serialStr, readback)
