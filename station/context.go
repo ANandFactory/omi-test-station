@@ -298,7 +298,13 @@ func (ctx *RunContext) CreateRunDir(phaseID string) error {
 		prefix = ""
 	}
 	ctx.RunID = fmt.Sprintf("%s%s_%s", prefix, strings.ToUpper(strings.ReplaceAll(ctx.DutID, " ", "-")), tsStr)
-	ctx.RunDir = filepath.Join(ctx.OutputDir, ctx.RunID)
+	outDir := ctx.OutputDir
+	if !filepath.IsAbs(outDir) {
+		if abs, err := filepath.Abs(outDir); err == nil {
+			outDir = abs
+		}
+	}
+	ctx.RunDir = filepath.Join(outDir, ctx.RunID)
 	return os.MkdirAll(ctx.RunDir, 0755)
 }
 

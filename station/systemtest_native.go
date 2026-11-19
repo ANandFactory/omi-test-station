@@ -922,16 +922,15 @@ func (st *NativeSystemTest) testLEDRed(baselinePath string) {
 		}
 	}
 
-	// Re-enable BLE radios — must succeed or next run's BLE scan will fail
+	// Re-enable macOS BT only — Android BLE stays OFF so the companion
+	// can't auto-reconnect before bleak's scan in the online audio test.
+	// Android BLE is re-enabled later (after bleak capture) in testBLEAudioStreamBleak.
 	if runtime.GOOS == "darwin" {
 		if blueutil, err := exec.LookPath("blueutil"); err == nil {
 			exec.Command(blueutil, "--power", "1").Run()
 			time.Sleep(3 * time.Second)
 		}
 	}
-	fmt.Println("  Re-enabling Android BLE...")
-	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
-	time.Sleep(5 * time.Second)
 }
 
 func (st *NativeSystemTest) testBLEAudioStream() {
@@ -1101,6 +1100,11 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		time.Sleep(1 * time.Second)
 	}
 
+	// Ensure Android BLE is off — companion auto-reconnect blocks bleak scan.
+	// LED red already disables it, but guard against skipped LED section.
+	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
+	time.Sleep(2 * time.Second)
+
 	// Clear CoreBluetooth cache so standalone bleak gets a fresh context.
 	// No device reset — device is already advertising after LED red disconnect,
 	// and a J-Link reset clears AAD state needed for offline recording.
@@ -1138,6 +1142,13 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		st.bleakPlayer.Stop()
 		st.bleakPlayer = nil
 	}
+
+	// Re-enable Android BLE now that bleak capture is done.
+	// It was kept off since LED red to prevent companion auto-reconnect
+	// during bleak scan.
+	fmt.Println("  Re-enabling Android BLE...")
+	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
+	time.Sleep(3 * time.Second)
 
 	// Restart bridge after standalone bleak capture. Bleak steals the
 	// peripheral, leaving the bridge's BleakClient with stale state.
