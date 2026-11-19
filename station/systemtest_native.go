@@ -1434,20 +1434,12 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		return
 	}
 
+	// No J-Link reset — firmware handles BLE reconnect natively via custody_epoch.
+	// The storage service resets its transfer state on new connections and waits
+	// up to 5s for SD to become ready (STORAGE_SD_READY_TIMEOUT_MS). ring_read
+	// works across reconnects without a device reboot.
 	fmt.Println("  Waiting for SD flush (8s)...")
 	time.Sleep(8 * time.Second)
-
-	// Reboot device so firmware re-initializes the storage service.
-	// The storage service has a bug: ring_read returns 0 data after a BLE
-	// disconnect/reconnect without reboot, even though ring_get_info works
-	// (metadata cached in RAM). The 8s flush ensures data is committed to
-	// NOR flash before reboot.
-	if st.ctx.JLink != "" {
-		fmt.Println("  Resetting device (firmware storage service needs reboot for ring_read)...")
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
-		KillJLink()
-		time.Sleep(5 * time.Second)
-	}
 
 	fmt.Println("  Re-enabling Android BLE...")
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
@@ -1584,11 +1576,42 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 		return
 	}
 
-	// Stop any sync, then get ring info
-	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdStopSync})
-	time.Sleep(500 * time.Millisecond)
+	// Wake AAD FIRST to power on SD card. After 40+ seconds of silence
+	// (flush + bridge restart + reconnect), AAD enters sleep and calls
+	// sd_request_power(false). The firmware waits up to 5s for SD to remount
+	// (STORAGE_SD_READY_TIMEOUT_MS), but we help by waking AAD before
+	// sending any storage commands.
+	if st.audio != nil {
+		toneWAV := findAADWakeTone()
+		if toneWAV != "" {
+			wavData, _ := os.ReadFile(toneWAV)
+			if len(wavData) > 0 {
+				fmt.Println("  [SYNC] AAD wake tone (powering on SD card)...")
+				exec.Command("osascript", "-e", "set volume output volume 100").Run()
+				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
+				if err == nil {
+					time.Sleep(2500 * time.Millisecond)
+					p.Stop()
+				}
+			}
+		}
+	}
+	// Wait for SD remount after AAD wake
+	time.Sleep(3 * time.Second)
 
-	// Read ring info via notifications
+	// Read storage status characteristic (30295782) — matches mobile app flow.
+	// This reads cached ring status and confirms SD card is accessible.
+	statusData, err := st.conn.ReadCharacteristic(StorageReadUUID)
+	if err == nil && len(statusData) >= 16 {
+		usedBytes := binary.LittleEndian.Uint32(statusData[0:4])
+		unreadPkts := binary.LittleEndian.Uint32(statusData[4:8])
+		freeBytes := binary.LittleEndian.Uint32(statusData[8:12])
+		fmt.Printf("  [SYNC] Storage status: used=%d, unread=%d, free=%d\n", usedBytes, unreadPkts, freeBytes)
+	} else if err != nil {
+		fmt.Printf("  [SYNC] Storage status read failed: %v\n", err)
+	}
+
+	// Subscribe to storage notifications
 	var ringInfoData []byte
 	notifyCh := make(chan []byte, 100)
 	syncDoneCh := make(chan []byte, 1)
@@ -1622,7 +1645,11 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	})
 	time.Sleep(500 * time.Millisecond)
 
-	// Get ring info (retry up to 5 times)
+	// Stop any in-progress sync
+	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdStopSync})
+	time.Sleep(500 * time.Millisecond)
+
+	// Get ring info (retry up to 5 times, firmware waits for SD ready)
 	var info map[string]interface{}
 	for attempt := 0; attempt < 5; attempt++ {
 		st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
@@ -1660,37 +1687,6 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
-	}
-
-	// Wake AAD to power on SD card before reading ring data. After 40+
-	// seconds of silence (flush + bridge restart + reconnect), AAD enters
-	// sleep and calls sd_request_power(false). Ring metadata is in RAM but
-	// actual packet data is on the powered-off SD card.
-	if st.audio != nil {
-		toneWAV := findAADWakeTone()
-		if toneWAV != "" {
-			wavData, _ := os.ReadFile(toneWAV)
-			if len(wavData) > 0 {
-				fmt.Println("  [SYNC] AAD wake tone (powering on SD card)...")
-				exec.Command("osascript", "-e", "set volume output volume 100").Run()
-				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
-				if err == nil {
-					time.Sleep(2500 * time.Millisecond)
-					p.Stop()
-					time.Sleep(1 * time.Second)
-				}
-			}
-		}
-	}
-
-	// Verify notification channel works before starting bulk transfer.
-	fmt.Println("  [SYNC] Verifying notification channel...")
-	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
-	select {
-	case <-notifyCh:
-		fmt.Println("  [SYNC] Notification channel verified")
-	case <-time.After(5 * time.Second):
-		fmt.Println("  [SYNC] WARNING: notification channel not responding")
 	}
 
 	// Start ring read
