@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -32,6 +33,45 @@ func shouldRunGroup(ctx *RunContext, group string) bool {
 		}
 	}
 	return true
+}
+
+// CleanBLEState performs a full BLE teardown + restart cycle to clear stale
+// state from prior tests (especially bleak handback). Without this, mcumgr
+// OTA upload drops to 0.1 KB/s due to corrupted CoreBluetooth/Android caches.
+func CleanBLEState(ctx *RunContext) {
+	phone := ""
+	if ctx.Instruments != nil {
+		phone = ctx.Instruments.CompanionPhone
+	}
+
+	if phone != "" {
+		StopCompanionApp(phone)
+		time.Sleep(1 * time.Second)
+	}
+
+	if runtime.GOOS == "darwin" {
+		if blueutil, err := exec.LookPath("blueutil"); err == nil {
+			exec.Command(blueutil, "--power", "0").Run()
+			time.Sleep(2 * time.Second)
+			exec.Command(blueutil, "--power", "1").Run()
+			time.Sleep(3 * time.Second)
+		}
+	}
+
+	if phone != "" {
+		exec.Command("adb", "-s", phone, "shell", "cmd", "bluetooth_manager", "disable").Run()
+		time.Sleep(2 * time.Second)
+		exec.Command("adb", "-s", phone, "shell", "cmd", "bluetooth_manager", "enable").Run()
+		time.Sleep(3 * time.Second)
+		EnsureCompanionApp(phone)
+	}
+
+	if ctx.JLink != "" {
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		KillJLink()
+		time.Sleep(3 * time.Second)
+	}
+	fmt.Println("  BLE state clean.")
 }
 
 func ExtractEmbedFS(fsys embed.FS, prefix, destDir string) error {
@@ -356,6 +396,8 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 
 	if shouldRunGroup(ctx, "ota") {
 		fmt.Println("--- [3/3] OTA Test (golden-base → mock) ---")
+		fmt.Println("  Cleaning BLE state before OTA...")
+		CleanBLEState(ctx)
 		otaResults := RunNativeOTATest(ctx, workspace, meta["fw_version"])
 		allResults = append(allResults, otaResults...)
 		if len(otaResults) > 0 && otaResults[0].Group != "" {
