@@ -1145,21 +1145,24 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		st.bleakPlayer = nil
 	}
 
-	// Full BLE reset after standalone bleak capture:
-	// Standalone bleak steals the peripheral from the bridge's BleakClient,
-	// leaving it with stale service discovery state. Must kill + restart
-	// the bridge process to get a fresh CoreBluetooth context.
+	// Restart bridge after standalone bleak capture. Bleak steals the
+	// peripheral, leaving the bridge's BleakClient with stale state.
+	// No device reset — device is already advertising after bleak disconnect,
+	// and a J-Link reset would clear AAD state needed for offline recording.
 	fmt.Println("  Restarting BLE bridge (standalone bleak invalidated bridge state)...")
 	if st.ble != nil {
 		st.ble.Close()
 	}
 
-	if st.ctx.JLink != "" {
-		fmt.Println("  Resetting device for fresh advertising...")
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
-		KillJLink()
-		time.Sleep(5 * time.Second)
+	if runtime.GOOS == "darwin" {
+		if blueutil, err := exec.LookPath("blueutil"); err == nil {
+			exec.Command(blueutil, "--power", "0").Run()
+			time.Sleep(2 * time.Second)
+			exec.Command(blueutil, "--power", "1").Run()
+			time.Sleep(3 * time.Second)
+		}
 	}
+	time.Sleep(2 * time.Second)
 
 	if st.ble != nil {
 		if err := st.ble.Open(context.Background()); err != nil {
