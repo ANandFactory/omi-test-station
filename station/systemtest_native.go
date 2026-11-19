@@ -778,20 +778,39 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 }
 
 // reconnect performs a BLE disconnect/reconnect cycle, returning true on success.
+// Scans for the device by name first — after BLE radio toggle, cached MAC addresses
+// are invalid and connect-by-address fails.
 func (st *NativeSystemTest) reconnect() bool {
 	if st.conn != nil {
 		st.conn.Disconnect()
 		st.conn = nil
 	}
 	time.Sleep(2 * time.Second)
-	if st.ble == nil || st.deviceAddr == "" {
+	if st.ble == nil {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	conn, err := st.ble.Connect(ctx, st.deviceAddr)
+	devices, err := st.ble.Scan(ctx, 15)
 	if err != nil {
-		fmt.Printf("  reconnect failed: %v\n", err)
+		fmt.Printf("  reconnect scan failed: %v\n", err)
+		return false
+	}
+	var addr string
+	for _, d := range devices {
+		if productionBLENames[d.Name] {
+			addr = d.Address
+			break
+		}
+	}
+	if addr == "" {
+		fmt.Println("  reconnect: device not found in scan")
+		return false
+	}
+	st.deviceAddr = addr
+	conn, err := st.ble.Connect(ctx, addr)
+	if err != nil {
+		fmt.Printf("  reconnect connect failed: %v\n", err)
 		return false
 	}
 	st.conn = conn
