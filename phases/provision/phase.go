@@ -90,7 +90,8 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	// Step 1: Check existing state
 	existingSerial := station.ReadUICRSerial(jlink)
 
-	// Step 2: Recover both cores (unlocks APPROTECT, erases UICR)
+	// Step 2: Recover APP core (ERASEALL wipes flash+UICR for BOTH cores on nRF5340)
+	// Do NOT recover NET core separately — it re-triggers ERASEALL which re-enables APPROTECT
 	t0 := time.Now()
 	fmt.Println("Recovering application core...")
 	out, err := station.RunNrfjprog("--recover", "--coprocessor", "CP_APPLICATION", "-f", "NRF53", "--snr", jlink)
@@ -103,31 +104,23 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 		return results, meta, fmt.Errorf("app core recover: %w", err)
 	}
 	time.Sleep(2 * time.Second)
-	recoverAppMs := int(time.Since(t0).Milliseconds())
-
-	fmt.Println("Recovering network core...")
-	t1 := time.Now()
-	out, err = station.RunNrfjprog("--recover", "--coprocessor", "CP_NETWORK", "-f", "NRF53", "--snr", jlink)
-	station.KillJLink()
-	if err != nil {
-		results = append(results, station.TestResult{
-			TestID: "recover_net", Verdict: "FAIL",
-			Detail: fmt.Sprintf("Net core recover failed: %s", strings.TrimSpace(out)),
-		})
-		return results, meta, fmt.Errorf("net core recover: %w", err)
-	}
-	time.Sleep(2 * time.Second)
-	recoverNetMs := int(time.Since(t1).Milliseconds())
+	recoverMs := int(time.Since(t0).Milliseconds())
 
 	results = append(results, station.SetupMeasured("recover", "PASS",
-		recoverAppMs+recoverNetMs, 0, 60000, "ms",
-		fmt.Sprintf("Both cores recovered in %dms", recoverAppMs+recoverNetMs),
-		recoverAppMs+recoverNetMs))
+		recoverMs, 0, 60000, "ms",
+		fmt.Sprintf("APP core recovered in %dms", recoverMs),
+		recoverMs))
 
-	// Step 3: Disable APPROTECT (CTRL-AP volatile + UICR persistent)
+	// Step 3: Disable SECUREAPPROTECT (CTRL-AP volatile registers)
 	if err := station.DisableSecureAPProtect(jlink); err != nil {
-		fmt.Printf("  WARNING: CTRL-AP disable: %v\n", err)
+		results = append(results, station.TestResult{
+			TestID: "recover", Verdict: "FAIL",
+			Detail: fmt.Sprintf("SECUREAPPROTECT disable failed: %v", err),
+		})
+		return results, meta, fmt.Errorf("SECUREAPPROTECT disable: %w", err)
 	}
+
+	// Step 4: Disable APPROTECT in UICR (persistent storage)
 	station.RunNrfjprog("--memwr", "0x00FF8000", "--val", "0x50FA50FA", "-f", "NRF53", "--snr", jlink)
 	station.KillJLink()
 	time.Sleep(500 * time.Millisecond)
