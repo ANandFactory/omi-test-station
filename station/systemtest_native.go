@@ -787,8 +787,11 @@ func (st *NativeSystemTest) reconnect() bool {
 	if st.ble == nil || st.deviceAddr == "" {
 		return false
 	}
-	conn, err := st.ble.Connect(context.Background(), st.deviceAddr)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	conn, err := st.ble.Connect(ctx, st.deviceAddr)
 	if err != nil {
+		fmt.Printf("  reconnect failed: %v\n", err)
 		return false
 	}
 	st.conn = conn
@@ -1065,14 +1068,35 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		st.bleakPlayer = nil
 	}
 
-	// Restart companion app — bleak took over BLE, companion GATT is stale
-	fmt.Println("  Restarting companion app after bleak capture...")
+	// Full BLE reset after bleak capture:
+	// 1. Reset device to force fresh advertising
+	// 2. Toggle BLE radios to clear stale CoreBluetooth/Android caches
+	// 3. Restart companion app
+	// 4. Reconnect with timeout
+	fmt.Println("  Resetting device for fresh advertising...")
+	exec.Command("nrfjprog", "--reset").Run()
+	time.Sleep(2 * time.Second)
+
+	if runtime.GOOS == "darwin" {
+		if blueutil, err := exec.LookPath("blueutil"); err == nil {
+			exec.Command(blueutil, "--power", "0").Run()
+			time.Sleep(2 * time.Second)
+			exec.Command(blueutil, "--power", "1").Run()
+			time.Sleep(3 * time.Second)
+		}
+	}
+
+	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
+	time.Sleep(2 * time.Second)
+	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
+	time.Sleep(3 * time.Second)
+
+	fmt.Println("  Restarting companion app...")
 	st.adbCmd("shell", "am", "force-stop", "com.anandfactory.omi").Run()
 	time.Sleep(1 * time.Second)
 	st.adbCmd("shell", "am", "start", "-n", "com.anandfactory.omi/.MainActivity").Run()
 	time.Sleep(3 * time.Second)
 
-	// Reconnect companion BLE for subsequent tests
 	fmt.Println("  Reconnecting companion BLE...")
 	st.reconnect()
 
