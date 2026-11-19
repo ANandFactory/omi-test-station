@@ -115,18 +115,13 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 			// [4/13] DIS
 			DISNode(st),
 
-			// [5/13] BLE Reconnect (standalone feature test)
-			{
-				ID:   "ble_reconnect_standalone",
-				Name: "BLE Reconnect",
-				Tag:  "ble",
-				Run: func(nc *NodeCtx) {
-					fmt.Println("\n[5/13] BLE Reconnect")
-					st.testBLEReconnectStandalone()
-				},
-			},
+			// [5/13] Time Sync
+			TimeSyncNode(st),
 
-			// [6/13] LED Blue
+			// [6/13] Battery
+			BatteryNode(st),
+
+			// [7/13] LED Blue
 			{
 				ID:       "led_blue_group",
 				Name:     "LED Blue Group",
@@ -134,14 +129,14 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 				Requires: []Capability{CapCamera},
 				Run: func(nc *NodeCtx) {
 					time.Sleep(5 * time.Second)
-					fmt.Println("\n[6/13] LED Blue (connected)")
+					fmt.Println("\n[7/13] LED Blue (connected)")
 					st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
 
 					if len(st.results) > 0 {
 						last := st.results[len(st.results)-1]
 						if last.TestID == "led_visual_blue" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected B") {
-							fmt.Println("  LED still red — retrying after 3s...")
-							time.Sleep(3 * time.Second)
+							fmt.Println("  LED still red — retrying after 5s...")
+							time.Sleep(5 * time.Second)
 							st.results = st.results[:len(st.results)-1]
 							st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected_retry.jpg")
 						}
@@ -153,14 +148,14 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 				},
 			},
 
-			// [7/13] LED Red
+			// [8/13] LED Red
 			{
 				ID:       "led_red_group",
 				Name:     "LED Red Group",
 				Tag:      "led",
 				Requires: []Capability{CapCamera},
 				Run: func(nc *NodeCtx) {
-					fmt.Println("\n[7/13] LED Red (disconnect → wait → capture)")
+					fmt.Println("\n[8/13] LED Red (disconnect → wait → capture)")
 					st.testLEDRed(ledBaselinePath)
 					st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
 					st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
@@ -181,20 +176,20 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 				},
 			},
 
-			// [8/13] Online Audio Stream
+			// [9/13] Online Audio Stream
 			{
 				ID:   "online_audio",
 				Name: "Online Audio Stream",
 				Tag:  "online",
 				Run: func(nc *NodeCtx) {
 					exec.Command("osascript", "-e", "set volume output volume 100").Run()
-					fmt.Println("\n[8/13] Online Audio Stream (BLE)")
+					fmt.Println("\n[9/13] Online Audio Stream (BLE)")
 					st.testBLEAudioStream()
 					st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
 				},
 			},
 
-			// [9-11/13] Offline group
+			// [10-13/13] Offline group
 			{
 				ID:   "offline_group",
 				Name: "Offline Audio Path",
@@ -204,7 +199,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						ID:   "offline_storage_prep",
 						Name: "Offline Storage Prep",
 						Run: func(nc *NodeCtx) {
-							fmt.Println("\n[9/13] Offline Storage Prep")
+							fmt.Println("\n[10/13] Offline Storage Prep")
 							st.testOfflineStoragePrep()
 						},
 					},
@@ -261,7 +256,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 								}
 							}
 
-							fmt.Println("\n[10/13] Offline Recording")
+							fmt.Println("\n[11/13] Offline Recording")
 							st.testOfflineRecording()
 							if offlinePlayer != nil {
 								offlinePlayer.Stop()
@@ -269,32 +264,24 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						},
 					},
 					{
-						ID:   "offline_ble_recovery",
-						Name: "BLE Recovery for Sync",
+						ID:   "ble_reconnect",
+						Name: "BLE Reconnect",
 						Run: func(nc *NodeCtx) {
-							fmt.Println("  Reconnecting BLE for offline sync...")
-							if err := st.recoverBLEAfterOffline(); err != nil {
-								fmt.Printf("  WARNING: BLE recovery failed: %v\n", err)
-							}
+							fmt.Println("\n[12/13] BLE Reconnect")
+							st.testBLEReconnect()
 						},
 					},
 					{
 						ID:   "offline_audio_sync",
 						Name: "Offline Audio Sync",
 						Run: func(nc *NodeCtx) {
-							fmt.Println("\n[11/13] Offline Audio Sync")
+							fmt.Println("\n[13/13] Offline Audio Sync")
 							st.testOfflineAudioSync()
 							st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
 						},
 					},
 				},
 			},
-
-			// [12/13] Time Sync
-			TimeSyncNode(st),
-
-			// [13/13] Battery
-			BatteryNode(st),
 		},
 	}
 }

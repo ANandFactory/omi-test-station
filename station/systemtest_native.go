@@ -202,9 +202,17 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	if st.shouldRun("ble") {
 		fmt.Println("\n[4/13] Device Information Service")
 		st.testDIS()
+	}
 
-		fmt.Println("\n[5/13] BLE Reconnect")
-		st.testBLEReconnectStandalone()
+	if st.shouldRun("time") {
+		fmt.Println("\n[5/13] Time Sync")
+		st.testTimeSync()
+		time.Sleep(2 * time.Second)
+	}
+
+	if st.shouldRun("ble") {
+		fmt.Println("\n[6/13] Battery Level")
+		st.testBattery()
 	}
 
 	if st.shouldRun("led") {
@@ -213,7 +221,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 			st.reconnect()
 		}
 		time.Sleep(5 * time.Second)
-		fmt.Println("\n[6/13] LED Blue (connected)")
+		fmt.Println("\n[7/13] LED Blue (connected)")
 		st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
 
 		if len(st.results) > 0 {
@@ -230,7 +238,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
 			"led_connected_annotated.jpg", "led_connected_retry.jpg", "led_connected.jpg")
 
-		fmt.Println("\n[7/13] LED Red (disconnect → wait → capture)")
+		fmt.Println("\n[8/13] LED Red (disconnect → wait → capture)")
 		st.testLEDRed(ledBaselinePath)
 		st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
 		st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
@@ -245,13 +253,13 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	if st.shouldRun("online") {
 		exec.Command("osascript", "-e", "set volume output volume 100").Run()
 
-		fmt.Println("\n[8/13] Online Audio Stream (BLE)")
+		fmt.Println("\n[9/13] Online Audio Stream (BLE)")
 		st.testBLEAudioStream()
 		st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
 	}
 
 	if st.shouldRun("offline") {
-		fmt.Println("\n[9/13] Offline Storage Prep")
+		fmt.Println("\n[10/13] Offline Storage Prep")
 		st.testOfflineStoragePrep()
 
 		exec.Command("osascript", "-e", "set volume output volume 100").Run()
@@ -298,31 +306,18 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 			}
 		}
 
-		fmt.Println("\n[10/13] Offline Recording")
+		fmt.Println("\n[11/13] Offline Recording")
 		st.testOfflineRecording()
 		if offlinePlayer != nil {
 			offlinePlayer.Stop()
 		}
 
-		fmt.Println("  Reconnecting BLE for offline sync...")
-		if err := st.recoverBLEAfterOffline(); err != nil {
-			fmt.Printf("  WARNING: BLE recovery failed: %v\n", err)
-		}
+		fmt.Println("\n[12/13] BLE Reconnect")
+		st.testBLEReconnect()
 
-		fmt.Println("\n[11/13] Offline Audio Sync")
+		fmt.Println("\n[13/13] Offline Audio Sync")
 		st.testOfflineAudioSync()
 		st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
-	}
-
-	if st.shouldRun("time") {
-		fmt.Println("\n[12/13] Time Sync")
-		st.testTimeSync()
-		time.Sleep(2 * time.Second)
-	}
-
-	if st.shouldRun("ble") {
-		fmt.Println("\n[13/13] Battery Level")
-		st.testBattery()
 	}
 
 	// Disconnect
@@ -1320,56 +1315,16 @@ func (st *NativeSystemTest) testOfflineRecording() {
 	st.addResult(r)
 }
 
-func (st *NativeSystemTest) testBLEReconnectStandalone() {
+func (st *NativeSystemTest) testBLEReconnect() {
 	t0 := time.Now()
 	r := TestResult{TestID: "ble_reconnect", Group: "BLE Connectivity"}
 
-	if st.conn == nil {
-		r.Verdict = "SKIP"
-		r.Detail = "No BLE connection to test"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		return
-	}
-
-	fmt.Println("  Disconnecting BLE...")
-	st.conn.Disconnect()
-	st.conn = nil
-	time.Sleep(2 * time.Second)
-
-	if !st.reconnect() {
-		r.Verdict = "FAIL"
-		r.Detail = "Failed to reconnect after disconnect"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		return
-	}
-
-	time.Sleep(3 * time.Second)
-	svcs := 0
-	if st.conn != nil {
-		if s, err := st.conn.DiscoverServices(); err == nil {
-			svcs = len(s)
-		}
-	}
-
-	mtu := 0
-	if st.conn != nil {
-		mtu = st.conn.MTU()
-	}
-
-	r.Verdict = "PASS"
-	r.Measured = fmt.Sprintf("MTU=%d, %d services", mtu, svcs)
-	r.Detail = fmt.Sprintf("Reconnected (MTU=%d, %d services)", mtu, svcs)
-	r.DurationMs = int(time.Since(t0).Milliseconds())
-	st.addResult(r)
-}
-
-// recoverBLEAfterOffline recovers BLE connectivity after the offline flow has
-// disabled all BLE radios. This is an internal recovery step, not a test result.
-func (st *NativeSystemTest) recoverBLEAfterOffline() error {
 	if st.ble == nil {
-		return fmt.Errorf("no BLE host")
+		r.Verdict = "SKIP"
+		r.Detail = "No BLE host"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
 	}
 
 	fmt.Println("  Waiting for SD flush (8s)...")
@@ -1384,13 +1339,21 @@ func (st *NativeSystemTest) recoverBLEAfterOffline() error {
 		StopCompanionApp(st.ctx.Instruments.CompanionPhone)
 		time.Sleep(2 * time.Second)
 		if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
-			return fmt.Errorf("companion restart: %w", err)
+			r.Verdict = "FAIL"
+			r.Detail = fmt.Sprintf("Companion restart failed: %v", err)
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+			st.addResult(r)
+			return
 		}
 		if st.ble != nil {
 			st.ble.Close()
 			time.Sleep(1 * time.Second)
 			if err := st.ble.Open(context.Background()); err != nil {
-				return fmt.Errorf("BLE host reconnect: %w", err)
+				r.Verdict = "FAIL"
+				r.Detail = fmt.Sprintf("BLE host reconnect after companion restart failed: %v", err)
+				r.DurationMs = int(time.Since(t0).Milliseconds())
+				st.addResult(r)
+				return
 			}
 		}
 	}
@@ -1414,7 +1377,11 @@ func (st *NativeSystemTest) recoverBLEAfterOffline() error {
 
 	devices, err := st.ble.Scan(context.Background(), 30)
 	if err != nil {
-		return fmt.Errorf("scan: %w", err)
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Scan failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
 	}
 
 	var addr string
@@ -1425,7 +1392,11 @@ func (st *NativeSystemTest) recoverBLEAfterOffline() error {
 		}
 	}
 	if addr == "" {
-		return fmt.Errorf("device not found after offline recording")
+		r.Verdict = "FAIL"
+		r.Detail = "Device not found after offline recording"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
 	}
 
 	var conn BLEConnection
@@ -1449,13 +1420,28 @@ func (st *NativeSystemTest) recoverBLEAfterOffline() error {
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("reconnect failed after 3 attempts: %w", err)
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Reconnect failed after 3 attempts: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
 	}
 
-	conn.DiscoverServices()
+	services, err := conn.DiscoverServices()
+	if err != nil {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Service discovery after reconnect failed: %v", err)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
 	st.conn = conn
 	st.deviceAddr = addr
-	return nil
+	r.Verdict = "PASS"
+	r.Detail = fmt.Sprintf("Reconnected (MTU=%d, %d services)", conn.MTU(), len(services))
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
 }
 
 func (st *NativeSystemTest) testOfflineAudioSync() {
