@@ -403,17 +403,21 @@ func DisableSecureAPProtect(jlinkSerial string) error {
 		if err != nil {
 			return fmt.Errorf("SECUREAPPROTECT disable at %s: %w\nOutput: %s", addr, err, out)
 		}
+		time.Sleep(500 * time.Millisecond)
 	}
 	return nil
 }
 
 func WriteUICRSerial(jlinkSerial, serialStr string) error {
+	jlinkSettle := 500 * time.Millisecond
+
 	// Write magic "OMI1" = 0x4F4D4931
 	out, err := RunNrfjprog("--memwr", "0x00FF8200", "--val", "0x4F4D4931", "-f", "NRF53", "--snr", jlinkSerial)
 	KillJLink()
 	if err != nil {
 		return fmt.Errorf("write magic: %w\nOutput: %s", err, out)
 	}
+	time.Sleep(jlinkSettle)
 
 	// Write serial length
 	out, err = RunNrfjprog("--memwr", "0x00FF8204", "--val", fmt.Sprintf("0x%08X", len(serialStr)), "-f", "NRF53", "--snr", jlinkSerial)
@@ -421,6 +425,7 @@ func WriteUICRSerial(jlinkSerial, serialStr string) error {
 	if err != nil {
 		return fmt.Errorf("write length: %w\nOutput: %s", err, out)
 	}
+	time.Sleep(jlinkSettle)
 
 	// Write serial string in 4-byte words
 	data := []byte(serialStr)
@@ -435,6 +440,7 @@ func WriteUICRSerial(jlinkSerial, serialStr string) error {
 		if err != nil {
 			return fmt.Errorf("write serial word at 0x%08X: %w\nOutput: %s", addr, err, out)
 		}
+		time.Sleep(jlinkSettle)
 	}
 
 	// Verify readback
