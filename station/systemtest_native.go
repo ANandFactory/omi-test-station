@@ -1465,16 +1465,28 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		}
 	}
 
-	// No J-Link reset — device has unsynced SD data that would be lost on
-	// reboot if ring metadata isn't fully flushed. Device auto-advertises
-	// after BLE supervision timeout (~10s).
+	// Restart bridge for fresh CoreBluetooth CCCD state. After BLE
+	// disconnect/reconnect, cached CCCD means notification subscriptions
+	// silently fail — ring sync needs working notifications.
+	fmt.Println("  Restarting BLE bridge (fresh CCCD for ring sync)...")
+	if st.ble != nil {
+		st.ble.Close()
+	}
 	if runtime.GOOS == "darwin" {
 		if blueutil, err := exec.LookPath("blueutil"); err == nil {
-			fmt.Println("  Toggling Bluetooth (CoreBluetooth cache refresh)...")
 			exec.Command(blueutil, "--power", "0").Run()
 			time.Sleep(2 * time.Second)
 			exec.Command(blueutil, "--power", "1").Run()
 			time.Sleep(5 * time.Second)
+		}
+	}
+	if st.ble != nil {
+		if err := st.ble.Open(context.Background()); err != nil {
+			r.Verdict = "FAIL"
+			r.Detail = fmt.Sprintf("Bridge restart failed: %v", err)
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+			st.addResult(r)
+			return
 		}
 	}
 
