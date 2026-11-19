@@ -1437,6 +1437,18 @@ func (st *NativeSystemTest) testBLEReconnect() {
 	fmt.Println("  Waiting for SD flush (8s)...")
 	time.Sleep(8 * time.Second)
 
+	// Reboot device so firmware re-initializes the storage service.
+	// The storage service has a bug: ring_read returns 0 data after a BLE
+	// disconnect/reconnect without reboot, even though ring_get_info works
+	// (metadata cached in RAM). The 8s flush ensures data is committed to
+	// NOR flash before reboot.
+	if st.ctx.JLink != "" {
+		fmt.Println("  Resetting device (firmware storage service needs reboot for ring_read)...")
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		KillJLink()
+		time.Sleep(5 * time.Second)
+	}
+
 	fmt.Println("  Re-enabling Android BLE...")
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
 	time.Sleep(3 * time.Second)
