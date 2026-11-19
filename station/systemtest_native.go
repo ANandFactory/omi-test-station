@@ -216,15 +216,15 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	}
 
 	if st.shouldRun("led") {
-		time.Sleep(3 * time.Second)
+		time.Sleep(5 * time.Second)
 		fmt.Println("\n[7/13] LED Blue (connected)")
 		st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
 
 		if len(st.results) > 0 {
 			last := st.results[len(st.results)-1]
 			if last.TestID == "led_visual_blue" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected B") {
-				fmt.Println("  LED still red — retrying after 3s...")
-				time.Sleep(3 * time.Second)
+				fmt.Println("  LED still red — retrying after 5s...")
+				time.Sleep(5 * time.Second)
 				st.results = st.results[:len(st.results)-1]
 				st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected_retry.jpg")
 			}
