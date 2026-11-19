@@ -1069,12 +1069,15 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 	}
 
 	// Full BLE reset after bleak capture:
-	// 1. Reset device to force fresh advertising
+	// 1. Reset device via J-Link to force fresh advertising
 	// 2. Restart companion + poll /health (must be up before BLE ops)
 	// 3. Toggle BLE radios to clear stale CoreBluetooth/Android caches
-	// 4. Reconnect with timeout
+	// 4. Reconnect with retry
 	fmt.Println("  Resetting device for fresh advertising...")
-	exec.Command("nrfjprog", "--reset").Run()
+	if st.ctx.JLink != "" {
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		KillJLink()
+	}
 	time.Sleep(2 * time.Second)
 
 	fmt.Println("  Restarting companion app...")
@@ -1098,7 +1101,15 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 	time.Sleep(3 * time.Second)
 
 	fmt.Println("  Reconnecting companion BLE...")
-	st.reconnect()
+	for attempt := 1; attempt <= 3; attempt++ {
+		if st.reconnect() {
+			break
+		}
+		if attempt < 3 {
+			fmt.Printf("  reconnect attempt %d/3 failed, retrying in 5s...\n", attempt)
+			time.Sleep(5 * time.Second)
+		}
+	}
 
 	n := len(frames)
 	if n == 0 {
