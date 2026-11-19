@@ -102,6 +102,7 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 		})
 		return results, meta, fmt.Errorf("app core recover: %w", err)
 	}
+	time.Sleep(2 * time.Second)
 	recoverAppMs := int(time.Since(t0).Milliseconds())
 
 	fmt.Println("Recovering network core...")
@@ -115,6 +116,7 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 		})
 		return results, meta, fmt.Errorf("net core recover: %w", err)
 	}
+	time.Sleep(2 * time.Second)
 	recoverNetMs := int(time.Since(t1).Milliseconds())
 
 	results = append(results, station.SetupMeasured("recover", "PASS",
@@ -122,14 +124,19 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 		fmt.Sprintf("Both cores recovered in %dms", recoverAppMs+recoverNetMs),
 		recoverAppMs+recoverNetMs))
 
-	// Step 3: Disable APPROTECT
+	// Step 3: Disable APPROTECT (CTRL-AP volatile + UICR persistent)
+	if err := station.DisableSecureAPProtect(jlink); err != nil {
+		fmt.Printf("  WARNING: CTRL-AP disable: %v\n", err)
+	}
 	station.RunNrfjprog("--memwr", "0x00FF8000", "--val", "0x50FA50FA", "-f", "NRF53", "--snr", jlink)
 	station.KillJLink()
+	time.Sleep(500 * time.Millisecond)
 	station.RunNrfjprog("--memwr", "0x00FF8004", "--val", "0x50FA50FA", "-f", "NRF53", "--snr", jlink)
 	station.KillJLink()
+	time.Sleep(500 * time.Millisecond)
 	station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", jlink)
 	station.KillJLink()
-	time.Sleep(1 * time.Second)
+	time.Sleep(3 * time.Second)
 
 	// Step 4: Read chip UID from FICR
 	t2 := time.Now()
