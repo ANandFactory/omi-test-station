@@ -2598,12 +2598,13 @@ async def capture():
                 t0[0] = now
             frames.append((now - t0[0], bytes(data[3:])))
 
-    async with BleakClient(target, timeout=15) as client:
+    client = BleakClient(target, timeout=15)
+    try:
+        await client.connect()
         await client.start_notify(AUDIO_DATA, handler)
         sys.stdout.write("READY\n")
         sys.stdout.flush()
 
-        # AAD wake gate — wait up to 10s for first frame
         for _ in range(50):
             if frames:
                 break
@@ -2615,7 +2616,15 @@ async def capture():
             t0[0] = None
 
         await asyncio.sleep(COLLECT)
-        await client.stop_notify(AUDIO_DATA)
+    except Exception as e:
+        print(f"BLE error: {e}", file=sys.stderr)
+    finally:
+        try:
+            if client.is_connected:
+                await client.stop_notify(AUDIO_DATA)
+                await client.disconnect()
+        except Exception:
+            pass
 
     with open(OUT, 'wb') as f:
         f.write(struct.pack('>I', len(frames)))
