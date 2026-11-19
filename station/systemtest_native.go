@@ -184,6 +184,19 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		}
 	}
 
+	// Toggle macOS Bluetooth to clear CoreBluetooth peripheral cache.
+	// Without this, CoreBluetooth may connect to a stale cached peripheral
+	// from a previous run (e.g. DIS reads v3.0.21 on a v3.0.24 device).
+	if runtime.GOOS == "darwin" {
+		if blueutil, err := exec.LookPath("blueutil"); err == nil {
+			fmt.Println("  Toggling macOS Bluetooth to clear CoreBluetooth cache...")
+			exec.Command(blueutil, "--power", "0").Run()
+			time.Sleep(2 * time.Second)
+			exec.Command(blueutil, "--power", "1").Run()
+			time.Sleep(3 * time.Second)
+		}
+	}
+
 	// Reset device to ensure it's in advertising mode
 	if ctx.JLink != "" {
 		fmt.Println("  Resetting device before BLE scan...")

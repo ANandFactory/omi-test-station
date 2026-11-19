@@ -100,6 +100,16 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						}
 					}
 
+					if runtime.GOOS == "darwin" {
+						if blueutil, err := exec.LookPath("blueutil"); err == nil {
+							fmt.Println("  Toggling macOS Bluetooth to clear CoreBluetooth cache...")
+							exec.Command(blueutil, "--power", "0").Run()
+							time.Sleep(2 * time.Second)
+							exec.Command(blueutil, "--power", "1").Run()
+							time.Sleep(3 * time.Second)
+						}
+					}
+
 					if ctx.JLink != "" {
 						fmt.Println("  Resetting device before BLE scan...")
 						RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
