@@ -43,80 +43,157 @@ func (p *fctPhase) Info() station.PhaseInfo {
 	}
 }
 
+type fctState struct {
+	ctx      *station.RunContext
+	info     station.PhaseInfo
+	rawLines []string
+}
+
 func (p *fctPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 	info := p.Info()
-	result := &station.PhaseResult{
-		Meta:       map[string]string{},
-		GroupOrder: groupOrder(),
-	}
+	st := &fctState{ctx: ctx, info: info}
 
-	ctx.DetectJLinkIfNeeded()
+	tree := st.buildTree()
+	nc := station.NewNodeCtx(ctx)
+	nr := station.Walk(tree, nc)
 
-	preflight, err := ctx.Preflight()
-	result.Results = append(result.Results, preflight)
-	if err != nil {
-		return result, err
-	}
-
-	flash, err := ctx.Flash(info.AppHex, info.NetHex)
-	result.Results = append(result.Results, flash)
-	if err != nil {
-		return result, err
-	}
-
-	uartSetup, err := ctx.ResolveUART()
-	if uartSetup.TestID != "" {
-		result.Results = append(result.Results, uartSetup)
-	}
-	if err != nil {
-		return result, err
-	}
-
-	if err := ctx.WaitForUARTShell(10 * time.Second); err != nil {
-		fmt.Printf("  Warning: %v — proceeding anyway\n", err)
-	}
-
-	if err := ctx.CreateRunDir(info.ID); err != nil {
-		return result, fmt.Errorf("create run dir: %w", err)
-	}
-	ctx.PrintHeader(info.Name, info.FullName)
-
-	cfg := station.UARTConfig{
-		Commands:   []string{"autotest"},
-		StartMark:  "FCT_START",
-		EndPrefix:  "FCT_END",
-		MetaPrefix: "FCT_META",
-	}
-	rawLines, uartResults, meta, err := ctx.RunUARTTest(cfg)
-	if err != nil {
-		return result, fmt.Errorf("FCT execution: %w", err)
-	}
-	if len(uartResults) == 0 {
-		return result, fmt.Errorf("no test results received — check UART connection and firmware")
-	}
-
-	result.RawLines = rawLines
-	result.Meta = meta
-	assignGroups(uartResults)
-	result.Results = append(result.Results, uartResults...)
-
-	os.WriteFile(filepath.Join(ctx.RunDir, "fct_raw.txt"), []byte(strings.Join(rawLines, "\n")), 0644)
-
-	hwIDs := ctx.ReadHWIDs()
-	if hwIDs.ChipUID != "" || hwIDs.Serial != "" {
-		idFields := 0
-		for _, v := range []string{hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant} {
-			if v != "" {
-				idFields++
+	var runErr error
+	if nr.Verdict == "FAIL" {
+		for _, r := range nc.Results {
+			if r.Verdict == "FAIL" {
+				runErr = fmt.Errorf("%s: %s", r.TestID, r.Detail)
+				break
 			}
 		}
-		result.Results = append(result.Results, station.TeardownMeasured("hw_identity", "PASS",
-			idFields, 1, 5, "fields",
-			fmt.Sprintf("chip_uid=%s serial=%s bt=%s part=%s variant=%s",
-				hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant), 0))
 	}
 
-	return result, nil
+	return &station.PhaseResult{
+		Results:    nc.Results,
+		RawLines:   st.rawLines,
+		Meta:       nc.Meta,
+		GroupOrder: groupOrder(),
+	}, runErr
+}
+
+func (st *fctState) buildTree() *station.TestNode {
+	return &station.TestNode{
+		ID:   "fct",
+		Name: "FCT",
+		Setup: func(nc *station.NodeCtx) error {
+			st.ctx.DetectJLinkIfNeeded()
+			return nil
+		},
+		Children: []*station.TestNode{
+			{
+				ID:   "preflight",
+				Name: "Preflight",
+				Run: func(nc *station.NodeCtx) {
+					r, err := st.ctx.Preflight()
+					nc.AddResult(r)
+					if err != nil {
+						return
+					}
+				},
+			},
+			{
+				ID:   "flash",
+				Name: "Flash",
+				Run: func(nc *station.NodeCtx) {
+					r, err := st.ctx.Flash(st.info.AppHex, st.info.NetHex)
+					nc.AddResult(r)
+					if err != nil {
+						return
+					}
+				},
+			},
+			{
+				ID:   "uart_resolve",
+				Name: "UART Resolve",
+				Run: func(nc *station.NodeCtx) {
+					r, err := st.ctx.ResolveUART()
+					if r.TestID != "" {
+						nc.AddResult(r)
+					}
+					if err != nil {
+						nc.AddResult(station.SetupResult("uart", "FAIL", err.Error(), 0))
+						return
+					}
+					st.ctx.WaitForUARTShell(10 * time.Second)
+				},
+			},
+			{
+				ID:   "run_dir",
+				Name: "Create Run Directory",
+				Run: func(nc *station.NodeCtx) {
+					if err := st.ctx.CreateRunDir(st.info.ID); err != nil {
+						nc.AddResult(station.SetupResult("run_dir", "FAIL", err.Error(), 0))
+						return
+					}
+					nc.RunDir = st.ctx.RunDir
+					st.ctx.PrintHeader(st.info.Name, st.info.FullName)
+				},
+			},
+			{
+				ID:   "uart_test",
+				Name: "UART Autotest",
+				Run: func(nc *station.NodeCtx) {
+					cfg := station.UARTConfig{
+						Commands:   []string{"autotest"},
+						StartMark:  "FCT_START",
+						EndPrefix:  "FCT_END",
+						MetaPrefix: "FCT_META",
+					}
+					rawLines, uartResults, meta, err := st.ctx.RunUARTTest(cfg)
+					if err != nil {
+						nc.AddResult(station.TestResult{
+							TestID: "uart_test", Verdict: "FAIL",
+							Detail: fmt.Sprintf("FCT execution: %v", err),
+						})
+						return
+					}
+					if len(uartResults) == 0 {
+						nc.AddResult(station.TestResult{
+							TestID: "uart_test", Verdict: "FAIL",
+							Detail: "no test results received — check UART connection and firmware",
+						})
+						return
+					}
+
+					st.rawLines = rawLines
+					for k, v := range meta {
+						nc.Meta[k] = v
+					}
+					assignGroups(uartResults)
+					for _, r := range uartResults {
+						nc.AddResult(r)
+					}
+
+					if st.ctx.RunDir != "" {
+						os.WriteFile(filepath.Join(st.ctx.RunDir, "fct_raw.txt"), []byte(strings.Join(rawLines, "\n")), 0644)
+					}
+				},
+			},
+			{
+				ID:   "hw_identity",
+				Name: "HW Identity",
+				Run: func(nc *station.NodeCtx) {
+					hwIDs := st.ctx.ReadHWIDs()
+					if hwIDs.ChipUID != "" || hwIDs.Serial != "" {
+						idFields := 0
+						for _, v := range []string{hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant} {
+							if v != "" {
+								idFields++
+							}
+						}
+						nc.AddResult(station.TeardownMeasured("hw_identity", "PASS",
+							idFields, 1, 5, "fields",
+							fmt.Sprintf("chip_uid=%s serial=%s bt=%s part=%s variant=%s",
+								hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant), 0))
+					}
+				},
+			},
+		},
+	}
 }
 
 func (p *fctPhase) Doctor() {
