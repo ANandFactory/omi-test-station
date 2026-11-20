@@ -48,7 +48,7 @@ Two modes, baked at compile time via `BuildMode` ldflags:
 | `StationID` | `STATION_ID` | Station identifier |
 | `StationLocation` | `STATION_LOCATION` | Physical location |
 | `StationOperator` | `STATION_OPERATOR` | Operator name |
-| `BoardRev` | `BOARD_REV` | Hardware revision (e.g. "v0.5"), written to UICR during provisioning |
+| `BoardRev` | `BOARD_REV` | Hardware revision (e.g. "5.0"), written to UICR during provisioning |
 | `GitSHA` | (auto) | Git commit hash |
 | `AppHash` | (auto) | sha256 of embedded APP hex |
 | `NetHash` | (auto) | sha256 of embedded NET hex |

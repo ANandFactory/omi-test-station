@@ -4,6 +4,7 @@
 
 | Component | Version | Source |
 |---|---|---|
+| Board revision | 5.0 (schematic v0.5) | Firmware DIS `CONFIG_BT_DIS_HW_REV_STR`, schematic title block |
 | Schematic | Rev v0.5 | `electrical/mainboard/schematic.pdf` (Seeed Studio, KiCad 9.0.0) |
 | Board spec (DTS) | omi-cv1-bsp `bccb1af` | `firmware/omi-cv1-bsp/boards/omi/` (Zephyr module) |
 | Production firmware | v3.0.24 | Tag `Omi_CV1_v3.0.24` in [omi repo](https://github.com/BasedHardware/omi) |
@@ -211,7 +212,7 @@ Offset  Size  Field
  4      4     length         serial string byte count
  8      24    serial         ASCII serial string (null-padded)
 32      4     rev_len        board revision byte count (0xFFFFFFFF = not set)
-36      12    board_rev      ASCII board revision (null-padded, e.g. "v0.5")
+36      12    board_rev      ASCII board revision (null-padded, e.g. "5.0")
 ```
 
 Old devices: offset 32 reads 0xFFFFFFFF (erased flash) — no board revision, still valid.
@@ -573,7 +574,7 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 One binary = one board revision. The `BoardRev` variable is baked at build time via ldflags.
 
 - **Provisioning**: writes board rev to UICR at offset 32 alongside the serial.
-- **All other phases**: reads UICR board rev and compares with the binary's `BoardRev`. Mismatch = FAIL before any test runs. Prevents running a v0.5 binary on a v0.6 board.
+- **All other phases**: reads UICR board rev and compares with the binary's `BoardRev`. Mismatch = FAIL before any test runs. Prevents running a 5.0 binary on a 6.0 board.
 - **Old devices** (provisioned before this feature): offset 32 reads 0xFFFFFFFF — no board rev, check is skipped.
 
 ### 12c. Identity Resolution Chain

@@ -9,7 +9,7 @@ var (
 	StationID       string
 	StationLocation string
 	StationOperator string
-	BoardRev        string // hardware revision (e.g. "v0.5"), baked at build time
+	BoardRev        string // hardware revision (e.g. "5.0"), baked at build time
 	GitSHA          string
 	AppHash         string // sha256 of embedded APP hex
 	NetHash         string // sha256 of embedded NET hex
