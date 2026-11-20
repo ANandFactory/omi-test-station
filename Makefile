@@ -56,6 +56,7 @@ STATION_ID       ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open(
 STATION_LOCATION ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('location','local'))" 2>/dev/null || echo "local")
 STATION_OPERATOR ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('operator','dev'))" 2>/dev/null || echo "dev")
 BOARD_REV        ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('board_rev',''))" 2>/dev/null)
+HWREV_SUFFIX     := $(if $(BOARD_REV),-hwrev$(BOARD_REV),)
 BUILD_MODE       ?=
 ANF_BASE_URL           ?=
 ANF_UPLOAD_URL         ?=
@@ -181,7 +182,7 @@ help:
 #
 # Phase-to-binary mapping: mfg → omi-1, everything else → omi-$(PHASE)
 
-_BIN = $(if $(filter mfg,$(PHASE)),omi-1,omi-$(PHASE))
+_BIN = $(if $(filter mfg,$(PHASE)),omi-1$(HWREV_SUFFIX),omi-$(PHASE)$(HWREV_SUFFIX))
 _BUILD = $(if $(filter mfg,$(PHASE)),build-omi-1,build-$(PHASE))
 
 # dev: build locally + run on hardware + auto-generate WATS report
@@ -317,28 +318,28 @@ local-run-all: run-all
 
 build-provision:
 	@mkdir -p $(BUILDDIR)
-	go build $(GO_TAGS) -ldflags "$(call ldflags_for,provision)" -o $(BUILDDIR)/omi-provision ./cmd/omi-provision/
-	@echo "Built: $(BUILDDIR)/omi-provision (v$(call phase_ver,provision))"
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,provision)" -o $(BUILDDIR)/omi-provision$(HWREV_SUFFIX) ./cmd/omi-provision/
+	@echo "Built: $(BUILDDIR)/omi-provision$(HWREV_SUFFIX) (v$(call phase_ver,provision))"
 
 build-fct:
 	@mkdir -p $(BUILDDIR)
-	go build $(GO_TAGS) -ldflags "$(call ldflags_for,fct)" -o $(BUILDDIR)/omi-fct ./cmd/omi-fct/
-	@echo "Built: $(BUILDDIR)/omi-fct (v$(call phase_ver,fct))"
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,fct)" -o $(BUILDDIR)/omi-fct$(HWREV_SUFFIX) ./cmd/omi-fct/
+	@echo "Built: $(BUILDDIR)/omi-fct$(HWREV_SUFFIX) (v$(call phase_ver,fct))"
 
 build-rf:
 	@mkdir -p $(BUILDDIR)
-	go build $(GO_TAGS) -ldflags "$(call ldflags_for,rf)" -o $(BUILDDIR)/omi-rf ./cmd/omi-rf/
-	@echo "Built: $(BUILDDIR)/omi-rf (v$(call phase_ver,rf))"
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,rf)" -o $(BUILDDIR)/omi-rf$(HWREV_SUFFIX) ./cmd/omi-rf/
+	@echo "Built: $(BUILDDIR)/omi-rf$(HWREV_SUFFIX) (v$(call phase_ver,rf))"
 
 build-acoustic:
 	@mkdir -p $(BUILDDIR)
-	go build $(GO_TAGS) -ldflags "$(call ldflags_for,acoustic)" -o $(BUILDDIR)/omi-acoustic ./cmd/omi-acoustic/
-	@echo "Built: $(BUILDDIR)/omi-acoustic (v$(call phase_ver,acoustic))"
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,acoustic)" -o $(BUILDDIR)/omi-acoustic$(HWREV_SUFFIX) ./cmd/omi-acoustic/
+	@echo "Built: $(BUILDDIR)/omi-acoustic$(HWREV_SUFFIX) (v$(call phase_ver,acoustic))"
 
 build-slt:
 	@mkdir -p $(BUILDDIR)
-	go build $(GO_TAGS) -ldflags "$(call ldflags_for,slt)" -o $(BUILDDIR)/omi-slt ./cmd/omi-slt/
-	@echo "Built: $(BUILDDIR)/omi-slt (v$(call phase_ver,slt))"
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,slt)" -o $(BUILDDIR)/omi-slt$(HWREV_SUFFIX) ./cmd/omi-slt/
+	@echo "Built: $(BUILDDIR)/omi-slt$(HWREV_SUFFIX) (v$(call phase_ver,slt))"
 
 build-system:
 	@mkdir -p $(BUILDDIR)
@@ -350,8 +351,8 @@ build-system:
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,system) \
 	  -X '$(GOMOD)/station.AppHash=$$SYS_APP_HASH' \
 	  -X '$(GOMOD)/station.NetHash=$$SYS_NET_HASH'" \
-	  -o $(BUILDDIR)/omi-system ./cmd/omi-system/
-	@echo "Built: $(BUILDDIR)/omi-system (v$(call phase_ver,system))"
+	  -o $(BUILDDIR)/omi-system$(HWREV_SUFFIX) ./cmd/omi-system/
+	@echo "Built: $(BUILDDIR)/omi-system$(HWREV_SUFFIX) (v$(call phase_ver,system))"
 
 build-flash-golden:
 	@mkdir -p $(BUILDDIR)
@@ -362,14 +363,14 @@ build-flash-golden:
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,flash-golden) \
 	  -X '$(GOMOD)/station.AppHash=$$FG_APP_HASH' \
 	  -X '$(GOMOD)/station.NetHash=$$FG_NET_HASH'" \
-	  -o $(BUILDDIR)/omi-flash-golden ./cmd/omi-flash-golden/
-	@echo "Built: $(BUILDDIR)/omi-flash-golden (v$(call phase_ver,flash-golden))"
+	  -o $(BUILDDIR)/omi-flash-golden$(HWREV_SUFFIX) ./cmd/omi-flash-golden/
+	@echo "Built: $(BUILDDIR)/omi-flash-golden$(HWREV_SUFFIX) (v$(call phase_ver,flash-golden))"
 
 build-omi-1:
 	@mkdir -p $(BUILDDIR)
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,mfg)" \
-		-o $(BUILDDIR)/omi-1 ./cmd/omi-1/
-	@echo "Built: $(BUILDDIR)/omi-1 (v$(call phase_ver,mfg))"
+		-o $(BUILDDIR)/omi-1$(HWREV_SUFFIX) ./cmd/omi-1/
+	@echo "Built: $(BUILDDIR)/omi-1$(HWREV_SUFFIX) (v$(call phase_ver,mfg))"
 
 build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-omi-1
 	@echo ""
@@ -392,7 +393,7 @@ define dev_run
 	@echo ""
 	@echo "=== Dev run: $(1) ==="
 	$(MAKE) build-$(1)
-	$(BUILDDIR)/omi-$(1) run \
+	$(BUILDDIR)/omi-$(1)$(HWREV_SUFFIX) run \
 		$(if $(NO_FLASH),--no-flash,) \
 		$(DEV_ARGS)
 endef
@@ -400,7 +401,7 @@ endef
 run-provision: build-provision
 	@echo ""
 	@echo "=== Dev run: provision ==="
-	$(BUILDDIR)/omi-provision run $(DEV_ARGS)
+	$(BUILDDIR)/omi-provision$(HWREV_SUFFIX) run $(DEV_ARGS)
 
 run-fct:
 	$(call dev_run,fct)
@@ -645,28 +646,28 @@ define package_phase
 endef
 
 platform-anf-package-provision:
-	$(call package_phase,./cmd/omi-provision,omi-provision,provision)
+	$(call package_phase,./cmd/omi-provision,omi-provision$(HWREV_SUFFIX),provision)
 
 platform-anf-package-fct:
-	$(call package_phase,./cmd/omi-fct,omi-fct,fct)
+	$(call package_phase,./cmd/omi-fct,omi-fct$(HWREV_SUFFIX),fct)
 
 platform-anf-package-rf:
-	$(call package_phase,./cmd/omi-rf,omi-rf,rf)
+	$(call package_phase,./cmd/omi-rf,omi-rf$(HWREV_SUFFIX),rf)
 
 platform-anf-package-acoustic:
-	$(call package_phase,./cmd/omi-acoustic,omi-acoustic,acoustic)
+	$(call package_phase,./cmd/omi-acoustic,omi-acoustic$(HWREV_SUFFIX),acoustic)
 
 platform-anf-package-slt:
-	$(call package_phase,./cmd/omi-slt,omi-slt,slt)
+	$(call package_phase,./cmd/omi-slt,omi-slt$(HWREV_SUFFIX),slt)
 
 platform-anf-package-system:
-	$(call package_phase,./cmd/omi-system,omi-system,system)
+	$(call package_phase,./cmd/omi-system,omi-system$(HWREV_SUFFIX),system)
 
 platform-anf-package-flash-golden:
-	$(call package_phase,./cmd/omi-flash-golden,omi-flash-golden,flash-golden)
+	$(call package_phase,./cmd/omi-flash-golden,omi-flash-golden$(HWREV_SUFFIX),flash-golden)
 
 platform-anf-package-omi-1:
-	$(call package_phase,./cmd/omi-1,omi-1,mfg)
+	$(call package_phase,./cmd/omi-1,omi-1$(HWREV_SUFFIX),mfg)
 
 # ============================================================================
 #  Build config sync
