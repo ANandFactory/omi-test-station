@@ -164,7 +164,7 @@ func renderPipelineHTML(phases []reportPhase, manifest RunManifest, results FCTR
 	tsDisplay := ts.Format("2006-01-02 15:04 UTC")
 
 	b.WriteString(`<!DOCTYPE html><html><head><meta charset="utf-8">
-<title>omi-1 Pipeline Report — ` + e(manifest.RunID) + `</title>
+<title>omi-mfg Pipeline Report — ` + e(manifest.RunID) + `</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -222,7 +222,7 @@ h1{font-size:1.3rem;font-weight:600;margin-bottom:2px}
 <body>
 `)
 
-	b.WriteString(`<h1>omi-1 Manufacturing Pipeline</h1>`)
+	b.WriteString(`<h1>omi-mfg Manufacturing Pipeline</h1>`)
 	b.WriteString(`<div class="sub">` + e(manifest.RunID) + ` &middot; ` + tsDisplay + ` &middot; ` + e(manifest.Board) + `</div>`)
 
 	// Verdict banner

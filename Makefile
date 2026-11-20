@@ -115,12 +115,12 @@ ldflags_for = $(BASE_LDFLAGS) \
         companion-build companion-embed \
         local-build local-run local-build-all local-run-all local-doctor \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
-        build-omi-1 build-all \
+        build-mfg build-all \
         run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden run-all \
         embed-system-firmware update-golden-fw \
         platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
-        platform-anf-package-flash-golden platform-anf-package-omi-1 \
+        platform-anf-package-flash-golden platform-anf-package-mfg \
         firmware-build-fct firmware-build-rf firmware-build-acoustic firmware-build-slt firmware-build-all \
         _deploy-push _deploy-release _deploy-build _deploy-download _deploy-run
 
@@ -180,10 +180,10 @@ help:
 #  promote — Publish the latest draft release for a phase.
 #            Only after this can manufacturers download the firmware.
 #
-# Phase-to-binary mapping: mfg → omi-1, everything else → omi-$(PHASE)
+# Phase-to-binary mapping: all phases → omi-$(PHASE)
 
-_BIN = $(if $(filter mfg,$(PHASE)),omi-1$(HWREV_SUFFIX),omi-$(PHASE)$(HWREV_SUFFIX))
-_BUILD = $(if $(filter mfg,$(PHASE)),build-omi-1,build-$(PHASE))
+_BIN = omi-$(PHASE)$(HWREV_SUFFIX)
+_BUILD = build-$(PHASE)
 
 # dev: build locally + run on hardware + auto-generate WATS report
 dev: $(_BUILD)
@@ -366,13 +366,13 @@ build-flash-golden:
 	  -o $(BUILDDIR)/omi-flash-golden$(HWREV_SUFFIX) ./cmd/omi-flash-golden/
 	@echo "Built: $(BUILDDIR)/omi-flash-golden$(HWREV_SUFFIX) (v$(call phase_ver,flash-golden))"
 
-build-omi-1:
+build-mfg:
 	@mkdir -p $(BUILDDIR)
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,mfg)" \
-		-o $(BUILDDIR)/omi-1$(HWREV_SUFFIX) ./cmd/omi-1/
-	@echo "Built: $(BUILDDIR)/omi-1$(HWREV_SUFFIX) (v$(call phase_ver,mfg))"
+		-o $(BUILDDIR)/omi-mfg$(HWREV_SUFFIX) ./cmd/mfg/
+	@echo "Built: $(BUILDDIR)/omi-mfg$(HWREV_SUFFIX) (v$(call phase_ver,mfg))"
 
-build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-omi-1
+build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-mfg
 	@echo ""
 	@echo "All binaries:"
 	@ls -lh $(BUILDDIR)/omi-*
@@ -666,8 +666,8 @@ platform-anf-package-system:
 platform-anf-package-flash-golden:
 	$(call package_phase,./cmd/omi-flash-golden,omi-flash-golden$(HWREV_SUFFIX),flash-golden)
 
-platform-anf-package-omi-1:
-	$(call package_phase,./cmd/omi-1,omi-1$(HWREV_SUFFIX),mfg)
+platform-anf-package-mfg:
+	$(call package_phase,./cmd/mfg,omi-mfg$(HWREV_SUFFIX),mfg)
 
 # ============================================================================
 #  Build config sync
@@ -698,7 +698,7 @@ programs-sync:
 	pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('mfg',''))" 2>/dev/null); \
 	if [ -n "$$pid" ]; then \
 		echo "  mfg ($$pid):"; \
-		_sync "$$pid" "make platform-anf-package-omi-1 BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
+		_sync "$$pid" "make platform-anf-package-mfg BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
 	fi; \
 	echo "  Done."
 
@@ -758,7 +758,7 @@ _deploy-run:
 	test -f "$$ZIP" || { echo "No build. Run: make platform-anf-download PHASE=$(PHASE)"; exit 1; }; \
 	DIR="$$(pwd)/$(ANF_DL_DIR)/run-$(PHASE)"; rm -rf "$$DIR"; \
 	unzip -qo "$$ZIP" -d "$$DIR"; \
-	BIN=$$(find "$$DIR" -name "omi-$(PHASE)" -o -name "omi-1" | head -1); \
+	BIN=$$(find "$$DIR" -name "omi-$(PHASE)*" | head -1); \
 	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; exit 1; }; \
 	chmod +x "$$BIN"; \
 	echo "=== Running $$(basename $$BIN) ==="; \
