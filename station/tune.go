@@ -7,18 +7,17 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/spf13/pflag"
 )
 
 type TuneStepResult struct {
-	TestID   string   `json:"test_id"`
-	Verdict  string   `json:"verdict"`
-	Verdicts []string `json:"verdicts"`
-	Runs     int      `json:"runs"`
-	Pass     int      `json:"pass"`
-	Fail     int      `json:"fail"`
-	Skip     int      `json:"skip"`
+	TestID       string   `json:"test_id"`
+	Verdict      string   `json:"verdict"`
+	ConsistentAt string   `json:"consistent_at,omitempty"`
+	Verdicts     []string `json:"verdicts"`
+	Runs         int      `json:"runs"`
+	Pass         int      `json:"pass"`
+	Fail         int      `json:"fail"`
+	Skip         int      `json:"skip"`
 }
 
 type TuneReport struct {
@@ -37,31 +36,32 @@ type TuneSummary struct {
 	Verdict    string `json:"verdict"`
 }
 
+func extractRunsFlag(args []string) (int, []string) {
+	runs := 10
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--runs" && i+1 < len(args) {
+			fmt.Sscanf(args[i+1], "%d", &runs)
+			i++
+		} else if len(args[i]) > 7 && args[i][:7] == "--runs=" {
+			fmt.Sscanf(args[i][7:], "%d", &runs)
+		} else {
+			rest = append(rest, args[i])
+		}
+	}
+	return runs, rest
+}
+
 func CmdTune(phase Phase, args []string) {
 	info := phase.Info()
 
-	fs := pflag.NewFlagSet("tune", pflag.ExitOnError)
-	runs := fs.Int("runs", 10, "Number of runs")
-	fs.String("programmer", "", "Programmer — jlink, jlink:<serial>")
-	fs.String("ble", "", "BLE host — native, android:http, android:http:<port>")
-	fs.String("speaker", "", "Speaker — native, android:adb, android:adb:<serial>")
-	fs.String("camera", "", "Camera — android:http, android:http:<port>")
-	fs.String("dut-id", "", "Device under test ID")
-	fs.String("board", "", "Board name")
-	fs.String("output", "", "Output directory")
-	fs.Int("timeout", 0, "Test timeout in seconds")
-	fs.Int("baud", 0, "UART baud rate")
-	fs.Bool("no-flash", false, "Skip flash step")
-	fs.Bool("no-encrypt", false, "Skip encryption")
-	fs.Bool("no-upload", false, "Skip upload step")
-	fs.Parse(args)
-
-	if *runs < 2 {
+	runs, runArgs := extractRunsFlag(args)
+	if runs < 2 {
 		fmt.Fprintf(os.Stderr, "tune: --runs must be >= 2\n")
 		os.Exit(1)
 	}
 
-	ctx := parseRunFlags(args)
+	ctx := parseRunFlags(runArgs)
 	ctx.NoUpload = true
 
 	if err := ctx.Instruments.OpenAll(bgCtx()); err != nil {
@@ -82,15 +82,15 @@ func CmdTune(phase Phase, args []string) {
 		}
 	}
 
-	fmt.Printf("=== Tune: %s ×%d ===\n", info.Name, *runs)
+	fmt.Printf("=== Tune: %s ×%d ===\n", info.Name, runs)
 	fmt.Printf("  Station: %s (%s)\n", StationID, StationLocation)
 	fmt.Println()
 
 	var allResults [][]TestResult
 	var runDirs []string
 
-	for i := 1; i <= *runs; i++ {
-		fmt.Printf("--- Run %d/%d ---\n", i, *runs)
+	for i := 1; i <= runs; i++ {
+		fmt.Printf("--- Run %d/%d ---\n", i, runs)
 
 		result, err := phase.Run(ctx)
 		if err != nil {
@@ -117,7 +117,7 @@ func CmdTune(phase Phase, args []string) {
 		os.Exit(1)
 	}
 
-	report := analyzeTuneResults(info.ID, *runs, allResults, runDirs)
+	report := analyzeTuneResults(info.ID, runs, allResults, runDirs)
 	printTuneReport(report)
 
 	tuneDir := filepath.Join(ctx.OutputDir, fmt.Sprintf("TUNE-%s-%s",
@@ -171,6 +171,9 @@ func analyzeTuneResults(phaseID string, totalRuns int, allResults [][]TestResult
 		}
 		if consistent {
 			s.Verdict = "PASS"
+			if len(s.Verdicts) > 0 {
+				s.ConsistentAt = s.Verdicts[0]
+			}
 			passed++
 		} else {
 			s.Verdict = "FAIL"
@@ -206,9 +209,11 @@ func printTuneReport(report TuneReport) {
 	fmt.Printf("  %s\n", strings.Repeat("-", 70))
 
 	for _, s := range report.Steps {
-		verdictStr := s.Verdict
 		detail := fmt.Sprintf("%dP/%dF/%dS", s.Pass, s.Fail, s.Skip)
-		fmt.Printf("  %-35s %-8s %s\n", s.TestID, verdictStr, detail)
+		if s.Verdict == "PASS" && s.ConsistentAt != "PASS" {
+			detail += fmt.Sprintf(" (always %s)", s.ConsistentAt)
+		}
+		fmt.Printf("  %-35s %-8s %s\n", s.TestID, s.Verdict, detail)
 	}
 
 	fmt.Println()
