@@ -22,68 +22,38 @@ type EmbeddedAsset struct {
 	Data []byte
 }
 
-// AssetProvider is implemented by phases that have extra embedded files
-// beyond the standard APP/NET hex (e.g. audio WAVs, golden manifests).
-type AssetProvider interface {
-	EmbeddedAssets() []EmbeddedAsset
-}
-
-var extraAssets []EmbeddedAsset
-
-func RegisterEmbeddedAssets(assets ...EmbeddedAsset) {
-	extraAssets = append(extraAssets, assets...)
-}
-
 func collectEmbeddedAssets() []EmbeddedAsset {
 	var assets []EmbeddedAsset
 	multiPhase := len(registeredPhases) > 1
 
-	if multiPhase {
-		for _, p := range registeredPhases {
-			info := p.Info()
-			prefix := "firmware/" + info.ID + "/"
-			if len(info.AppHex) > 0 {
-				assets = append(assets, EmbeddedAsset{Path: prefix + "merged.hex", Data: info.AppHex})
+	// Phase-level embedded files — read directly from PhaseInfo.EmbeddedFiles
+	for _, p := range registeredPhases {
+		info := p.Info()
+		for path, data := range info.EmbeddedFiles {
+			if len(data) == 0 {
+				continue
 			}
-			if len(info.NetHex) > 0 {
-				assets = append(assets, EmbeddedAsset{Path: prefix + "merged_CPUNET.hex", Data: info.NetHex})
+			outPath := path
+			if multiPhase {
+				outPath = info.ID + "/" + path
 			}
-			if ap, ok := p.(AssetProvider); ok {
-				for _, a := range ap.EmbeddedAssets() {
-					assets = append(assets, EmbeddedAsset{Path: info.ID + "/" + a.Path, Data: a.Data})
-				}
-			}
-		}
-	} else {
-		if app := AppHex(); len(app) > 0 {
-			assets = append(assets, EmbeddedAsset{Path: "firmware/merged.hex", Data: app})
-		}
-		if net := NetHex(); len(net) > 0 {
-			assets = append(assets, EmbeddedAsset{Path: "firmware/merged_CPUNET.hex", Data: net})
-		}
-		if registeredPhase != nil {
-			if ap, ok := registeredPhase.(AssetProvider); ok {
-				assets = append(assets, ap.EmbeddedAssets()...)
-			}
+			assets = append(assets, EmbeddedAsset{Path: outPath, Data: data})
 		}
 	}
 
+	// Station-level embedded files — shared across all binaries
 	if len(embeddedSpeechWAV) > 0 {
 		assets = append(assets, EmbeddedAsset{Path: "audio/conv_speech_10s.wav", Data: embeddedSpeechWAV})
 	}
 	if len(embeddedAADWakeTone) > 0 {
 		assets = append(assets, EmbeddedAsset{Path: "audio/aad_wake_tone.wav", Data: embeddedAADWakeTone})
 	}
-
 	if len(companionAPK) > 0 {
 		assets = append(assets, EmbeddedAsset{Path: "companion/omi-companion.apk", Data: companionAPK})
 	}
-
 	if configExample != "" {
 		assets = append(assets, EmbeddedAsset{Path: "config.yaml.example", Data: []byte(configExample)})
 	}
-
-	assets = append(assets, extraAssets...)
 
 	sort.Slice(assets, func(i, j int) bool { return assets[i].Path < assets[j].Path })
 	return assets

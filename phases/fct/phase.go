@@ -36,6 +36,10 @@ func (p *fctPhase) Info() station.PhaseInfo {
 		},
 		AppHex: appHex,
 		NetHex: netHex,
+		EmbeddedFiles: map[string][]byte{
+			"firmware/merged.hex":        appHex,
+			"firmware/merged_CPUNET.hex": netHex,
+		},
 	}
 }
 
@@ -163,4 +167,3 @@ func assignGroups(results []station.TestResult) {
 		}
 	}
 }
-

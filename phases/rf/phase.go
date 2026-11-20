@@ -36,6 +36,10 @@ func (p *rfPhase) Info() station.PhaseInfo {
 		},
 		AppHex: appHex,
 		NetHex: netHex,
+		EmbeddedFiles: map[string][]byte{
+			"firmware/merged.hex":        appHex,
+			"firmware/merged_CPUNET.hex": netHex,
+		},
 	}
 }
 

@@ -26,6 +26,11 @@ type PhaseInfo struct {
 	AppHex     []byte
 	NetHex     []byte
 	GoldenJSON []byte
+
+	// EmbeddedFiles lists all files baked into this phase binary.
+	// Key is the relative path for dump output (e.g. "firmware/merged.hex").
+	// AppHex/NetHex/GoldenJSON are also included here for dump completeness.
+	EmbeddedFiles map[string][]byte
 }
 
 type PhaseResult struct {

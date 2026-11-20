@@ -23,12 +23,6 @@ type sltPhase struct{}
 
 func New() station.Phase { return &sltPhase{} }
 
-func (p *sltPhase) EmbeddedAssets() []station.EmbeddedAsset {
-	return []station.EmbeddedAsset{
-		{Path: "audio/conv_speech_5s.wav", Data: speechWAV},
-	}
-}
-
 func (p *sltPhase) Info() station.PhaseInfo {
 	return station.PhaseInfo{
 		ID:         "slt",
@@ -46,6 +40,11 @@ func (p *sltPhase) Info() station.PhaseInfo {
 		},
 		AppHex: appHex,
 		NetHex: netHex,
+		EmbeddedFiles: map[string][]byte{
+			"firmware/merged.hex":        appHex,
+			"firmware/merged_CPUNET.hex": netHex,
+			"audio/conv_speech_5s.wav":   speechWAV,
+		},
 	}
 }
 

@@ -21,12 +21,6 @@ type flashGoldenPhase struct{}
 
 func New() station.Phase { return &flashGoldenPhase{} }
 
-func (p *flashGoldenPhase) EmbeddedAssets() []station.EmbeddedAsset {
-	return []station.EmbeddedAsset{
-		{Path: "firmware/golden.json", Data: goldenJSON},
-	}
-}
-
 func (p *flashGoldenPhase) Info() station.PhaseInfo {
 	return station.PhaseInfo{
 		ID:         "flash-golden",
@@ -42,6 +36,11 @@ func (p *flashGoldenPhase) Info() station.PhaseInfo {
 		AppHex:     appHex,
 		NetHex:     netHex,
 		GoldenJSON: goldenJSON,
+		EmbeddedFiles: map[string][]byte{
+			"firmware/merged.hex":        appHex,
+			"firmware/merged_CPUNET.hex": netHex,
+			"firmware/golden.json":       goldenJSON,
+		},
 	}
 }
 

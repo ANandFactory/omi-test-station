@@ -23,12 +23,6 @@ type acousticPhase struct{}
 
 func New() station.Phase { return &acousticPhase{} }
 
-func (p *acousticPhase) EmbeddedAssets() []station.EmbeddedAsset {
-	return []station.EmbeddedAsset{
-		{Path: "audio/tone_1khz_5s.wav", Data: toneWAV},
-	}
-}
-
 func (p *acousticPhase) Info() station.PhaseInfo {
 	return station.PhaseInfo{
 		ID:         "acoustic",
@@ -45,6 +39,11 @@ func (p *acousticPhase) Info() station.PhaseInfo {
 		},
 		AppHex: appHex,
 		NetHex: netHex,
+		EmbeddedFiles: map[string][]byte{
+			"firmware/merged.hex":        appHex,
+			"firmware/merged_CPUNET.hex": netHex,
+			"audio/tone_1khz_5s.wav":     toneWAV,
+		},
 	}
 }
 

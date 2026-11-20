@@ -16,8 +16,8 @@ type systemPhase struct{}
 
 func New() station.Phase { return &systemPhase{} }
 
-func (p *systemPhase) EmbeddedAssets() []station.EmbeddedAsset {
-	var assets []station.EmbeddedAsset
+func (p *systemPhase) Info() station.PhaseInfo {
+	files := map[string][]byte{}
 	fs.WalkDir(firmwareFS, "embed/firmware", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
@@ -27,13 +27,9 @@ func (p *systemPhase) EmbeddedAssets() []station.EmbeddedAsset {
 			return nil
 		}
 		rel, _ := filepath.Rel("embed", path)
-		assets = append(assets, station.EmbeddedAsset{Path: rel, Data: data})
+		files[rel] = data
 		return nil
 	})
-	return assets
-}
-
-func (p *systemPhase) Info() station.PhaseInfo {
 	return station.PhaseInfo{
 		ID:         "system",
 		Name:       "System",
@@ -49,6 +45,7 @@ func (p *systemPhase) Info() station.PhaseInfo {
 			Camera:        station.Optional,
 		},
 		CausesAPROTECT: true,
+		EmbeddedFiles:  files,
 	}
 }
 
