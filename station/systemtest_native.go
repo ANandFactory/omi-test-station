@@ -208,25 +208,28 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	}
 
 	// BLE scan + connect — always runs (required setup for all groups)
-	fmt.Println("\n[2/13] BLE Advertising + Connect")
+	fmt.Println("\n[2/14] BLE Advertising Scan")
 	st.testBLEAdvertising()
 
-	fmt.Println("\n[3/13] GATT Service Discovery")
+	fmt.Println("\n[3/14] BLE Connect")
+	st.testBLEConnect()
+
+	fmt.Println("\n[4/14] GATT Service Discovery")
 	st.testGATTDiscovery()
 
 	if st.shouldRun("ble") {
-		fmt.Println("\n[4/13] Device Information Service")
+		fmt.Println("\n[5/14] Device Information Service")
 		st.testDIS()
 	}
 
 	if st.shouldRun("time") {
-		fmt.Println("\n[5/13] Time Sync")
+		fmt.Println("\n[6/14] Time Sync")
 		st.testTimeSync()
 		time.Sleep(2 * time.Second)
 	}
 
 	if st.shouldRun("ble") {
-		fmt.Println("\n[6/13] Battery Level")
+		fmt.Println("\n[7/14] Battery Level")
 		st.testBattery()
 	}
 
@@ -236,7 +239,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 			st.reconnect()
 		}
 		time.Sleep(5 * time.Second)
-		fmt.Println("\n[7/13] LED Blue (connected)")
+		fmt.Println("\n[8/14] LED Blue (connected)")
 		st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
 
 		if len(st.results) > 0 {
@@ -253,7 +256,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
 			"led_connected_annotated.jpg", "led_connected_retry.jpg", "led_connected.jpg")
 
-		fmt.Println("\n[8/13] LED Red (disconnect → wait → capture)")
+		fmt.Println("\n[9/14] LED Red (disconnect → wait → capture)")
 		st.testLEDRed(ledBaselinePath)
 		st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
 		st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
@@ -268,13 +271,13 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	if st.shouldRun("online") {
 		exec.Command("osascript", "-e", "set volume output volume 100").Run()
 
-		fmt.Println("\n[9/13] Online Audio Stream (BLE)")
+		fmt.Println("\n[10/14] Online Audio Stream (BLE)")
 		st.testBLEAudioStream()
 		st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
 	}
 
 	if st.shouldRun("offline") {
-		fmt.Println("\n[10/13] Offline Storage Prep")
+		fmt.Println("\n[11/14] Offline Storage Prep")
 		st.testOfflineStoragePrep()
 
 		// AAD keep-alive: play a 2s tone BEFORE disconnecting BLE.
@@ -338,16 +341,16 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 			}
 		}
 
-		fmt.Println("\n[11/13] Offline Recording")
+		fmt.Println("\n[12/14] Offline Recording")
 		st.testOfflineRecording()
 		if offlinePlayer != nil {
 			offlinePlayer.Stop()
 		}
 
-		fmt.Println("\n[12/13] BLE Reconnect")
+		fmt.Println("\n[13/14] BLE Reconnect")
 		st.testBLEReconnect()
 
-		fmt.Println("\n[13/13] Offline Audio Sync")
+		fmt.Println("\n[14/14] Offline Audio Sync")
 		st.testOfflineAudioSync()
 		st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
 	}
@@ -545,16 +548,28 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 	r.UpperLimit = 0
 	r.Units = "dBm"
 	r.Detail = fmt.Sprintf("Found '%s' RSSI=%d dBm", found.Name, found.RSSI)
+	r.DurationMs = int(time.Since(t0).Milliseconds())
+	st.addResult(r)
+}
 
-	// Connect with 3 retries + re-scan between attempts.
-	// On failure, disconnect to clear companion's stale GATT cache before retry.
+func (st *NativeSystemTest) testBLEConnect() {
+	t0 := time.Now()
+	r := TestResult{TestID: "ble_connect", Group: "BLE Connectivity"}
+
+	if st.deviceAddr == "" {
+		r.Verdict = "SKIP"
+		r.Detail = "No device found in scan"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
+	}
+
 	var conn BLEConnection
 	var connectErr error
 	for attempt := 1; attempt <= 3; attempt++ {
-		addr := found.Address
+		addr := st.deviceAddr
 		if attempt > 1 {
 			fmt.Printf("  Connect retry %d/3 (re-scanning)...\n", attempt)
-			// Disconnect previous failed attempt to clear companion GATT cache
 			if conn != nil {
 				conn.Disconnect()
 				conn = nil
@@ -577,10 +592,14 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 		fmt.Printf("  Connect attempt %d failed: %v\n", attempt, connectErr)
 	}
 	if connectErr != nil {
-		r.Detail += fmt.Sprintf(", connect failed after 3 attempts: %v", connectErr)
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Connect failed after 3 attempts: %v", connectErr)
 	} else {
 		st.conn = conn
-		r.Detail += fmt.Sprintf(", connected (MTU=%d)", conn.MTU())
+		r.Verdict = "PASS"
+		r.Measured = conn.MTU()
+		r.Units = "bytes"
+		r.Detail = fmt.Sprintf("Connected to %s (MTU=%d)", st.deviceAddr, conn.MTU())
 	}
 
 	r.DurationMs = int(time.Since(t0).Milliseconds())
