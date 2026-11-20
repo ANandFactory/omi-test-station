@@ -350,6 +350,14 @@ func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 
 	deviceID := ctx.DutID
 	serialNumber := ""
+	if ctx.Identity != nil {
+		if ctx.Identity.ChipUID != "" {
+			deviceID = ctx.Identity.ChipUID
+		}
+		if ctx.Identity.Serial != "" {
+			serialNumber = ctx.Identity.Serial
+		}
+	}
 	if id, ok := result.Meta["device_id"]; ok && id != "" {
 		deviceID = id
 	}
@@ -690,8 +698,16 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 
 	deviceID := ctx.DutID
 	serialNumber := ""
+	if ctx.Identity != nil {
+		if ctx.Identity.ChipUID != "" {
+			deviceID = ctx.Identity.ChipUID
+		}
+		if ctx.Identity.Serial != "" {
+			serialNumber = ctx.Identity.Serial
+		}
+	}
 
-	// Collect device identity from phase results.
+	// Collect device identity from phase results (overrides preflight identity).
 	// Provision's chip_uid is authoritative — it matches the platform's persistent_id.
 	// UART autotest's device_id (FICR DEVICEID) differs from chip_uid on nRF5340.
 	for _, r := range runs {
