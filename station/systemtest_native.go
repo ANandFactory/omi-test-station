@@ -91,6 +91,7 @@ type NativeSystemTest struct {
 	artifacts    []string
 	meta         map[string]string
 	nodeCtx      *NodeCtx
+	failed       bool
 }
 
 func (st *NativeSystemTest) shouldRun(group string) bool {
@@ -354,9 +355,16 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 
 func (st *NativeSystemTest) addResult(r TestResult) {
 	st.results = append(st.results, r)
+	if r.Verdict == "FAIL" || (r.Verdict == "SKIP" && !r.Optional) {
+		st.failed = true
+	}
 	if st.nodeCtx != nil {
 		st.nodeCtx.AddResult(r)
 	}
+}
+
+func (st *NativeSystemTest) shouldStop() bool {
+	return st.failed && !st.ctx.ContinueOnFail
 }
 
 func (st *NativeSystemTest) attachFile(testID, filename, mimeType, label string) {

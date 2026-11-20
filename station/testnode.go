@@ -87,18 +87,19 @@ func NewNodeCtx(rc *RunContext) *NodeCtx {
 	}
 
 	return &NodeCtx{
-		RunCtx:  rc,
-		Caps:    caps,
-		Results: nil,
-		Meta:    map[string]string{},
-		RunDir:  rc.RunDir,
+		RunCtx:     rc,
+		Caps:       caps,
+		Results:    nil,
+		Meta:       map[string]string{},
+		RunDir:     rc.RunDir,
+		StopOnFail: !rc.ContinueOnFail,
 	}
 }
 
 // AddResult appends a test result to the context.
 func (nc *NodeCtx) AddResult(r TestResult) {
 	nc.Results = append(nc.Results, r)
-	if r.Verdict == "FAIL" {
+	if r.Verdict == "FAIL" || (r.Verdict == "SKIP" && !r.Optional) {
 		nc.failed = true
 	}
 }

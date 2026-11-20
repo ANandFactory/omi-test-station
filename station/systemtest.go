@@ -18,6 +18,15 @@ import (
 	"time"
 )
 
+func hasFailure(results []TestResult) bool {
+	for _, r := range results {
+		if r.Verdict == "FAIL" || (r.Verdict == "SKIP" && !r.Optional) {
+			return true
+		}
+	}
+	return false
+}
+
 func shouldRunGroup(ctx *RunContext, group string) bool {
 	if len(ctx.OnlyGroups) > 0 {
 		for _, g := range ctx.OnlyGroups {
@@ -383,6 +392,11 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	allResults = append(allResults, flashResults...)
 	fmt.Println()
 
+	if !ctx.ContinueOnFail && hasFailure(flashResults) {
+		fmt.Println("  Flash failed — stopping (use --continue-on-fail to override).")
+		return allResults, map[string]string{}, nil
+	}
+
 	fmt.Println("--- [2/3] Production Feature Tests (Go native) ---")
 	testResults, meta, err := RunNativeSystemTestTree(ctx)
 	if err != nil {
@@ -394,7 +408,9 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	writeNativeResults(runDir, testResults, meta)
 	fmt.Println()
 
-	if shouldRunGroup(ctx, "ota") {
+	if !ctx.ContinueOnFail && hasFailure(testResults) {
+		fmt.Println("  Feature tests failed — skipping OTA (use --continue-on-fail to override).")
+	} else if shouldRunGroup(ctx, "ota") {
 		fmt.Println("--- [3/3] OTA Test (golden-base → mock) ---")
 		fmt.Println("  Cleaning BLE state before OTA...")
 		CleanBLEState(ctx)
