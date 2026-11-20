@@ -23,6 +23,12 @@ type acousticPhase struct{}
 
 func New() station.Phase { return &acousticPhase{} }
 
+func (p *acousticPhase) EmbeddedAssets() []station.EmbeddedAsset {
+	return []station.EmbeddedAsset{
+		{Path: "audio/tone_1khz_5s.wav", Data: toneWAV},
+	}
+}
+
 func (p *acousticPhase) Info() station.PhaseInfo {
 	return station.PhaseInfo{
 		ID:         "acoustic",
@@ -101,4 +107,3 @@ func (p *acousticPhase) Run(ctx *station.RunContext) (*station.PhaseResult, erro
 
 func (p *acousticPhase) Doctor() {
 }
-

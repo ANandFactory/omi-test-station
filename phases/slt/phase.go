@@ -23,6 +23,12 @@ type sltPhase struct{}
 
 func New() station.Phase { return &sltPhase{} }
 
+func (p *sltPhase) EmbeddedAssets() []station.EmbeddedAsset {
+	return []station.EmbeddedAsset{
+		{Path: "audio/conv_speech_5s.wav", Data: speechWAV},
+	}
+}
+
 func (p *sltPhase) Info() station.PhaseInfo {
 	return station.PhaseInfo{
 		ID:         "slt",
@@ -103,4 +109,3 @@ func (p *sltPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 
 func (p *sltPhase) Doctor() {
 }
-

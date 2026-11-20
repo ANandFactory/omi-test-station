@@ -115,6 +115,16 @@ func RunSingle(phase Phase) {
 			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
 			os.Exit(1)
 		}
+	case "dump":
+		if err := CmdDump(args); err != nil {
+			fmt.Fprintf(os.Stderr, "dump: %v\n", err)
+			os.Exit(1)
+		}
+	case "releases":
+		if err := CmdReleases(args); err != nil {
+			fmt.Fprintf(os.Stderr, "releases: %v\n", err)
+			os.Exit(1)
+		}
 	case "config":
 		CmdConfig()
 	case "describe":
@@ -234,6 +244,16 @@ func RunMultiV2(binaryName string, phases []Phase) {
 	switch cmd {
 	case "run":
 		runPipelineV2(binaryName, phases, args)
+	case "dump":
+		if err := CmdDump(args); err != nil {
+			fmt.Fprintf(os.Stderr, "dump: %v\n", err)
+			os.Exit(1)
+		}
+	case "releases":
+		if err := CmdReleases(args); err != nil {
+			fmt.Fprintf(os.Stderr, "releases: %v\n", err)
+			os.Exit(1)
+		}
 	case "config":
 		CmdConfig()
 	case "doctor":
@@ -981,6 +1001,8 @@ Commands:
   upload      Upload encrypted .age run to server
   config      Show config file location, search paths, and settings
   describe    Show embedded firmware details
+  dump        Extract all embedded files with checksums
+  dump --source  Download source archive from platform
   doctor      Check prerequisites + scan instruments
   guide       Station operator guide (setup, examples, troubleshooting)
   ports       List available serial ports
@@ -1042,13 +1064,14 @@ Usage:
   %s config                         Show config file and settings
   %s doctor                         Check all prerequisites
   %s describe                       Show all embedded firmware
+  %s dump                           Extract embedded files with checksums
   %s info                           Station identity + security config
   %s version                        Print version
 
 Phases:
 `, binaryName, sid, VersionString(),
 		binaryName, binaryName, pipelineStr,
-		binaryName, binaryName, binaryName, binaryName, binaryName)
+		binaryName, binaryName, binaryName, binaryName, binaryName, binaryName)
 
 	for _, p := range phases {
 		info := p.Info()

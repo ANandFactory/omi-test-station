@@ -3,20 +3,140 @@ package station
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/spf13/pflag"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
+
+	"github.com/spf13/pflag"
 )
+
+type EmbeddedAsset struct {
+	Path string // relative path in dump output (e.g. "firmware/merged.hex")
+	Data []byte
+}
+
+// AssetProvider is implemented by phases that have extra embedded files
+// beyond the standard APP/NET hex (e.g. audio WAVs, golden manifests).
+type AssetProvider interface {
+	EmbeddedAssets() []EmbeddedAsset
+}
+
+var extraAssets []EmbeddedAsset
+
+func RegisterEmbeddedAssets(assets ...EmbeddedAsset) {
+	extraAssets = append(extraAssets, assets...)
+}
+
+func collectEmbeddedAssets() []EmbeddedAsset {
+	var assets []EmbeddedAsset
+	multiPhase := len(registeredPhases) > 1
+
+	if multiPhase {
+		for _, p := range registeredPhases {
+			info := p.Info()
+			prefix := "firmware/" + info.ID + "/"
+			if len(info.AppHex) > 0 {
+				assets = append(assets, EmbeddedAsset{Path: prefix + "merged.hex", Data: info.AppHex})
+			}
+			if len(info.NetHex) > 0 {
+				assets = append(assets, EmbeddedAsset{Path: prefix + "merged_CPUNET.hex", Data: info.NetHex})
+			}
+			if ap, ok := p.(AssetProvider); ok {
+				for _, a := range ap.EmbeddedAssets() {
+					assets = append(assets, EmbeddedAsset{Path: info.ID + "/" + a.Path, Data: a.Data})
+				}
+			}
+		}
+	} else {
+		if app := AppHex(); len(app) > 0 {
+			assets = append(assets, EmbeddedAsset{Path: "firmware/merged.hex", Data: app})
+		}
+		if net := NetHex(); len(net) > 0 {
+			assets = append(assets, EmbeddedAsset{Path: "firmware/merged_CPUNET.hex", Data: net})
+		}
+		if registeredPhase != nil {
+			if ap, ok := registeredPhase.(AssetProvider); ok {
+				assets = append(assets, ap.EmbeddedAssets()...)
+			}
+		}
+	}
+
+	if len(embeddedSpeechWAV) > 0 {
+		assets = append(assets, EmbeddedAsset{Path: "audio/conv_speech_10s.wav", Data: embeddedSpeechWAV})
+	}
+	if len(embeddedAADWakeTone) > 0 {
+		assets = append(assets, EmbeddedAsset{Path: "audio/aad_wake_tone.wav", Data: embeddedAADWakeTone})
+	}
+
+	if len(companionAPK) > 0 {
+		assets = append(assets, EmbeddedAsset{Path: "companion/omi-companion.apk", Data: companionAPK})
+	}
+
+	if configExample != "" {
+		assets = append(assets, EmbeddedAsset{Path: "config.yaml.example", Data: []byte(configExample)})
+	}
+
+	assets = append(assets, extraAssets...)
+
+	sort.Slice(assets, func(i, j int) bool { return assets[i].Path < assets[j].Path })
+	return assets
+}
+
+func dumpEmbedded(outputDir string) error {
+	phase := ActivePhase()
+	dirName := phase.BinaryName + "-dump"
+	if dirName == "-dump" {
+		dirName = "omi-dump"
+	}
+	dumpDir := filepath.Join(outputDir, dirName)
+
+	if err := os.MkdirAll(dumpDir, 0755); err != nil {
+		return fmt.Errorf("create dump dir: %w", err)
+	}
+
+	assets := collectEmbeddedAssets()
+	if len(assets) == 0 {
+		fmt.Println("No embedded files found in this binary.")
+		return nil
+	}
+
+	fmt.Printf("Extracting embedded files to %s/\n\n", dumpDir)
+
+	var checksumLines []string
+	for _, a := range assets {
+		destPath := filepath.Join(dumpDir, a.Path)
+		if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
+			return fmt.Errorf("create dir for %s: %w", a.Path, err)
+		}
+		if err := os.WriteFile(destPath, a.Data, 0644); err != nil {
+			return fmt.Errorf("write %s: %w", a.Path, err)
+		}
+		hash := fmt.Sprintf("%x", sha256.Sum256(a.Data))
+		fmt.Printf("  %-45s %8d bytes  sha256:%s\n", a.Path, len(a.Data), hash[:16]+"...")
+		checksumLines = append(checksumLines, fmt.Sprintf("%s  %s", hash, a.Path))
+	}
+
+	checksumPath := filepath.Join(dumpDir, "checksums.txt")
+	checksumContent := strings.Join(checksumLines, "\n") + "\n"
+	if err := os.WriteFile(checksumPath, []byte(checksumContent), 0644); err != nil {
+		return fmt.Errorf("write checksums.txt: %w", err)
+	}
+
+	fmt.Printf("\nWrote checksums.txt (%d files)\n", len(assets))
+	fmt.Printf("Verify with: cd %s && sha256sum -c checksums.txt\n", dumpDir)
+	return nil
+}
 
 func CmdDump(args []string) error {
 	fs := pflag.NewFlagSet("dump", pflag.ExitOnError)
-	source := fs.Bool("source", false, "Download source archive instead of binary")
+	source := fs.Bool("source", false, "Download source archive from platform")
 	server := fs.String("server", "", "Override server URL")
 	token := fs.String("token", "", "Override auth token")
 	output := fs.String("output", ".", "Output directory")
@@ -24,12 +144,7 @@ func CmdDump(args []string) error {
 	fs.Parse(args)
 
 	if !*source {
-		fmt.Println("Usage: dump --source    Download source code for this firmware")
-		fmt.Println("       dump --source --version v1.0.4")
-		fmt.Println()
-		fmt.Println("The binary you are running IS the firmware tool — use dump --source")
-		fmt.Println("to get the source code for inspection or patching.")
-		return nil
+		return dumpEmbedded(*output)
 	}
 
 	// Use SDK if available

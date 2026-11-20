@@ -21,6 +21,12 @@ type flashGoldenPhase struct{}
 
 func New() station.Phase { return &flashGoldenPhase{} }
 
+func (p *flashGoldenPhase) EmbeddedAssets() []station.EmbeddedAsset {
+	return []station.EmbeddedAsset{
+		{Path: "firmware/golden.json", Data: goldenJSON},
+	}
+}
+
 func (p *flashGoldenPhase) Info() station.PhaseInfo {
 	return station.PhaseInfo{
 		ID:         "flash-golden",

@@ -3,6 +3,8 @@ package system
 import (
 	"embed"
 	"fmt"
+	"io/fs"
+	"path/filepath"
 
 	"omi-test-station/station"
 )
@@ -13,6 +15,23 @@ var firmwareFS embed.FS
 type systemPhase struct{}
 
 func New() station.Phase { return &systemPhase{} }
+
+func (p *systemPhase) EmbeddedAssets() []station.EmbeddedAsset {
+	var assets []station.EmbeddedAsset
+	fs.WalkDir(firmwareFS, "embed/firmware", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		data, readErr := firmwareFS.ReadFile(path)
+		if readErr != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel("embed", path)
+		assets = append(assets, station.EmbeddedAsset{Path: rel, Data: data})
+		return nil
+	})
+	return assets
+}
 
 func (p *systemPhase) Info() station.PhaseInfo {
 	return station.PhaseInfo{
