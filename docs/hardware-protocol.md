@@ -5,7 +5,7 @@
 | Component | Version | Source |
 |---|---|---|
 | Schematic | Rev v0.5 | `electrical/mainboard/schematic.pdf` (Seeed Studio, KiCad 9.0.0) |
-| Board spec (DTS) | omi-cv1-bsp HEAD | `firmware/omi-cv1-bsp/boards/omi/` (Zephyr module) |
+| Board spec (DTS) | omi-cv1-bsp `bccb1af` | `firmware/omi-cv1-bsp/boards/omi/` (Zephyr module) |
 | Production firmware | v3.0.24 | Tag `Omi_CV1_v3.0.24` in [omi repo](https://github.com/BasedHardware/omi) |
 | NCS / Zephyr | v2.9.0 / SDK 0.16.8 | Nordic nRF Connect SDK |
 | SoC | nRF5340-CLAA | Nordic Semiconductor |
