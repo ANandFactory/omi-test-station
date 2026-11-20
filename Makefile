@@ -40,6 +40,9 @@ COMPANION_VERSION := $(shell python3 -c "import yaml; print(yaml.safe_load(open(
 COMPANION_APK     := station/embed/companion/omi-companion.apk
 COMPANION_HASH    := $(shell shasum -a 256 $(COMPANION_APK) 2>/dev/null | cut -d' ' -f1)
 
+# Ensure PyYAML is available (needed to read config.yaml)
+_ := $(shell python3 -Ic "import yaml" 2>/dev/null || pip3 install pyyaml -q 2>/dev/null)
+
 # Read per-phase program ID: $(call program_id,<phase>)
 program_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('$(1)',''))" 2>/dev/null)
 
@@ -55,7 +58,7 @@ station_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONF
 STATION_ID       ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('id','DEV'))" 2>/dev/null || echo "DEV")
 STATION_LOCATION ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('location','local'))" 2>/dev/null || echo "local")
 STATION_OPERATOR ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('operator','dev'))" 2>/dev/null || echo "dev")
-BOARD_REV        ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('board_rev',''))" 2>/dev/null || grep 'board_rev:' $(CONFIG_FILE) 2>/dev/null | head -1 | sed 's/.*board_rev:[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}/\1/')
+BOARD_REV        ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('board_rev',''))" 2>/dev/null)
 BUILD_MODE       ?=
 ANF_BASE_URL           ?=
 ANF_UPLOAD_URL         ?=
