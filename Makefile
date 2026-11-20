@@ -693,12 +693,12 @@ programs-sync:
 	for phase in $(ANF_ALL_PHASES); do \
 		pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('$$phase',''))" 2>/dev/null); \
 		echo "  $$phase ($$pid):"; \
-		_sync "$$pid" "make platform-anf-package-$$phase BUILD_MODE=platform" || exit 1; \
+		_sync "$$pid" "make platform-anf-package-$$phase BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
 	done; \
 	pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('mfg',''))" 2>/dev/null); \
 	if [ -n "$$pid" ]; then \
 		echo "  mfg ($$pid):"; \
-		_sync "$$pid" "make platform-anf-package-omi-1 BUILD_MODE=platform" || exit 1; \
+		_sync "$$pid" "make platform-anf-package-omi-1 BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
 	fi; \
 	echo "  Done."
 
