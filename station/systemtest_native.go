@@ -428,6 +428,7 @@ func (st *NativeSystemTest) testBootLog(ctx *RunContext) {
 
 	if ctx.UARTPort == "" {
 		r.Verdict = "SKIP"
+		r.Optional = true
 		r.Detail = "No UART port configured"
 		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
@@ -437,6 +438,7 @@ func (st *NativeSystemTest) testBootLog(ctx *RunContext) {
 	lines, _, _, err := runPhaseTestDirect(ctx.UARTPort, ctx.Baud, 3, UARTConfig{}, nil)
 	if err != nil || len(lines) == 0 {
 		r.Verdict = "SKIP"
+		r.Optional = true
 		r.Detail = "No UART output"
 		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
@@ -767,6 +769,7 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 
 	if st.camera == nil {
 		r.Verdict = "SKIP"
+		r.Optional = true
 		r.Detail = "No camera available"
 		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
@@ -776,7 +779,7 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 	framePath := filepath.Join(st.runDir, frameName)
 	frame, err := st.camera.Capture()
 	if err != nil || len(frame.Data) == 0 {
-		r.Verdict = "SKIP"
+		r.Verdict = "FAIL"
 		r.Detail = fmt.Sprintf("Camera capture failed: %v", err)
 		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
@@ -1025,8 +1028,8 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 
 	n := len(frames)
 	if n == 0 {
-		r.Verdict = "SKIP"
-		r.Detail = "No frames (T5838 AAD, no sound detected)"
+		r.Verdict = "FAIL"
+		r.Detail = "No frames received (T5838 AAD, no sound detected)"
 		r.Measured = 0
 		r.LowerLimit = 10
 		r.Units = "frames"
@@ -2172,7 +2175,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 
 	if dfuPath == "" {
 		addResult(TestResult{
-			TestID: "ota_flash_base", Verdict: "SKIP",
+			TestID: "ota_flash_base", Verdict: "FAIL",
 			Detail: "No mock DFU package found", DurationMs: 0,
 		})
 		return results
@@ -2419,6 +2422,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		addResult(TestResult{
 			TestID:     "ota_dis_version_" + versionSuffix,
 			Verdict:    "SKIP",
+			Optional:   true,
 			Detail:     "bleak DIS read unavailable (hash_verify is definitive)",
 			DurationMs: dur,
 		})

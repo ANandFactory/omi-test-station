@@ -27,6 +27,7 @@ type TestResult struct {
 	Phase       string       `json:"phase,omitempty"`
 	Group       string       `json:"group,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
+	Optional    bool         `json:"optional,omitempty"`
 }
 
 type Attachment struct {

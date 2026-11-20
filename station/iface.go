@@ -40,6 +40,9 @@ func (r *PhaseResult) Verdict() string {
 		if t.Verdict == "FAIL" {
 			return "FAIL"
 		}
+		if t.Verdict == "SKIP" && !t.Optional {
+			return "FAIL"
+		}
 	}
 	return "PASS"
 }
@@ -59,6 +62,12 @@ func (r *PhaseResult) Summary() FCTSummary {
 	if s.Fail > 0 {
 		s.Verdict = "FAIL"
 	} else {
+		for _, t := range r.Results {
+			if t.Verdict == "SKIP" && !t.Optional {
+				s.Verdict = "FAIL"
+				return s
+			}
+		}
 		s.Verdict = "PASS"
 	}
 	return s
