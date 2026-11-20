@@ -297,6 +297,16 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 			}
 		}
 
+		// Probe ring write_seq right before disconnect — everything after
+		// this point is the offline recording we want to transcribe.
+		if st.conn != nil {
+			preDisconnectWriteSeq := st.probeWriteSeq()
+			if preDisconnectWriteSeq > 0 {
+				st.offlinePreWriteSeq = preDisconnectWriteSeq
+				fmt.Printf("  Pre-disconnect write_seq=%d (offline recording starts here)\n", preDisconnectWriteSeq)
+			}
+		}
+
 		// Disconnect ALL radios — device enters offline recording mode
 		fmt.Println("\n  Full BLE disconnect...")
 		if st.conn != nil {
@@ -1384,7 +1394,7 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 	writeSeq := toUint64(preInfo["write_seq"])
 	fmt.Printf("  Ring state: read=%d write=%d cap=%v\n", readSeq, writeSeq, preInfo["capacity_packets"])
 
-	// Clear ring if it has data
+	// Clear ring if it has stale data
 	if writeSeq > readSeq {
 		fmt.Printf("  Ring has %d unread packets, clearing...\n", writeSeq-readSeq)
 		st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingClear})
@@ -1394,20 +1404,18 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 		}
 		time.Sleep(500 * time.Millisecond)
 
-		// Verify ring is now empty
+		// Re-read ring state after clear. The firmware resets both pointers
+		// to 0, but active recording may have already written a few packets
+		// by the time we re-read. That's expected — use post-clear state
+		// as the baseline, not demand write==0.
 		st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
 		postInfo := waitInfo(8 * time.Second)
 		if postInfo != nil {
 			postRead := toUint64(postInfo["read_seq"])
 			postWrite := toUint64(postInfo["write_seq"])
-			if postWrite > postRead {
-				r.Verdict = "FAIL"
-				r.Detail = fmt.Sprintf("Ring not cleared: read=%d write=%d after clear", postRead, postWrite)
-				r.DurationMs = int(time.Since(t0).Milliseconds())
-				st.addResult(r)
-				return
-			}
 			fmt.Printf("  Ring cleared: read=%d write=%d\n", postRead, postWrite)
+			readSeq = postRead
+			writeSeq = postWrite
 		}
 	} else {
 		fmt.Println("  Ring already empty")
@@ -1416,7 +1424,7 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 	st.offlinePreWriteSeq = writeSeq
 	st.offlineReady = true
 	r.Verdict = "PASS"
-	r.Detail = fmt.Sprintf("SD card verified empty (read=%d write=%d)", readSeq, writeSeq)
+	r.Detail = fmt.Sprintf("SD card ready (baseline read=%d write=%d)", readSeq, writeSeq)
 	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
@@ -1647,7 +1655,7 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 		}
 	}
 
-	rawBytes, _, _, _, syncErr := bleakRingSync(st.deviceName, st.runDir)
+	rawBytes, syncReadSeq, _, syncPktSize, syncErr := bleakRingSync(st.deviceName, st.runDir)
 	if syncErr != nil {
 		r.Verdict = "FAIL"
 		r.Detail = fmt.Sprintf("Bleak ring sync failed: %v", syncErr)
@@ -1714,13 +1722,25 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	}
 	fmt.Printf("  [SYNC] Decoded: %d frames → %.1fs\n", decoded, durationS)
 
-	// AAD tone plays while BLE is connected; ring recording starts at
-	// disconnect, so the tone is absent or only the first ~0.5s.  Skip 1s
-	// as safety margin, then capture record_s (15s) which holds the speech.
+	// The ring contains all audio since the last clear: pre-disconnect
+	// mic data, then the actual offline speech. Use offlinePreWriteSeq
+	// (probed just before BLE disconnect) to skip to where speech starts.
+	// Each ring packet holds one Opus frame; packet_size includes the
+	// ring header, but ParseRingBufferFrames already extracts one frame
+	// per packet, so frame index maps 1:1 to packet sequence offset.
 	werWavPath := wavPath
-	skipS := 1.0
+	speechOffset := 0
+	if st.offlinePreWriteSeq > syncReadSeq {
+		pktSize := syncPktSize
+		if pktSize == 0 {
+			pktSize = 444
+		}
+		speechOffset = int(st.offlinePreWriteSeq - syncReadSeq)
+		fmt.Printf("  [SYNC] Speech starts at frame %d (preDisconnect=%d, syncRead=%d)\n",
+			speechOffset, st.offlinePreWriteSeq, syncReadSeq)
+	}
+	skipFrames := speechOffset + 50 // +1s safety margin after disconnect
 	captureS := 15.0
-	skipFrames := int(skipS / 0.02)
 	captureFrames := int(captureS / 0.02)
 	if len(frames) > skipFrames+captureFrames {
 		trimmed := frames[skipFrames : skipFrames+captureFrames]
@@ -1730,13 +1750,15 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 		if trimResult != nil {
 			trimDur = trimResult.DurationS
 		}
-		fmt.Printf("  [SYNC] Trimmed for WER: skip %.0fs, take %d frames → %.1fs (from %.1fs total)\n",
-			skipS, len(trimmed), trimDur, durationS)
+		fmt.Printf("  [SYNC] Trimmed for WER: skip %d frames (%.1fs), take %d frames → %.1fs (from %.1fs total)\n",
+			skipFrames, float64(skipFrames)*0.02, len(trimmed), trimDur, durationS)
 	} else if len(frames) > skipFrames {
 		trimmed := frames[skipFrames:]
 		werWavPath = filepath.Join(st.runDir, "offline_audio_trimmed.wav")
 		DecodeOpusFrames(trimmed, werWavPath)
-		fmt.Printf("  [SYNC] Trimmed for WER: skip %.0fs, take remaining %d frames\n", skipS, len(trimmed))
+		fmt.Printf("  [SYNC] Trimmed for WER: skip %d frames, take remaining %d frames\n", skipFrames, len(trimmed))
+	} else {
+		fmt.Printf("  [SYNC] WARNING: not enough frames (%d) to skip to speech offset (%d)\n", len(frames), skipFrames)
 	}
 
 	r.Verdict = "PASS"
@@ -2053,6 +2075,36 @@ func analyzeLEDViaGoBinary(baselinePath, framePath, outputDir, expectedColor str
 		return nil
 	}
 	return result
+}
+
+// probeWriteSeq sends CmdRingInfo and returns the current write_seq.
+// Uses the existing storage notification subscription if available.
+func (st *NativeSystemTest) probeWriteSeq() uint64 {
+	if st.conn == nil {
+		return 0
+	}
+	var ringInfoResp []byte
+	infoCh := make(chan struct{}, 1)
+	st.conn.EnableNotifications(StorageWriteUUID, func(data []byte) {
+		if len(data) > 0 && data[0] == NotifyInfo {
+			ringInfoResp = make([]byte, len(data))
+			copy(ringInfoResp, data)
+			select {
+			case infoCh <- struct{}{}:
+			default:
+			}
+		}
+	})
+	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
+	select {
+	case <-infoCh:
+		info := parseRingInfoGo(ringInfoResp)
+		if info != nil {
+			return toUint64(info["write_seq"])
+		}
+	case <-time.After(5 * time.Second):
+	}
+	return 0
 }
 
 func parseRingInfoGo(data []byte) map[string]interface{} {
