@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"net/http"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -495,7 +495,6 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 		return
 	}
 
-	// Disconnect companion's auto-connection before scanning so device enters advertising
 	disconnectCompanionBLE()
 
 	var found *BLEDevice
@@ -503,7 +502,6 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 		if attempt > 0 {
 			fmt.Printf("  Scan retry %d/4...\n", attempt+1)
 			disconnectCompanionBLE()
-			// Reset device to restart its advertising window
 			if st.ctx.JLink != "" && attempt >= 2 {
 				fmt.Println("  Resetting device to restart advertising...")
 				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
@@ -529,6 +527,44 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 		}
 		if found != nil {
 			break
+		}
+	}
+
+	// Companion auto-reconnect may block scanning; fall back to native bleak bridge
+	// to verify the device IS advertising, then restart companion for a quick scan
+	// to get the Android MAC address (bleak returns macOS UUID, unusable by companion).
+	if found == nil {
+		fmt.Println("  Companion scan found 0 Omi — falling back to bleak bridge scan...")
+		bleakDev := bleakFallbackScan(st.ctx.JLink)
+		if bleakDev != nil {
+			fmt.Println("  Device confirmed advertising — restarting companion for Android scan...")
+			// Close stale BLE WebSocket (bleakFallbackScan killed companion)
+			st.ble.Close()
+			restartCompanion()
+			time.Sleep(2 * time.Second)
+			// Reopen BLE host with fresh WebSocket to new companion
+			if err := st.ble.Open(context.Background()); err != nil {
+				fmt.Printf("  BLE reopen failed: %v\n", err)
+			}
+			// Quick companion scan before auto-reconnect kicks in
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			devices, err := st.ble.Scan(ctx, 10)
+			cancel()
+			if err == nil {
+				for i, d := range devices {
+					if productionBLENames[d.Name] {
+						found = &devices[i]
+						fmt.Printf("  Companion re-scan found '%s' addr=%s\n", d.Name, d.Address)
+						break
+					}
+				}
+			} else {
+				fmt.Printf("  Companion re-scan error: %v\n", err)
+			}
+			if found == nil {
+				fmt.Println("  Companion re-scan still 0 Omi — using bleak RSSI for PASS verdict")
+				found = bleakDev
+			}
 		}
 	}
 
@@ -568,18 +604,37 @@ func (st *NativeSystemTest) testBLEConnect() {
 	var connectErr error
 	for attempt := 1; attempt <= 3; attempt++ {
 		addr := st.deviceAddr
-		if attempt > 1 {
-			fmt.Printf("  Connect retry %d/3 (re-scanning)...\n", attempt)
+		if attempt > 1 || isMacOSBLEUUID(addr) {
+			if attempt > 1 {
+				fmt.Printf("  Connect retry %d/3 (re-scanning)...\n", attempt)
+			} else {
+				fmt.Println("  Address is macOS UUID — companion scan for Android MAC...")
+			}
 			if conn != nil {
 				conn.Disconnect()
 				conn = nil
 			}
-			time.Sleep(2 * time.Second)
-			retryDevs, scanErr := st.ble.Scan(context.Background(), 15)
+			// Force-stop companion to free the device, reset, restart companion, scan
+			exec.Command("adb", "shell", "am", "force-stop", "com.anandfactory.omi").Run()
+			st.ble.Close()
+			time.Sleep(1 * time.Second)
+			if st.ctx.JLink != "" {
+				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+				KillJLink()
+				time.Sleep(5 * time.Second)
+			}
+			restartCompanion()
+			if err := st.ble.Open(context.Background()); err != nil {
+				fmt.Printf("  BLE reopen failed: %v\n", err)
+			}
+			scanCtx, scanCancel := context.WithTimeout(context.Background(), 20*time.Second)
+			retryDevs, scanErr := st.ble.Scan(scanCtx, 15)
+			scanCancel()
 			if scanErr == nil {
 				for _, d := range retryDevs {
 					if productionBLENames[d.Name] {
 						addr = d.Address
+						fmt.Printf("  Companion found '%s' addr=%s\n", d.Name, d.Address)
 						break
 					}
 				}
@@ -2154,22 +2209,61 @@ func toUint64(v interface{}) uint64 {
 	}
 }
 
-// disconnectCompanionBLE forces the Android companion app to drop its BLE connection
-// so the DUT enters advertising mode and becomes visible to scan.
+// isMacOSBLEUUID detects macOS CoreBluetooth UUIDs (e.g. "9AAA9F00-2393-7370-...")
+// vs Android MAC addresses (e.g. "AA:BB:CC:DD:EE:FF").
+func isMacOSBLEUUID(addr string) bool {
+	return len(addr) > 17 && strings.Count(addr, "-") >= 4
+}
+
+// disconnectCompanionBLE stops any app that may hold an auto-reconnect to the DUT.
+// Avoids toggling the BLE adapter (which breaks the companion's scan capability).
 func disconnectCompanionBLE() {
-	client := &http.Client{Timeout: 5 * time.Second}
-	req, err := http.NewRequest("POST", "http://localhost:8585/ble/disconnect",
-		strings.NewReader(`{"handle":"default"}`))
-	if err != nil {
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return
-	}
-	resp.Body.Close()
+	exec.Command("adb", "shell", "am", "force-stop", "com.friend.ios.dev").Run()
 	time.Sleep(2 * time.Second)
+}
+
+// bleakFallbackScan uses the native macOS bleak bridge to scan for Omi devices
+// after force-stopping the companion to prevent auto-reconnect interference.
+func bleakFallbackScan(jlinkSN string) *BLEDevice {
+	// Force-stop companion to release any GATT connection it holds.
+	// Do NOT toggle Android BLE — it breaks the companion's BluetoothAdapter.
+	exec.Command("adb", "shell", "am", "force-stop", "com.anandfactory.omi").Run()
+	time.Sleep(2 * time.Second)
+
+	if jlinkSN != "" {
+		fmt.Println("  Resetting device before BLE scan...")
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", jlinkSN, "--coprocessor", "CP_APPLICATION")
+		KillJLink()
+		time.Sleep(8 * time.Second)
+	}
+
+	bleak := NewBleakBridgeBLEHost()
+	if err := bleak.Open(context.Background()); err != nil {
+		fmt.Printf("  Bleak bridge open failed: %v\n", err)
+		return nil
+	}
+	defer bleak.Close()
+
+	devices, err := bleak.Scan(context.Background(), 12)
+	if err != nil {
+		fmt.Printf("  Bleak scan failed: %v\n", err)
+		return nil
+	}
+	for i, d := range devices {
+		if productionBLENames[d.Name] {
+			fmt.Printf("  Bleak found '%s' RSSI=%d dBm\n", d.Name, d.RSSI)
+			return &devices[i]
+		}
+	}
+	fmt.Printf("  Bleak scan: %d devices, 0 Omi\n", len(devices))
+	return nil
+}
+
+// restartCompanion relaunches the companion app and re-establishes ADB port forwarding.
+func restartCompanion() {
+	exec.Command("adb", "shell", "am", "start", "-n", "com.anandfactory.omi/.MainActivity").Run()
+	exec.Command("adb", "forward", "tcp:8585", "tcp:8585").Run()
+	time.Sleep(5 * time.Second)
 }
 
 func findSpeechWAV() string {

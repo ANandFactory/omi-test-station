@@ -7,15 +7,21 @@ package station
 // Always runs (no tag) because BLE is required infrastructure for all subsequent tests.
 func BLEConnectNode(st *NativeSystemTest) *TestNode {
 	return &TestNode{
-		ID:       "ble_connect",
+		ID:       "ble_group",
 		Name:     "BLE Connect",
 		Requires: []Capability{CapBLE},
 		Children: []*TestNode{
 			{
 				ID:       "ble_advertising",
-				Name:     "BLE Advertising + Connect",
+				Name:     "BLE Advertising Scan",
 				Requires: []Capability{CapBLE},
 				Run:      func(nc *NodeCtx) { st.testBLEAdvertising() },
+			},
+			{
+				ID:       "ble_connect",
+				Name:     "BLE Connect",
+				Requires: []Capability{CapBLE},
+				Run:      func(nc *NodeCtx) { st.testBLEConnect() },
 			},
 			{
 				ID:       "ble_gatt_discovery",
