@@ -64,12 +64,12 @@ var referenceKeywords = []string{"goal", "personal computers", "proud", "family"
 
 // Test group names for --only / --skip filtering
 var validTestGroups = map[string]bool{
-	"ble":     true, // BLE scan, connect, GATT, DIS, battery
-	"time":    true, // Time sync
-	"led":     true, // LED blue + LED red
-	"online":  true, // Online audio stream + WER
-	"offline": true, // Offline storage prep, recording, sync + WER
-	"ota":     true, // OTA firmware update
+	"ble":           true, // BLE scan, connect, GATT, DIS, battery
+	"time":          true, // Time sync
+	"led":           true, // LED blue + LED red
+	"audio_online":  true, // Online BLE audio stream + WER
+	"audio_offline": true, // Offline SD recording, sync + WER
+	"ota":           true, // OTA firmware update
 }
 
 type NativeSystemTest struct {
@@ -271,7 +271,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	// 	}
 	// }
 
-	if st.shouldRun("online") {
+	if st.shouldRun("audio_online") {
 		exec.Command("osascript", "-e", "set volume output volume 100").Run()
 
 		fmt.Println("\n[10/14] Online Audio Stream (BLE)")
@@ -279,7 +279,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
 	}
 
-	if st.shouldRun("offline") {
+	if st.shouldRun("audio_offline") {
 		fmt.Println("\n[11/14] Offline Storage Prep")
 		st.testOfflineStoragePrep()
 

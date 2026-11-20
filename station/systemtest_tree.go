@@ -198,7 +198,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 			{
 				ID:   "online_audio",
 				Name: "Online Audio Stream",
-				Tag:  "online",
+				Tag:  "audio_online",
 				Run: func(nc *NodeCtx) {
 					exec.Command("osascript", "-e", "set volume output volume 100").Run()
 					fmt.Println("\n[9/13] Online Audio Stream (BLE)")
@@ -211,7 +211,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 			{
 				ID:   "offline_group",
 				Name: "Offline Audio Path",
-				Tag:  "offline",
+				Tag:  "audio_offline",
 				Children: []*TestNode{
 					{
 						ID:   "offline_storage_prep",
