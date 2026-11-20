@@ -758,7 +758,7 @@ _deploy-run:
 	test -f "$$ZIP" || { echo "No build. Run: make platform-anf-download PHASE=$(PHASE)"; exit 1; }; \
 	DIR="$$(pwd)/$(ANF_DL_DIR)/run-$(PHASE)"; rm -rf "$$DIR"; \
 	unzip -qo "$$ZIP" -d "$$DIR"; \
-	BIN=$$(find "$$DIR" -name "omi-$(PHASE)*" | head -1); \
+	BIN=$$(find "$$DIR" -type f \( -name "omi-$(PHASE)*" -o -name "omi-mfg*" \) | head -1); \
 	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; exit 1; }; \
 	chmod +x "$$BIN"; \
 	echo "=== Running $$(basename $$BIN) ==="; \
