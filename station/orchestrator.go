@@ -358,8 +358,12 @@ func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 			serialNumber = ctx.Identity.Serial
 		}
 	}
-	if id, ok := result.Meta["device_id"]; ok && id != "" {
-		deviceID = id
+	// Only fall back to UART meta device_id if preflight didn't resolve identity.
+	// UART firmware outputs FICR DEVICEID in reversed byte order on nRF5340.
+	if deviceID == ctx.DutID {
+		if id, ok := result.Meta["device_id"]; ok && id != "" {
+			deviceID = id
+		}
 	}
 	if sn, ok := result.Meta["provision_serial"]; ok && sn != "" {
 		serialNumber = sn
