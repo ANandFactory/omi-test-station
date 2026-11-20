@@ -1,8 +1,7 @@
-# Omi CV1 Hardware Protocol — Test Station Reference
+# Omi CV1 Hardware Protocol
 
 Hardware source: [github.com/BasedHardware/omi](https://github.com/BasedHardware/omi) `hardware/consumer/`
 Schematic: `electrical/mainboard/schematic.pdf` (Seeed Studio, Rev v0.5, KiCad E.D.A. 9.0.0)
-Test station code: `station/*.go` and `phases/*/phase.go` in this repo.
 Firmware BLE protocol: see [`docs/ble-protocol.md`](ble-protocol.md).
 
 ---
@@ -64,15 +63,15 @@ Both cores have independent flash. Test station flashes APP hex then NET hex sep
 
 FICR is factory-programmed by Nordic. Survives ERASEALL. Source of immutable chip identity.
 
-| Register | Address | Size | Go Code |
+| Register | Address | Size | nrfjprog |
 |---|---|---|---|
-| DEVICEID[0..1] (Chip UID) | 0x00FF0204 | 8 bytes | `flash.go:277` `ReadChipUID()` |
-| INFO.PART | 0x00FF020C | 4 bytes | `flash.go:325` |
-| INFO.VARIANT | 0x00FF0210 | 4 bytes (ASCII) | `flash.go:332` |
-| INFO.PACKAGE | 0x00FF0214 | 4 bytes | `flash.go:334` |
-| INFO.RAM | 0x00FF0218 | 4 bytes (KB) | `flash.go:328` |
-| INFO.FLASH | 0x00FF021C | 4 bytes (KB) | `flash.go:329` |
-| DEVICEADDR[0..1] (BT addr) | 0x00FF00A4 | 8 bytes (48-bit) | `flash.go:340-358` |
+| DEVICEID[0..1] (Chip UID) | 0x00FF0204 | 8 bytes | `--memrd 0x00FF0204 --n 8` |
+| INFO.PART | 0x00FF020C | 4 bytes | `--memrd 0x00FF020C --n 4` |
+| INFO.VARIANT | 0x00FF0210 | 4 bytes (ASCII) | `--memrd 0x00FF0210 --n 4` |
+| INFO.PACKAGE | 0x00FF0214 | 4 bytes | `--memrd 0x00FF0214 --n 4` |
+| INFO.RAM | 0x00FF0218 | 4 bytes (KB) | `--memrd 0x00FF0218 --n 4` |
+| INFO.FLASH | 0x00FF021C | 4 bytes (KB) | `--memrd 0x00FF021C --n 4` |
+| DEVICEADDR[0..1] (BT addr) | 0x00FF00A4 | 8 bytes (48-bit) | `--memrd 0x00FF00A4 --n 8` |
 
 **Expected values for nRF5340-CLAA:**
 
@@ -91,55 +90,56 @@ UICR is writable via nrfjprog. Survives `--sectorerase` but is lost on `--recove
 **Omi serial cache format** at 0x00FF8200 (32 bytes):
 
 ```
-Offset  Size  Field          Go Code
- 0      4     magic          0x4F4D4931 ("OMI1" LE)    flash.go:384-385
- 4      4     length         serial string length       flash.go:388
- 8      24    serial         ASCII serial string        flash.go:392
+Offset  Size  Field
+ 0      4     magic          0x4F4D4931 ("OMI1" little-endian)
+ 4      4     length         serial string byte count
+ 8      24    serial         ASCII serial string (null-padded)
 ```
 
-| Operation | Go Function | nrfjprog Command |
-|---|---|---|
-| Check if provisioned | `hasUICRCache()` | `--memrd 0x00FF8200 --n 4` → check for `4F4D4931` |
-| Read serial | `ReadUICRSerial()` | `--memrd 0x00FF8200 --n 32` → parse magic+length+string |
-| Write serial | `uicrMemwr()` | `--memwr 0x00FF8200 --val <word>` (word by word, 4 bytes each) |
+| Operation | nrfjprog Command |
+|---|---|
+| Check if provisioned | `--memrd 0x00FF8200 --n 4 -f NRF53` → check for `4F4D4931` |
+| Read serial | `--memrd 0x00FF8200 --n 32 -f NRF53` → parse magic+length+string |
+| Write serial | `--memwr 0x00FF8200 --val <word> -f NRF53` (word by word, 4 bytes each) |
 
 ### 2d. APPROTECT — Access Port Protection
 
 The nRF5340 has hardware access protection that blocks SWD debug access. Golden firmware re-enables APPROTECT on boot.
 
-| Register | Address | Unlock Value | Go Code |
+| Register | Address | Unlock Value | nrfjprog |
 |---|---|---|---|
-| PROTECT | 0x50004000 | 0x50FA50FA | `flash.go:400` |
-| SECUREPROTECT | 0x50004004 | 0x50FA50FA | `flash.go:400` |
+| PROTECT | 0x50004000 | 0x50FA50FA | `--memwr 0x50004000 --val 0x50FA50FA` |
+| SECUREPROTECT | 0x50004004 | 0x50FA50FA | `--memwr 0x50004004 --val 0x50FA50FA` |
 
-`DisableSecureAPProtect()` writes unlock value to both registers after every `--recover`.
+Both registers must be written after every `--recover` to re-enable SWD access.
 
 ---
 
 ## 3. Flash Sequence
 
-APPROTECT-safe flash procedure used by all phases. Source: `station/flash.go:105-245`.
+APPROTECT-safe nRF5340 flash procedure using `nrfjprog`.
 
 ### 3a. Standard Flash (Provisioned Device)
 
 ```
-1. hasUICRCache() → check 0x00FF8200 for magic "OMI1"
-   ├─ if YES → use --sectorerase (preserves UICR serial)
-   └─ if NO  → full flash with --recover
+1. nrfjprog --memrd 0x00FF8200 --n 4 -f NRF53           # check for "OMI1" magic
+   ├─ if 4F4D4931 → use --sectorerase (preserves UICR serial)
+   └─ if FFFFFFFF → full flash with --recover (see 3b)
 
-2. nrfjprog --sectorerase --program <app.hex> --verify -f NRF53 --snr <serial>
-3. nrfjprog --sectorerase --program <net.hex> --verify -f NRF53 --snr <serial> --coprocessor CP_NETWORK
-4. nrfjprog --reset -f NRF53 --snr <serial>
+2. nrfjprog --sectorerase --program <app.hex> --verify -f NRF53 --snr <jlink_sn>
+3. nrfjprog --sectorerase --program <net.hex> --verify -f NRF53 --snr <jlink_sn> --coprocessor CP_NETWORK
+4. nrfjprog --reset -f NRF53 --snr <jlink_sn>
 ```
 
 ### 3b. Fresh Device (No UICR)
 
 ```
-1. nrfjprog --recover -f NRF53 --snr <serial>           # ERASEALL (clears everything)
-2. DisableSecureAPProtect()                               # Unlock SWD after golden FW APPROTECT
-3. nrfjprog --program <app.hex> --verify -f NRF53 --snr <serial>
-4. nrfjprog --program <net.hex> --verify -f NRF53 --snr <serial> --coprocessor CP_NETWORK
-5. nrfjprog --reset -f NRF53 --snr <serial>
+1. nrfjprog --recover -f NRF53 --snr <jlink_sn>         # ERASEALL (clears everything)
+2. nrfjprog --memwr 0x50004000 --val 0x50FA50FA -f NRF53 # unlock APPROTECT
+   nrfjprog --memwr 0x50004004 --val 0x50FA50FA -f NRF53 # unlock SECUREPROTECT
+3. nrfjprog --program <app.hex> --verify -f NRF53 --snr <jlink_sn>
+4. nrfjprog --program <net.hex> --verify -f NRF53 --snr <jlink_sn> --coprocessor CP_NETWORK
+5. nrfjprog --reset -f NRF53 --snr <jlink_sn>
 ```
 
 ### 3c. Flash Regions per Phase
@@ -162,13 +162,15 @@ Test firmware communicates results over UART via J-Link VCOM. The nRF5340 UART T
 
 ### 4a. UART Settings
 
-| Parameter | Value | Go Code |
-|---|---|---|
-| Baud rate | 115200 (default), configurable per phase | `orchestrator.go:331` |
-| DTR | false on macOS, true on Linux | `runner.go:154-157` |
-| RTS | false on macOS, true on Linux | `runner.go:154-157` |
+| Parameter | Value |
+|---|---|
+| Baud rate | 115200 |
+| Data bits | 8 |
+| Stop bits | 1 |
+| Parity | None |
+| Flow control | None |
 
-**Known issue:** J-Link VCOM DTR pin resets the nRF5340. Go serial sets `dtr=false; rts=false` before open on macOS to prevent reset.
+**Known issue:** J-Link VCOM DTR pin is wired to nRF5340 RESET. Setting DTR high resets the chip. On macOS, set `DTR=false; RTS=false` before opening the port.
 
 ### 4b. Test Modes
 
@@ -187,7 +189,7 @@ FCT_END                            ← EndPrefix
 **Sequential mode** (Acoustic, SLT): host sends commands one at a time, firmware responds with results.
 
 ```
-Host → "acoustic noisefloor\n"    ← command from UARTConfig.Commands[]
+Host → "acoustic noisefloor\n"
 FW   → RESULT|mic_noisefloor|P|...
        RESULT|mic_alive|P|...
 Host → "acoustic rms\n"
@@ -201,8 +203,6 @@ FW   → RESULT|tone_1k_rms|P|...
 ```
 RESULT|<test_id>|<verdict>|<measured>|<lower>|<upper>|<units>|<duration_ms>|<detail>
 ```
-
-Go parser: `station/runner.go:312-344`
 
 | Field | Index | Values | Example |
 |---|---|---|---|
@@ -222,22 +222,20 @@ Go parser: `station/runner.go:312-344`
 META|key1=value1|key2=value2|...
 ```
 
-Go parser: `station/runner.go:346-355`
-
 ### 4e. UART Commands per Phase
 
-| Phase | Commands | StartMark | EndPrefix | Go Code |
+| Phase | Commands | StartMark | EndPrefix | Mode |
 |---|---|---|---|---|
-| FCT | `autotest` | `FCT_START` | `FCT_END` | `phases/fct/phase.go:80-83` |
-| RF | `rf_test` | `RF_TEST_START` | `RF_TEST_END` | `phases/rf/phase.go:76-79` |
-| Acoustic | `acoustic noisefloor`, `acoustic rms`, `acoustic tone 1000` | — | — | `phases/acoustic/phase.go:79-80` |
-| SLT | `slt mic_to_sd 5`, `slt mic_to_ble 5`, `slt sd_to_ble` | — | — | `phases/slt/phase.go:80-81` |
+| FCT | `autotest` | `FCT_START` | `FCT_END` | Marked |
+| RF | `rf_test` | `RF_TEST_START` | `RF_TEST_END` | Marked |
+| Acoustic | `acoustic noisefloor`, `acoustic rms`, `acoustic tone 1000` | — | — | Sequential |
+| SLT | `slt mic_to_sd 5`, `slt mic_to_ble 5`, `slt sd_to_ble` | — | — | Sequential |
 
 ---
 
 ## 5. Component Test Map — FCT Phase
 
-28 hardware tests mapped to schematic components. Groups match firmware `autotest_*` functions.
+28 hardware tests mapped to schematic components. Groups match firmware `autotest_*` functions in test firmware.
 
 | Test ID | Group | Component | Designator | Schematic Signal | What It Tests |
 |---|---|---|---|---|---|
@@ -382,7 +380,7 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 | Current limit | R1=3.3K (red), R2=10K (green), R3/R51/R52=2.2K/1.2K (blue) | Schematic 4/5 |
 | Light pipe | PC light guide (custom D6×H1.9mm) | BOM #78 |
 
-**Test method:** Camera captures baseline (LEDs off) then stimulus (each color on). Delta analysis determines LED color. See `station/led_analysis.go`.
+**Test method:** Camera captures baseline (LEDs off) then stimulus (each color on). Delta analysis determines LED color by comparing per-channel brightness change.
 
 ### 9b. Vibration Motor
 
@@ -428,34 +426,33 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 
 ## 11. Provisioning Protocol
 
-Source: `phases/provision/phase.go`, `station/identity.go`, `station/flash.go`
-
 ### 11a. Provisioning Sequence
 
 ```
-1. J-Link recover → ERASEALL → clean slate
-2. DisableSecureAPProtect()
-3. ReadChipUID() → FICR DEVICEID[0..1] at 0x00FF0204 (8 bytes, immutable)
-4. Platform mint serial → ANF SDK ProvisionDevice(chip_uid) → returns serial string
-5. Write UICR serial cache:
-   a. Magic "OMI1" (0x4F4D4931) at 0x00FF8200
-   b. Length at 0x00FF8204
-   c. Serial string at 0x00FF8208 (up to 24 bytes)
-6. ReadUICRSerial() → verify readback matches
+1. nrfjprog --recover -f NRF53                           # ERASEALL → clean slate
+2. nrfjprog --memwr 0x50004000 --val 0x50FA50FA -f NRF53 # unlock APPROTECT
+   nrfjprog --memwr 0x50004004 --val 0x50FA50FA -f NRF53 # unlock SECUREPROTECT
+3. nrfjprog --memrd 0x00FF0204 --n 8 -f NRF53            # read FICR DEVICEID (chip UID, immutable)
+4. Platform mint serial (chip_uid → serial string)
+5. Write UICR serial cache via nrfjprog --memwr:
+   a. 0x00FF8200 ← 0x4F4D4931 (magic "OMI1")
+   b. 0x00FF8204 ← serial string length
+   c. 0x00FF8208 ← serial string (up to 24 bytes, word-aligned writes)
+6. nrfjprog --memrd 0x00FF8200 --n 32 -f NRF53           # verify readback matches
 7. Record: chip_uid, serial, FICR info (part, variant, package, RAM, flash, BT addr)
 ```
 
 ### 11b. Identity Resolution Chain
 
-For all phases after provisioning (`station/identity.go:65-115`):
+For all phases after provisioning:
 
 ```
-1. ReadChipUID() → FICR DEVICEID (immutable)
-2. ReadUICRSerial() → check 0x00FF8200 for "OMI1" magic + serial
-   ├─ if found → use it (fast path)
-   └─ if empty (after ERASEALL) → check local cache (chip_uid → serial mapping)
-      ├─ if cached → use it
-      └─ if not → FAIL: "No serial found"
+1. Read FICR DEVICEID at 0x00FF0204 (immutable chip UID)
+2. Read UICR at 0x00FF8200 → check for "OMI1" magic + serial
+   ├─ if found → use serial from UICR (fast path)
+   └─ if 0xFFFFFFFF (after ERASEALL) → look up chip_uid in local cache
+      ├─ if cached → use cached serial
+      └─ if not → FAIL: device not provisioned
 ```
 
 ---

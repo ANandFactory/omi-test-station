@@ -192,7 +192,7 @@ APPROTECT-safe nRF5340 flash:
 |------|----------|-----------|
 | `config.yaml` | Unified config: station, instruments, calibration, run, platform (programs, stations, AI), build (phases, companion) | Dev (bump versions on release), Platform ops (program IDs, stations) |
 | `docs/ble-protocol.md` | Omi CV1 BLE protocol spec — all 12 services, online/offline audio paths, ring buffer sync, AAD, connection lifecycle. Line-by-line firmware source citations. Source of truth for system tests. | Dev (update on FW version bump) |
-| `docs/hardware-protocol.md` | Omi CV1 hardware protocol — schematics, BOM, FICR/UICR memory map, J-Link/SWD, UART autotest protocol, component test map, power architecture. Citations to `omi/hardware/consumer/` and `station/*.go`. | Dev (update on HW revision) |
+| `docs/hardware-protocol.md` | Omi CV1 hardware protocol — schematics, BOM, FICR/UICR memory map, J-Link/SWD, UART autotest protocol, component test map, power architecture. Citations to `omi/hardware/consumer/` schematics, BOM, and nRF5340 datasheet. | Dev (update on HW revision) |
 
 ## Formatting
 
