@@ -69,6 +69,7 @@ type FCTSummary struct {
 type HardwareIDs struct {
 	ChipUID     string `json:"chip_uid,omitempty"`
 	Serial      string `json:"serial,omitempty"`
+	BoardRev    string `json:"board_rev,omitempty"`
 	FICRPart    string `json:"ficr_part,omitempty"`
 	FICRVariant string `json:"ficr_variant,omitempty"`
 	FICRPackage string `json:"ficr_package,omitempty"`

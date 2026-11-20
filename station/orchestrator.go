@@ -64,6 +64,12 @@ func RunSingle(phase Phase) {
 			fmt.Fprintf(os.Stderr, "%v\n", err)
 			os.Exit(1)
 		}
+		if BoardRev != "" && info.ID != "provision" {
+			if deviceRev := ctx.Instruments.DUTIdentifier.ReadBoardRev(); deviceRev != "" && deviceRev != BoardRev {
+				fmt.Fprintf(os.Stderr, "BOARD REV MISMATCH: binary built for %q but device has %q\n", BoardRev, deviceRev)
+				os.Exit(1)
+			}
+		}
 		result, err := phase.Run(ctx)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "run: %v\n", err)
@@ -369,6 +375,11 @@ func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		serialNumber = sn
 	}
 
+	hwIDs := ctx.ReadHWIDs()
+	if hwIDs.BoardRev == "" && BoardRev != "" {
+		hwIDs.BoardRev = BoardRev
+	}
+
 	fctData := FCTResults{
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 		Station: &StationMetadata{
@@ -399,6 +410,7 @@ func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		Purpose:        info.Purpose,
 		DeviceID:       deviceID,
 		SerialNumber:   serialNumber,
+		HWIDs:          hwIDs,
 		Board:          ctx.Board,
 		Firmware:       ProgramVersionString(),
 		FWHash:         AppHash,
@@ -536,6 +548,13 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		os.Exit(1)
 	}
 	defer ctx.Instruments.CloseAll()
+
+	if BoardRev != "" {
+		if deviceRev := ctx.Instruments.DUTIdentifier.ReadBoardRev(); deviceRev != "" && deviceRev != BoardRev {
+			fmt.Fprintf(os.Stderr, "BOARD REV MISMATCH: binary built for %q but device has %q\n", BoardRev, deviceRev)
+			os.Exit(1)
+		}
+	}
 
 	var runs []phaseRunResult
 	allPass := true
@@ -845,6 +864,11 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 	mergedJSON, _ := json.MarshalIndent(mergedResults, "", "  ")
 	os.WriteFile(filepath.Join(runDir, "manufacturing_results.json"), mergedJSON, 0644)
 
+	pipeHWIDs := ctx.ReadHWIDs()
+	if pipeHWIDs.BoardRev == "" && BoardRev != "" {
+		pipeHWIDs.BoardRev = BoardRev
+	}
+
 	manifest := RunManifest{
 		RunID:          runName,
 		Timestamp:      now.Format(time.RFC3339),
@@ -853,6 +877,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		Purpose:        "Manufacturing Pipeline",
 		DeviceID:       deviceID,
 		SerialNumber:   serialNumber,
+		HWIDs:          pipeHWIDs,
 		Board:          ctx.Board,
 		Firmware:       ProgramVersionString(),
 		Host:           StationID,

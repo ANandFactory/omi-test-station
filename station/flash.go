@@ -359,11 +359,11 @@ func ReadFICRInfo(jlinkSerial string) HardwareIDs {
 	return result
 }
 
-func ReadUICRSerial(jlinkSerial string) string {
-	out, err := RunNrfjprog("--memrd", "0x00FF8200", "--n", "32", "-f", "NRF53", "--snr", jlinkSerial)
+func readUICRBlock(jlinkSerial string) []byte {
+	out, err := RunNrfjprog("--memrd", "0x00FF8200", "--n", "48", "-f", "NRF53", "--snr", jlinkSerial)
 	KillJLink()
 	if err != nil {
-		return ""
+		return nil
 	}
 	var raw []byte
 	for _, line := range strings.Split(out, "\n") {
@@ -378,6 +378,11 @@ func ReadUICRSerial(jlinkSerial string) string {
 			}
 		}
 	}
+	return raw
+}
+
+func ReadUICRSerial(jlinkSerial string) string {
+	raw := readUICRBlock(jlinkSerial)
 	if len(raw) < 32 {
 		return ""
 	}
@@ -390,6 +395,51 @@ func ReadUICRSerial(jlinkSerial string) string {
 		return ""
 	}
 	return string(raw[8 : 8+length])
+}
+
+func ReadUICRBoardRev(jlinkSerial string) string {
+	raw := readUICRBlock(jlinkSerial)
+	if len(raw) < 48 {
+		return ""
+	}
+	magic := uint32(raw[0]) | uint32(raw[1])<<8 | uint32(raw[2])<<16 | uint32(raw[3])<<24
+	if magic != 0x4F4D4931 {
+		return ""
+	}
+	revLen := uint32(raw[32]) | uint32(raw[33])<<8 | uint32(raw[34])<<16 | uint32(raw[35])<<24
+	if revLen == 0 || revLen > 12 || revLen == 0xFFFFFFFF {
+		return ""
+	}
+	return string(raw[36 : 36+revLen])
+}
+
+func WriteUICRBoardRev(jlinkSerial, boardRev string) error {
+	if len(boardRev) > 12 {
+		return fmt.Errorf("board rev too long: %d bytes (max 12)", len(boardRev))
+	}
+
+	if err := uicrMemwr(jlinkSerial, "0x00FF8220", fmt.Sprintf("0x%08X", len(boardRev)), "write rev_len"); err != nil {
+		return err
+	}
+
+	data := []byte(boardRev)
+	for len(data)%4 != 0 {
+		data = append(data, 0)
+	}
+	for i := 0; i < len(data); i += 4 {
+		val := uint32(data[i]) | uint32(data[i+1])<<8 | uint32(data[i+2])<<16 | uint32(data[i+3])<<24
+		addr := 0x00FF8224 + i
+		if err := uicrMemwr(jlinkSerial, fmt.Sprintf("0x%08X", addr), fmt.Sprintf("0x%08X", val), fmt.Sprintf("write rev @0x%08X", addr)); err != nil {
+			return err
+		}
+	}
+
+	time.Sleep(1 * time.Second)
+	readback := ReadUICRBoardRev(jlinkSerial)
+	if readback != boardRev {
+		return fmt.Errorf("verify failed: wrote %q, read back %q", boardRev, readback)
+	}
+	return nil
 }
 
 // DisableSecureAPProtect writes 0x50FA50FA to SECUREAPPROTECT registers

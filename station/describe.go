@@ -64,6 +64,9 @@ func CmdDescribe() {
 	if StationID != "" {
 		fmt.Printf("  Station:     %s\n", StationID)
 	}
+	if BoardRev != "" {
+		fmt.Printf("  Board Rev:   %s\n", BoardRev)
+	}
 	if StationLocation != "" {
 		fmt.Printf("  Location:    %s\n", StationLocation)
 	}
@@ -207,4 +210,3 @@ func maxReq(a, b Requirement) Requirement {
 	}
 	return b
 }
-

@@ -287,6 +287,7 @@ func (ctx *RunContext) readHWIDsFromInstruments() HardwareIDs {
 	ficr := id.ReadFICR()
 	ficr.ChipUID = id.ReadChipUID()
 	ficr.Serial = id.ReadSerial()
+	ficr.BoardRev = id.ReadBoardRev()
 	return ficr
 }
 

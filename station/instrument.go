@@ -39,10 +39,11 @@ type FlashOpts struct {
 type DUTIdentifier interface {
 	Instrument
 
-	ReadSerial() string    // reads UICR cache (may be empty after ERASEALL)
-	ReadChipUID() string   // reads FICR.DEVICEID (survives ERASEALL)
+	ReadSerial() string   // reads UICR cache (may be empty after ERASEALL)
+	ReadChipUID() string  // reads FICR.DEVICEID (survives ERASEALL)
+	ReadBoardRev() string // reads UICR board revision (may be empty on old devices)
 	ReadFICR() HardwareIDs
-	HasUICRCache() bool    // checks if UICR serial cache is present
+	HasUICRCache() bool // checks if UICR serial cache is present
 }
 
 // UARTTransport provides serial command/response communication with the DUT.

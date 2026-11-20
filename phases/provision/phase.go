@@ -222,6 +222,9 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	if ficrInfo.BTAddr != "" {
 		hwIDs["bt_addr"] = ficrInfo.BTAddr
 	}
+	if station.BoardRev != "" {
+		hwIDs["board_rev"] = station.BoardRev
+	}
 
 	params := anf.ProvisionParams{
 		ProductID:    station.ANFProductID,
@@ -315,6 +318,40 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 		Comparator: "EQ", Units: "serial", DurationMs: verifyMs,
 		Detail: fmt.Sprintf("readback=%s, expected=%s", readback, serial),
 	})
+
+	// Step 9: Write board revision to UICR (offset 32)
+	if station.BoardRev != "" {
+		t6 := time.Now()
+		if err := station.WriteUICRBoardRev(jlink, station.BoardRev); err != nil {
+			revMs := int(time.Since(t6).Milliseconds())
+			results = append(results, station.TestResult{
+				TestID: "write_board_rev", Verdict: "FAIL", Group: "Tests",
+				Measured: revMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
+				DurationMs: revMs, Detail: fmt.Sprintf("UICR board rev write failed: %v", err),
+			})
+			return results, meta, fmt.Errorf("UICR board rev write: %w", err)
+		}
+		revMs := int(time.Since(t6).Milliseconds())
+
+		revReadback := station.ReadUICRBoardRev(jlink)
+		if revReadback != station.BoardRev {
+			results = append(results, station.TestResult{
+				TestID: "write_board_rev", Verdict: "FAIL", Group: "Tests",
+				Measured: revReadback, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+				Comparator: "EQ", Units: "rev", DurationMs: revMs,
+				Detail: fmt.Sprintf("board rev readback mismatch: got %q, expected %q", revReadback, station.BoardRev),
+			})
+			return results, meta, fmt.Errorf("UICR board rev verify: got %q, expected %q", revReadback, station.BoardRev)
+		}
+		results = append(results, station.TestResult{
+			TestID: "write_board_rev", Verdict: "PASS", Group: "Tests",
+			Measured: revReadback, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+			Comparator: "EQ", Units: "rev", DurationMs: revMs,
+			Detail: fmt.Sprintf("%s -> UICR.CUSTOMER+32", station.BoardRev),
+		})
+		meta["board_rev"] = station.BoardRev
+		fmt.Printf("  Board Rev: %s\n", station.BoardRev)
+	}
 
 	fmt.Printf("\n  Provisioning complete: %s → %s\n", chipUID, serial)
 

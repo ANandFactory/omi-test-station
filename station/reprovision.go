@@ -85,6 +85,22 @@ func ReProvision(jlink, serial string) ([]TestResult, error) {
 		Detail: "UICR readback matches — device identity restored",
 	})
 
+	// Step 5: Restore board rev if binary has one baked in
+	if BoardRev != "" {
+		fmt.Printf("Writing UICR board rev: %s\n", BoardRev)
+		if err := WriteUICRBoardRev(jlink, BoardRev); err != nil {
+			results = append(results, TestResult{
+				TestID: "reprovision_board_rev", Verdict: "FAIL", Detail: err.Error(),
+			})
+			return results, fmt.Errorf("re-provision write board rev: %w", err)
+		}
+		results = append(results, TestResult{
+			TestID: "reprovision_board_rev", Verdict: "PASS",
+			Measured: BoardRev, Units: "rev",
+			Detail: "UICR board revision restored",
+		})
+	}
+
 	totalMs := int(time.Since(t0).Milliseconds())
 	fmt.Printf("  Re-provision complete (%dms)\n\n", totalMs)
 

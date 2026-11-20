@@ -159,6 +159,10 @@ func (d *JLinkDUTIdentifier) ReadChipUID() string {
 	return ReadChipUID(d.serial)
 }
 
+func (d *JLinkDUTIdentifier) ReadBoardRev() string {
+	return ReadUICRBoardRev(d.serial)
+}
+
 func (d *JLinkDUTIdentifier) ReadFICR() HardwareIDs {
 	return ReadFICRInfo(d.serial)
 }

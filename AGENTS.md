@@ -39,15 +39,16 @@ Two modes, baked at compile time via `BuildMode` ldflags:
 | Upload | skipped | via ANF Go SDK (`ANFToken`) |
 | Identity | `STATION_ID` override | burned by platform build |
 
-### Build-Time Variables (14 total)
+### Build-Time Variables (15 total)
 
-**Local (7)** — always present:
+**Local (8)** — always present:
 
 | Var | Makefile override | Purpose |
 |-----|-------------------|---------|
 | `StationID` | `STATION_ID` | Station identifier |
 | `StationLocation` | `STATION_LOCATION` | Physical location |
 | `StationOperator` | `STATION_OPERATOR` | Operator name |
+| `BoardRev` | `BOARD_REV` | Hardware revision (e.g. "v0.5"), written to UICR during provisioning |
 | `GitSHA` | (auto) | Git commit hash |
 | `AppHash` | (auto) | sha256 of embedded APP hex |
 | `NetHash` | (auto) | sha256 of embedded NET hex |

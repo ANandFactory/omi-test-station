@@ -203,20 +203,27 @@ FICR is factory-programmed by Nordic. Survives ERASEALL. Source of immutable chi
 
 UICR is writable via nrfjprog. Survives `--sectorerase` but is lost on `--recover` (ERASEALL).
 
-**Omi serial cache format** at 0x00FF8200 (32 bytes):
+**Omi UICR cache format** at 0x00FF8200 (48 bytes):
 
 ```
 Offset  Size  Field
  0      4     magic          0x4F4D4931 ("OMI1" little-endian)
  4      4     length         serial string byte count
  8      24    serial         ASCII serial string (null-padded)
+32      4     rev_len        board revision byte count (0xFFFFFFFF = not set)
+36      12    board_rev      ASCII board revision (null-padded, e.g. "v0.5")
 ```
+
+Old devices: offset 32 reads 0xFFFFFFFF (erased flash) — no board revision, still valid.
+New devices: `rev_len` holds a small number (1–12) and `board_rev` contains the PCB revision string.
 
 | Operation | nrfjprog Command |
 |---|---|
 | Check if provisioned | `--memrd 0x00FF8200 --n 4 -f NRF53` → check for `4F4D4931` |
 | Read serial | `--memrd 0x00FF8200 --n 32 -f NRF53` → parse magic+length+string |
+| Read board rev | `--memrd 0x00FF8200 --n 48 -f NRF53` → parse rev_len+board_rev at offset 32 |
 | Write serial | `--memwr 0x00FF8200 --val <word> -f NRF53` (word by word, 4 bytes each) |
+| Write board rev | `--memwr 0x00FF8220 --val <word> -f NRF53` (rev_len then rev words) |
 
 ### 3d. APPROTECT — Access Port Protection
 
@@ -554,18 +561,30 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
    a. 0x00FF8200 ← 0x4F4D4931 (magic "OMI1")
    b. 0x00FF8204 ← serial string length
    c. 0x00FF8208 ← serial string (up to 24 bytes, word-aligned writes)
-6. nrfjprog --memrd 0x00FF8200 --n 32 -f NRF53           # verify readback matches
-7. Record: chip_uid, serial, FICR info (part, variant, package, RAM, flash, BT addr)
+6. Write UICR board revision (if BoardRev is set in binary):
+   a. 0x00FF8220 ← board rev string length
+   b. 0x00FF8224 ← board rev string (up to 12 bytes, word-aligned writes)
+7. nrfjprog --memrd 0x00FF8200 --n 48 -f NRF53           # verify readback matches
+8. Record: chip_uid, serial, board_rev, FICR info (part, variant, package, RAM, flash, BT addr)
 ```
 
-### 12b. Identity Resolution Chain
+### 12b. Board Revision Enforcement
+
+One binary = one board revision. The `BoardRev` variable is baked at build time via ldflags.
+
+- **Provisioning**: writes board rev to UICR at offset 32 alongside the serial.
+- **All other phases**: reads UICR board rev and compares with the binary's `BoardRev`. Mismatch = FAIL before any test runs. Prevents running a v0.5 binary on a v0.6 board.
+- **Old devices** (provisioned before this feature): offset 32 reads 0xFFFFFFFF — no board rev, check is skipped.
+
+### 12c. Identity Resolution Chain
 
 For all phases after provisioning:
 
 ```
 1. Read FICR DEVICEID at 0x00FF0204 (immutable chip UID)
-2. Read UICR at 0x00FF8200 → check for "OMI1" magic + serial
+2. Read UICR at 0x00FF8200 → check for "OMI1" magic + serial + board_rev
    ├─ if found → use serial from UICR (fast path)
+   ├─ if board_rev at offset 32 ≠ binary's BoardRev → FAIL: revision mismatch
    └─ if 0xFFFFFFFF (after ERASEALL) → look up chip_uid in local cache
       ├─ if cached → use cached serial
       └─ if not → FAIL: device not provisioned
