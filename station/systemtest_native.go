@@ -2860,12 +2860,12 @@ async def sync():
         if op == NOTIFY_ACK:
             ack_event.set()
         elif op == NOTIFY_INFO:
-            if len(raw) >= 33:
+            if len(raw) >= 31:
                 ring_info['read_seq'] = struct.unpack('>Q', raw[1:9])[0]
                 ring_info['write_seq'] = struct.unpack('>Q', raw[9:17])[0]
                 ring_info['capacity'] = struct.unpack('>I', raw[17:21])[0]
-                ring_info['packet_size'] = struct.unpack('>H', raw[21:23])[0]
-                ring_info['flags'] = struct.unpack('>H', raw[23:25])[0]
+                ring_info['dropped_packets'] = struct.unpack('>Q', raw[21:29])[0]
+                ring_info['packet_size'] = struct.unpack('>H', raw[29:31])[0]
             info_event.set()
         elif op == NOTIFY_DATA:
             data_buf.extend(raw[1:])
@@ -2888,6 +2888,20 @@ async def sync():
         await client.write_gatt_char(TIME_WRITE, struct.pack('<I', epoch))
         print(f"[bleak-sync] Time synced: {epoch}", file=sys.stderr)
         await asyncio.sleep(0.5)
+
+        # SD status pre-check (spec §17b step 3)
+        try:
+            sd_status = await client.read_gatt_char(STORAGE_READ)
+            if len(sd_status) >= 16:
+                used = struct.unpack('<I', sd_status[0:4])[0]
+                unread = struct.unpack('<I', sd_status[4:8])[0]
+                free = struct.unpack('<I', sd_status[8:12])[0]
+                rtc_ok = struct.unpack('<I', sd_status[12:16])[0]
+                print(f"[bleak-sync] SD: used={used} unread={unread} free={free} rtc={rtc_ok}", file=sys.stderr)
+            else:
+                print(f"[bleak-sync] SD status: {len(sd_status)} bytes (short)", file=sys.stderr)
+        except Exception as e:
+            print(f"[bleak-sync] SD status read failed: {e} — continuing", file=sys.stderr)
 
         # Ring info
         info_event.clear()
