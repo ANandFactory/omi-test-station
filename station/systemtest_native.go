@@ -147,26 +147,26 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	}
 	time.Sleep(3 * time.Second)
 
-	// LED baseline capture during early boot (3x retry with companion health check)
-	var ledBaselinePath string
-	if st.camera != nil {
-		bPath := filepath.Join(st.runDir, "led_baseline.jpg")
-		for attempt := 0; attempt < 3; attempt++ {
-			if attempt > 0 {
-				fmt.Printf("  Baseline capture retry %d/3...\n", attempt+1)
-				if st.ctx.Instruments != nil {
-					st.ctx.Instruments.EnsureCompanion()
-				}
-				time.Sleep(2 * time.Second)
-			}
-			if frame, err := st.camera.Capture(); err == nil && len(frame.Data) > 0 {
-				os.WriteFile(bPath, frame.Data, 0644)
-				ledBaselinePath = bPath
-				fmt.Println("  LED baseline captured")
-				break
-			}
-		}
-	}
+	// LED baseline capture — disabled with LED tests (see LED block below).
+	// var ledBaselinePath string
+	// if st.camera != nil {
+	// 	bPath := filepath.Join(st.runDir, "led_baseline.jpg")
+	// 	for attempt := 0; attempt < 3; attempt++ {
+	// 		if attempt > 0 {
+	// 			fmt.Printf("  Baseline capture retry %d/3...\n", attempt+1)
+	// 			if st.ctx.Instruments != nil {
+	// 				st.ctx.Instruments.EnsureCompanion()
+	// 			}
+	// 			time.Sleep(2 * time.Second)
+	// 		}
+	// 		if frame, err := st.camera.Capture(); err == nil && len(frame.Data) > 0 {
+	// 			os.WriteFile(bPath, frame.Data, 0644)
+	// 			ledBaselinePath = bPath
+	// 			fmt.Println("  LED baseline captured")
+	// 			break
+	// 		}
+	// 	}
+	// }
 	time.Sleep(10 * time.Second)
 
 	// Ensure Android BLE is enabled and companion app has a fresh BLE stack.
@@ -233,40 +233,43 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		st.testBattery()
 	}
 
-	if st.shouldRun("led") {
-		if st.conn == nil {
-			fmt.Println("  BLE disconnected before LED — reconnecting...")
-			st.reconnect()
-		}
-		time.Sleep(5 * time.Second)
-		fmt.Println("\n[8/14] LED Blue (connected)")
-		st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
-
-		if len(st.results) > 0 {
-			last := st.results[len(st.results)-1]
-			if last.TestID == "led_visual_blue" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected B") {
-				fmt.Println("  LED still red — retrying after 5s...")
-				time.Sleep(5 * time.Second)
-				st.results = st.results[:len(st.results)-1]
-				st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected_retry.jpg")
-			}
-		}
-
-		st.attachFile("led_visual_blue", "led_baseline.jpg", "image/jpeg", "LED Baseline")
-		st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
-			"led_connected_annotated.jpg", "led_connected_retry.jpg", "led_connected.jpg")
-
-		fmt.Println("\n[9/14] LED Red (disconnect → wait → capture)")
-		st.testLEDRed(ledBaselinePath)
-		st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
-		st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
-			"led_disconnected_annotated.jpg", "led_disconnected.jpg")
-
-		if st.conn == nil {
-			fmt.Println("  Reconnecting BLE after LED red...")
-			st.reconnect()
-		}
-	}
+	// LED visual tests disabled: current Gettop fixtures lack camera mounting bracket.
+	// Uncomment when fixtures have cameras installed.
+	//
+	// if st.shouldRun("led") {
+	// 	if st.conn == nil {
+	// 		fmt.Println("  BLE disconnected before LED — reconnecting...")
+	// 		st.reconnect()
+	// 	}
+	// 	time.Sleep(5 * time.Second)
+	// 	fmt.Println("\n[8/14] LED Blue (connected)")
+	// 	st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
+	//
+	// 	if len(st.results) > 0 {
+	// 		last := st.results[len(st.results)-1]
+	// 		if last.TestID == "led_visual_blue" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected B") {
+	// 			fmt.Println("  LED still red — retrying after 5s...")
+	// 			time.Sleep(5 * time.Second)
+	// 			st.results = st.results[:len(st.results)-1]
+	// 			st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected_retry.jpg")
+	// 		}
+	// 	}
+	//
+	// 	st.attachFile("led_visual_blue", "led_baseline.jpg", "image/jpeg", "LED Baseline")
+	// 	st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
+	// 		"led_connected_annotated.jpg", "led_connected_retry.jpg", "led_connected.jpg")
+	//
+	// 	fmt.Println("\n[9/14] LED Red (disconnect → wait → capture)")
+	// 	st.testLEDRed(ledBaselinePath)
+	// 	st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
+	// 	st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
+	// 		"led_disconnected_annotated.jpg", "led_disconnected.jpg")
+	//
+	// 	if st.conn == nil {
+	// 		fmt.Println("  Reconnecting BLE after LED red...")
+	// 		st.reconnect()
+	// 	}
+	// }
 
 	if st.shouldRun("online") {
 		exec.Command("osascript", "-e", "set volume output volume 100").Run()
