@@ -1,8 +1,26 @@
 # Omi CV1 BLE Protocol — v3.0.24
 
-Firmware source: [github.com/BasedHardware/omi](https://github.com/BasedHardware/omi) at tag `Omi_CV1_v3.0.24`
-All line citations reference `omi/firmware/omi/src/` in the firmware repo.
-Test station code: `station/systemtest_native.go` in this repo.
+## Versions
+
+| Component | Version | Source |
+|---|---|---|
+| Firmware | v3.0.24 | Tag `Omi_CV1_v3.0.24` in [omi repo](https://github.com/BasedHardware/omi) |
+| NCS / Zephyr | v2.9.0 / SDK 0.16.8 | Nordic nRF Connect SDK |
+| SoC | nRF5340-CLAA | Nordic Semiconductor |
+
+## How to get sources
+
+```bash
+git clone https://github.com/BasedHardware/omi
+cd omi && git checkout Omi_CV1_v3.0.24
+ls firmware/omi/src/transport.c   # BLE services, GATT characteristics
+ls firmware/omi/src/storage.c     # ring buffer, offline audio
+ls firmware/omi/src/mic.c         # audio capture, PDM, Opus encode
+ls firmware/omi/src/sd_card.c     # SD card ring buffer management
+```
+
+All line citations below reference `omi/firmware/omi/src/` in the firmware repo.
+Companion doc: [`docs/hardware-protocol.md`](hardware-protocol.md) — schematics, pin assignments, memory map, UART protocol.
 
 ---
 

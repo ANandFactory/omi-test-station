@@ -1,8 +1,35 @@
 # Omi CV1 Hardware Protocol
 
-Hardware source: [github.com/BasedHardware/omi](https://github.com/BasedHardware/omi) `hardware/consumer/`
-Schematic: `electrical/mainboard/schematic.pdf` (Seeed Studio, Rev v0.5, KiCad E.D.A. 9.0.0)
-Firmware BLE protocol: see [`docs/ble-protocol.md`](ble-protocol.md).
+## Versions
+
+| Component | Version | Source |
+|---|---|---|
+| Schematic | Rev v0.5 | `electrical/mainboard/schematic.pdf` (Seeed Studio, KiCad 9.0.0) |
+| Board spec (DTS) | omi-cv1-bsp HEAD | `firmware/omi-cv1-bsp/boards/omi/` (Zephyr module) |
+| Production firmware | v3.0.24 | Tag `Omi_CV1_v3.0.24` in [omi repo](https://github.com/BasedHardware/omi) |
+| NCS / Zephyr | v2.9.0 / SDK 0.16.8 | Nordic nRF Connect SDK |
+| SoC | nRF5340-CLAA | Nordic Semiconductor |
+
+## How to get sources
+
+```bash
+# 1. Hardware design files (schematic, BOM, assembly)
+git clone https://github.com/BasedHardware/omi
+ls omi/hardware/consumer/electrical/mainboard/schematic.pdf
+ls omi/hardware/consumer/bom/omi-bom.csv
+
+# 2. Board spec (device tree) — submodule in this repo
+git submodule update --init firmware/omi-cv1-bsp
+ls firmware/omi-cv1-bsp/boards/omi/omi_nrf5340_cpuapp.dts
+
+# 3. Production firmware source
+cd omi && git checkout Omi_CV1_v3.0.24
+ls firmware/omi/src/transport.c   # BLE services
+ls firmware/omi/src/storage.c     # ring buffer
+ls firmware/omi/src/mic.c         # audio capture
+```
+
+Companion doc: [`docs/ble-protocol.md`](ble-protocol.md) — firmware BLE services, GATT characteristics, audio/storage protocols.
 
 ---
 
