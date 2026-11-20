@@ -53,6 +53,8 @@ func RunSingle(phase Phase) {
 			fmt.Fprintf(os.Stderr, "flash: %v\n", err)
 			os.Exit(1)
 		}
+	case "tune":
+		CmdTune(phase, args)
 	case "run":
 		ctx := parseRunFlags(args)
 		if err := ctx.Instruments.OpenAll(bgCtx()); err != nil {
@@ -212,6 +214,8 @@ func RunMultiV2(binaryName string, phases []Phase) {
 			if err != nil {
 				os.Exit(1)
 			}
+		case "tune":
+			CmdTune(p, args[1:])
 		case "flash":
 			if err := CmdFlash(args[1:]); err != nil {
 				fmt.Fprintf(os.Stderr, "flash: %v\n", err)
@@ -998,6 +1002,7 @@ Usage:
 Commands:
   flash       Flash firmware to device via nrfjprog + J-Link
   run         Full pipeline: flash → test → encrypt → upload
+  tune        Repeatability test: run N times, detect flaky steps
   upload      Upload encrypted .age run to server
   config      Show config file location, search paths, and settings
   describe    Show embedded firmware details
