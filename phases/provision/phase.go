@@ -87,8 +87,30 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	var results []station.TestResult
 	meta := map[string]string{}
 
-	// Step 1: Check existing state
+	// Step 1: Check existing state (before recover wipes UICR)
 	existingSerial := station.ReadUICRSerial(jlink)
+	existingBoardRev := station.ReadUICRBoardRev(jlink)
+
+	// Step 1b: Validate board revision (re-provision safety check)
+	if station.BoardRev != "" {
+		if existingBoardRev != "" && existingBoardRev != station.BoardRev {
+			results = append(results, station.TestResult{
+				TestID: "validate_board_rev", Verdict: "FAIL", Group: "Tests",
+				Measured: existingBoardRev, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+				Comparator: "EQ", Units: "rev",
+				Detail: fmt.Sprintf("device has rev %q but binary expects %q", existingBoardRev, station.BoardRev),
+			})
+			return results, meta, fmt.Errorf("board rev mismatch: device %q != expected %q", existingBoardRev, station.BoardRev)
+		}
+		if existingBoardRev != "" {
+			results = append(results, station.TestResult{
+				TestID: "validate_board_rev", Verdict: "PASS", Group: "Tests",
+				Measured: existingBoardRev, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+				Comparator: "EQ", Units: "rev",
+				Detail: fmt.Sprintf("device rev %s matches expected", existingBoardRev),
+			})
+		}
+	}
 
 	// Step 1b: Validate board revision (re-provision safety check)
 	if station.BoardRev != "" {
@@ -246,6 +268,8 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	}
 	if station.BoardRev != "" {
 		hwIDs["board_rev"] = station.BoardRev
+	} else if existingBoardRev != "" {
+		hwIDs["board_rev"] = existingBoardRev
 	}
 
 	params := anf.ProvisionParams{
@@ -373,6 +397,9 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 		})
 		meta["board_rev"] = station.BoardRev
 		fmt.Printf("  Board Rev: %s\n", station.BoardRev)
+	} else if existingBoardRev != "" {
+		meta["board_rev"] = existingBoardRev
+		fmt.Printf("  Board Rev: %s (from UICR)\n", existingBoardRev)
 	}
 
 	fmt.Printf("\n  Provisioning complete: %s → %s\n", chipUID, serial)
