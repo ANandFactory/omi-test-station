@@ -40,9 +40,6 @@ COMPANION_VERSION := $(shell python3 -c "import yaml; print(yaml.safe_load(open(
 COMPANION_APK     := station/embed/companion/omi-companion.apk
 COMPANION_HASH    := $(shell shasum -a 256 $(COMPANION_APK) 2>/dev/null | cut -d' ' -f1)
 
-# Ensure PyYAML is available (needed to read config.yaml)
-_ := $(shell python3 -Ic "import yaml" 2>/dev/null || pip3 install pyyaml -q 2>/dev/null)
-
 # Read per-phase program ID: $(call program_id,<phase>)
 program_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('$(1)',''))" 2>/dev/null)
 

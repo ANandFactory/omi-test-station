@@ -400,6 +400,9 @@ func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 	}
 
 	hwIDs := ctx.ReadHWIDs()
+	if hwIDs.BoardRev == "" && ctx.PipelineBoardRev != "" {
+		hwIDs.BoardRev = ctx.PipelineBoardRev
+	}
 	if hwIDs.BoardRev == "" && BoardRev != "" {
 		hwIDs.BoardRev = BoardRev
 	}
@@ -641,8 +644,9 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			DutID: ctx.DutID, Board: ctx.Board, OutputDir: ctx.OutputDir,
 			NoFlash: ctx.NoFlash, NoUpload: true, NoEncrypt: true,
 			PreserveUICR:    ctx.PreserveUICR,
-			PipelineChipUID: ctx.PipelineChipUID,
-			PipelineSerial:  ctx.PipelineSerial,
+			PipelineChipUID:  ctx.PipelineChipUID,
+			PipelineSerial:   ctx.PipelineSerial,
+			PipelineBoardRev: ctx.PipelineBoardRev,
 			FWVersion:       ctx.FWVersion, ServerURL: ctx.ServerURL,
 			Pipeline: true, Verbose: ctx.Verbose,
 			Meta:        map[string]string{},
@@ -659,6 +663,9 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			}
 			if sn, ok := result.Meta["provision_serial"]; ok && sn != "" {
 				ctx.PipelineSerial = sn
+			}
+			if rev, ok := result.Meta["board_rev"]; ok && rev != "" {
+				ctx.PipelineBoardRev = rev
 			}
 		}
 
@@ -891,6 +898,9 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 	os.WriteFile(filepath.Join(runDir, "manufacturing_results.json"), mergedJSON, 0644)
 
 	pipeHWIDs := ctx.ReadHWIDs()
+	if pipeHWIDs.BoardRev == "" && ctx.PipelineBoardRev != "" {
+		pipeHWIDs.BoardRev = ctx.PipelineBoardRev
+	}
 	if pipeHWIDs.BoardRev == "" && BoardRev != "" {
 		pipeHWIDs.BoardRev = BoardRev
 	}

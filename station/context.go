@@ -31,8 +31,9 @@ type RunContext struct {
 	ServerURL      string
 
 	// Pipeline identity propagation (set by orchestrator after Provision phase)
-	PipelineChipUID string
-	PipelineSerial  string
+	PipelineChipUID  string
+	PipelineSerial   string
+	PipelineBoardRev string
 
 	// Resolved identity (populated by Preflight)
 	Identity *DeviceIdentity
