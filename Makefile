@@ -110,7 +110,7 @@ ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.Version=$(call phase_ver,$(1))'
 
 
-.PHONY: help clean setup doctor mode dev deploy promote \
+.PHONY: help clean setup doctor mode dev deploy promote report-preview programs-sync \
         companion-build companion-embed \
         local-build local-run local-build-all local-run-all local-doctor \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
@@ -121,11 +121,7 @@ ldflags_for = $(BASE_LDFLAGS) \
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
         platform-anf-package-flash-golden platform-anf-package-omi-1 \
         firmware-build-fct firmware-build-rf firmware-build-acoustic firmware-build-slt firmware-build-all \
-        platform-anf-status platform-anf-releases platform-anf-release platform-anf-release-all \
-        platform-anf-push platform-anf-build platform-anf-download platform-anf-run \
-        platform-anf-programs-sync platform-anf-pipeline platform-anf-upload platform-anf-full \
-        platform-setup-builder \
-        report-preview
+        _deploy-push _deploy-release _deploy-build _deploy-download _deploy-run
 
 # ============================================================================
 #  Help
@@ -152,27 +148,8 @@ help:
 	@echo ""
 	@echo "  make doctor                         Check prerequisites"
 	@echo "  make mode                           Show current build mode + vars"
-	@echo "  make platform-anf-status            Programs + latest releases"
-	@echo "  make platform-anf-release PHASE=fct VERSION=v3.1.0"
-	@echo "                                      Create + publish release"
-	@echo "  make platform-anf-release-all VERSION=v3.1.0"
-	@echo "                                      Release all phases"
-	@echo "  make platform-anf-build PHASE=fct   Trigger build on platform"
-	@echo "  make platform-anf-download PHASE=fct"
-	@echo "                                      Download built binary"
-	@echo "  make platform-anf-run PHASE=fct     Run downloaded binary"
-	@echo "  make platform-anf-pipeline PHASE=fct VERSION=v3.1.0"
-	@echo "                                      push → release → build → download → run"
-	@echo "  make platform-setup-builder         Install cross-compile toolchains (all 3 OS)"
-	@echo "  make platform-anf-programs-sync              Sync build configs to platform"
-	@echo "  make platform-anf-upload RUN_DIR=runs/..."
-	@echo "                                      Upload test results"
-	@echo ""
-	@echo "─── Report ───"
-	@echo ""
-	@echo "  make report-preview                 Preview ANF report from latest run"
-	@echo "  make report-preview RUN_DIR=runs/..."
-	@echo "                                      Preview ANF report from specific run"
+	@echo "  make report-preview                 Preview report from latest run"
+	@echo "  make programs-sync                  Sync build configs to platform"
 	@echo ""
 	@echo "─── Firmware ───"
 	@echo ""
@@ -182,7 +159,6 @@ help:
 	@echo ""
 	@echo "─── Other ───"
 	@echo ""
-	@echo "  make report-preview                 Render WATS report from latest run"
 	@echo "  make companion-build                Build companion APK (requires VPS)"
 	@echo "  make setup / make clean"
 
@@ -224,13 +200,14 @@ dev: $(_BUILD)
 deploy:
 	@test -n "$(PHASE)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
 	@test -n "$(VERSION)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
-	$(MAKE) platform-anf-push
-	$(MAKE) platform-anf-release PHASE=$(PHASE) VERSION=$(VERSION)
-	$(MAKE) platform-anf-build PHASE=$(PHASE)
-	$(MAKE) platform-anf-download PHASE=$(PHASE)
+	$(MAKE) _deploy-push
+	$(MAKE) programs-sync
+	$(MAKE) _deploy-release PHASE=$(PHASE) VERSION=$(VERSION)
+	$(MAKE) _deploy-build PHASE=$(PHASE)
+	$(MAKE) _deploy-download PHASE=$(PHASE)
 	@echo ""
 	@echo "=== Running platform binary on hardware ==="
-	@$(MAKE) --no-print-directory platform-anf-run PHASE=$(PHASE); \
+	@$(MAKE) --no-print-directory _deploy-run PHASE=$(PHASE); \
 	_rc=$$?; \
 	$(MAKE) --no-print-directory report-preview || true; \
 	echo ""; \
@@ -564,9 +541,6 @@ update-golden-fw:
 #  Builder Setup (cross-compile toolchains for all 3 platforms)
 # ============================================================================
 
-platform-setup-builder:
-	@scripts/builder/setup-cross-compile.sh --all
-
 # ============================================================================
 #  Platform Packaging (used by AF build server + local distribution)
 # ============================================================================
@@ -695,23 +669,41 @@ platform-anf-package-omi-1:
 	$(call package_phase,./cmd/omi-1,omi-1,mfg)
 
 # ============================================================================
-#  ANF Platform (AnandFactory) — internal building blocks
+#  Build config sync
 # ============================================================================
-#
-# You normally don't need these directly — use `make deploy` and `make promote`.
-# These targets are the individual steps that deploy orchestrates.
-#
-# All config lives in config.yaml (platform, versions, station, instruments).
-# Builder injects all ANF_* env vars automatically.
-#
-# Individual steps (for debugging or advanced use):
-#   make platform-anf-push                                Push code to VPS
-#   make platform-anf-release PHASE=mfg VERSION=v3.0.30   Create draft release
-#   make platform-anf-build PHASE=mfg                     Build on platform
-#   make platform-anf-download PHASE=mfg                   Download built binary
-#   make platform-anf-run PHASE=mfg                        Run on hardware
-#   make platform-anf-status                               Show all programs + latest releases
-#   make platform-anf-programs-sync                        Sync build configs to platform
+
+ANF_ALL_PHASES := provision fct rf acoustic slt system flash-golden
+
+programs-sync:
+	@echo "=== Syncing build configs to platform ==="
+	@_sync() { \
+		_pid=$$1; _cmd=$$2; \
+		_ver=$$($(HOME)/bin/anandfactory programs get "$$_pid" 2>/dev/null \
+			| python3 -Ic "import sys,json; print(json.load(sys.stdin).get('config_version',0))" 2>/dev/null); \
+		$(HOME)/bin/anandfactory programs update "$$_pid" \
+			"repo_url=$(ANF_REPO)" "repo_ref=$(ANF_REF)" "build_cmd=$$_cmd" \
+			"if_match=$$_ver" 2>&1; \
+		if [ $$? -ne 0 ]; then \
+			echo "REJECTED: config was modified by someone else (v$$_ver stale)"; \
+			return 1; \
+		fi; \
+		echo "OK (v$$_ver → v$$(($$_ver + 1)))"; \
+	}; \
+	for phase in $(ANF_ALL_PHASES); do \
+		pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('$$phase',''))" 2>/dev/null); \
+		echo "  $$phase ($$pid):"; \
+		_sync "$$pid" "make platform-anf-package-$$phase BUILD_MODE=platform" || exit 1; \
+	done; \
+	pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('mfg',''))" 2>/dev/null); \
+	if [ -n "$$pid" ]; then \
+		echo "  mfg ($$pid):"; \
+		_sync "$$pid" "make platform-anf-package-omi-1 BUILD_MODE=platform" || exit 1; \
+	fi; \
+	echo "  Done."
+
+# ============================================================================
+#  Deploy internals — called by `make deploy`, not directly
+# ============================================================================
 
 ANF_CLI       := $(HOME)/bin/anandfactory
 ANF_REVISION  := $(call platform,revision_id)
@@ -724,44 +716,11 @@ STATION       ?= hal
 ANF_STATION   := $(call station_id,$(STATION))
 ANF_ORG       := $(if $(filter hal,$(STATION)),andf,gettop)
 
-# Standard phases (excludes mfg — separate binary)
-ANF_PHASES    := provision fct rf acoustic slt system flash-golden
+_deploy-push:
+	@echo "=== Pushing to VPS ==="
+	@git push origin main --tags 2>&1 | sed 's/^/  /'
 
-# Build command — builder injects all ANF_* env vars.
-# Only BUILD_MODE is explicit (our decision); everything else from env.
-ANF_BUILD_CMD     = make platform-anf-package-$(1) BUILD_MODE=platform
-ANF_BUILD_CMD_MFG = make platform-anf-package-omi-1 BUILD_MODE=platform
-
-platform-anf-status:
-	@echo "=== Omi CV1 — AnandFactory Programs ==="
-	@echo ""
-	@printf "  %-14s %-38s %-10s %s\n" "PHASE" "PROGRAM_ID" "LATEST" "STATUS"
-	@printf "  %-14s %-38s %-10s %s\n" "-----" "----------" "------" "------"
-	@for phase in $(ANF_PHASES) mfg; do \
-		pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('$$phase',''))" 2>/dev/null); \
-		if [ -z "$$pid" ]; then \
-			printf "  %-14s %-38s %-10s %s\n" "$$phase" "(not registered)" "—" "—"; \
-			continue; \
-		fi; \
-		info=$$($(ANF_CLI) releases latest "$$pid" --json 2>/dev/null \
-			| python3 -Ic "import sys,json; d=json.load(sys.stdin); print(d.get('version','—') + ' ' + d.get('status','—'))" 2>/dev/null \
-			|| echo "— —"); \
-		ver=$$(echo "$$info" | cut -d' ' -f1); \
-		st=$$(echo "$$info" | cut -d' ' -f2); \
-		printf "  %-14s %-38s %-10s %s\n" "$$phase" "$$pid" "$$ver" "$$st"; \
-	done
-	@echo ""
-	@echo "  Station ($(STATION)): $(ANF_STATION)"
-	@echo "  Platform: https://platform.anandfactory.com/#revisions/$(ANF_REVISION)"
-
-platform-anf-releases:
-	@pid=$(call program_id,$(PHASE)); \
-	test -n "$$pid" || { echo "Usage: make platform-anf-releases PHASE=fct"; exit 1; }; \
-	echo "=== Releases for $(PHASE) ($$pid) ==="; \
-	$(ANF_CLI) releases list "$$pid"
-
-# Creates a draft release — not visible to manufacturers until `make promote`.
-platform-anf-release:
+_deploy-release:
 	@test -n "$(VERSION)" || { echo "Usage: make platform-anf-release PHASE=fct VERSION=v3.0.0"; exit 1; }
 	@pid=$(call program_id,$(PHASE)); \
 	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
@@ -774,33 +733,14 @@ platform-anf-release:
 	test -n "$$RID" || { echo "  ERROR: Create failed (exists?)"; exit 1; }; \
 	echo "  Release: $$RID (draft)"
 
-platform-anf-release-all:
-	@test -n "$(VERSION)" || { echo "Usage: make platform-anf-release-all VERSION=v3.0.0"; exit 1; }
-	@REF=$$(ssh vps "cd $(ANF_VPS_BARE) && git rev-parse refs/heads/main" 2>/dev/null); \
-	test -n "$$REF" || { echo "ERROR: cannot resolve HEAD on VPS — push first"; exit 1; }; \
-	echo "Commit: $$REF"; \
-	for phase in $(ANF_PHASES); do \
-		echo ""; echo "=== Releasing $$phase $(VERSION) ==="; \
-		pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)'))['platform']['programs']['$$phase'])" 2>/dev/null); \
-		RID=$$($(ANF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" 2>&1 \
-			| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
-		test -n "$$RID" || { echo "  Skipped (exists?)"; continue; }; \
-		echo "  $$phase: $$RID (draft)"; \
-	done
-	@echo ""; echo "=== All phases released: $(VERSION) ==="
-
-platform-anf-push:
-	@echo "=== Pushing to VPS ==="
-	@git push origin main --tags 2>&1 | sed 's/^/  /'
-
-platform-anf-build:
+_deploy-build:
 	@pid=$(call program_id,$(PHASE)); \
 	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
 	echo "=== Building $(PHASE) on $(STATION) ($(TARGET_OS)) ==="; \
 	$(ANF_CLI) --org $(ANF_ORG) stations build "$(ANF_STATION)" "$(TARGET_OS)" --program "$$pid" \
 		&& echo "  Done." || { echo "  FAILED"; exit 1; }
 
-platform-anf-download:
+_deploy-download:
 	@mkdir -p $(ANF_DL_DIR)
 	@pid=$(call program_id,$(PHASE)); \
 	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
@@ -811,7 +751,7 @@ platform-anf-download:
 	mv -f "$$DL" $(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip \
 		&& echo "  Saved: $(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"
 
-platform-anf-run:
+_deploy-run:
 	@ZIP="$$(pwd)/$(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"; \
 	test -f "$$ZIP" || { echo "No build. Run: make platform-anf-download PHASE=$(PHASE)"; exit 1; }; \
 	DIR="$$(pwd)/$(ANF_DL_DIR)/run-$(PHASE)"; rm -rf "$$DIR"; \
@@ -822,44 +762,6 @@ platform-anf-run:
 	echo "=== Running $$(basename $$BIN) ==="; \
 	CONF="$$(pwd)/config.yaml"; \
 	cd "$$(dirname $$BIN)" && OMI_CONFIG="$$CONF" "./$$(basename $$BIN)" run
-
-platform-anf-full:
-	@test -n "$(PHASE)" || { echo "Usage: make platform-anf-full PHASE=mfg VERSION=v3.0.10"; exit 1; }
-	@test -n "$(VERSION)" || { echo "Usage: make platform-anf-full PHASE=mfg VERSION=v3.0.10"; exit 1; }
-	$(MAKE) platform-anf-push
-	$(MAKE) platform-anf-release PHASE=$(PHASE) VERSION=$(VERSION)
-	$(MAKE) platform-anf-build PHASE=$(PHASE)
-	$(MAKE) platform-anf-download PHASE=$(PHASE)
-	$(MAKE) platform-anf-run PHASE=$(PHASE)
-
-platform-anf-programs-sync:
-	@echo "=== Syncing build configs to platform ==="
-	@for phase in $(ANF_PHASES); do \
-		pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)'))['platform']['programs']['$$phase'])" 2>/dev/null); \
-		echo "  $$phase ($$pid):"; \
-		$(ANF_CLI) programs update "$$pid" \
-			"repo_url=$(ANF_REPO)" "repo_ref=$(ANF_REF)" \
-			"build_cmd=$(call ANF_BUILD_CMD,$$phase)" \
-			2>&1 | sed 's/^/    /'; \
-	done
-	@pid=$(call program_id,mfg); \
-	if [ -n "$$pid" ]; then \
-		echo "  mfg ($$pid):"; \
-		$(ANF_CLI) programs update "$$pid" \
-			"repo_url=$(ANF_REPO)" "repo_ref=$(ANF_REF)" \
-			"build_cmd=$(ANF_BUILD_CMD_MFG)" \
-			2>&1 | sed 's/^/    /'; \
-	fi
-	@echo "  Done."
-
-platform-anf-pipeline:
-	@test -n "$(VERSION)" || { echo "Usage: make platform-anf-pipeline PHASE=fct VERSION=v3.0.0"; exit 1; }
-	@echo "=== Pipeline: $(PHASE) $(VERSION) → $(STATION) ($(TARGET_OS)) ==="
-	$(MAKE) platform-anf-push
-	$(MAKE) platform-anf-release PHASE=$(PHASE) VERSION=$(VERSION)
-	$(MAKE) platform-anf-build PHASE=$(PHASE)
-	$(MAKE) platform-anf-download PHASE=$(PHASE)
-	$(MAKE) platform-anf-run PHASE=$(PHASE)
 
 RUN_DIR ?=
 
@@ -876,12 +778,3 @@ report-preview:
 	fi; \
 	anandfactory reports render "$$RD"
 
-platform-anf-upload:
-	@RD="$(or $(RUN_DIR),$(shell ls -dt runs/*/ 2>/dev/null | head -1))"; \
-	test -n "$$RD" || { echo "No runs. Usage: make platform-anf-upload RUN_DIR=runs/..."; exit 1; }; \
-	MANIFEST="$$RD/manifest.json"; \
-	RESULTS=$$(ls "$$RD"/*_results.json 2>/dev/null | head -1); \
-	test -f "$$MANIFEST" || { echo "ERROR: $$MANIFEST not found"; exit 1; }; \
-	test -n "$$RESULTS" || { echo "ERROR: no *_results.json in $$RD"; exit 1; }; \
-	echo "=== Uploading: $$RD ==="; \
-	$(ANF_CLI) --org gettop stations upload-run "$(ANF_STATION)" "$$MANIFEST" "$$RESULTS"
