@@ -13,7 +13,7 @@ import (
 // BuildSystemTestTree constructs the full system test as a TestNode tree.
 // This is a 1:1 mapping of the sequential RunNativeSystemTest flow into tree form.
 func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
-	var ledBaselinePath string
+	// var ledBaselinePath string  // disabled with LED tests
 
 	return &TestNode{
 		ID:   "system",
@@ -67,24 +67,25 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 					}
 					time.Sleep(3 * time.Second)
 
-					if st.camera != nil {
-						bPath := filepath.Join(st.runDir, "led_baseline.jpg")
-						for attempt := 0; attempt < 3; attempt++ {
-							if attempt > 0 {
-								fmt.Printf("  Baseline capture retry %d/3...\n", attempt+1)
-								if st.ctx.Instruments != nil {
-									st.ctx.Instruments.EnsureCompanion()
-								}
-								time.Sleep(2 * time.Second)
-							}
-							if frame, err := st.camera.Capture(); err == nil && len(frame.Data) > 0 {
-								os.WriteFile(bPath, frame.Data, 0644)
-								ledBaselinePath = bPath
-								fmt.Println("  LED baseline captured")
-								break
-							}
-						}
-					}
+					// LED baseline capture — disabled with LED tests (see LED blocks below).
+					// if st.camera != nil {
+					// 	bPath := filepath.Join(st.runDir, "led_baseline.jpg")
+					// 	for attempt := 0; attempt < 3; attempt++ {
+					// 		if attempt > 0 {
+					// 			fmt.Printf("  Baseline capture retry %d/3...\n", attempt+1)
+					// 			if st.ctx.Instruments != nil {
+					// 				st.ctx.Instruments.EnsureCompanion()
+					// 			}
+					// 			time.Sleep(2 * time.Second)
+					// 		}
+					// 		if frame, err := st.camera.Capture(); err == nil && len(frame.Data) > 0 {
+					// 			os.WriteFile(bPath, frame.Data, 0644)
+					// 			ledBaselinePath = bPath
+					// 			fmt.Println("  LED baseline captured")
+					// 			break
+					// 		}
+					// 	}
+					// }
 					time.Sleep(10 * time.Second)
 
 					fmt.Println("  Ensuring Android BLE is enabled...")
@@ -131,64 +132,67 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 			// [6/13] Battery
 			BatteryNode(st),
 
-			// [7/13] LED Blue
-			{
-				ID:       "led_blue_group",
-				Name:     "LED Blue Group",
-				Tag:      "led",
-				Requires: []Capability{CapCamera},
-				Run: func(nc *NodeCtx) {
-					if st.conn == nil {
-						fmt.Println("  BLE disconnected before LED — reconnecting...")
-						st.reconnect()
-					}
-					time.Sleep(5 * time.Second)
-					fmt.Println("\n[7/13] LED Blue (connected)")
-					st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
-
-					if len(st.results) > 0 {
-						last := st.results[len(st.results)-1]
-						if last.TestID == "led_visual_blue" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected B") {
-							fmt.Println("  LED still red — retrying after 5s...")
-							time.Sleep(5 * time.Second)
-							st.results = st.results[:len(st.results)-1]
-							st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected_retry.jpg")
-						}
-					}
-
-					st.attachFile("led_visual_blue", "led_baseline.jpg", "image/jpeg", "LED Baseline")
-					st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
-						"led_connected_annotated.jpg", "led_connected_retry.jpg", "led_connected.jpg")
-				},
-			},
-
-			// [8/13] LED Red
-			{
-				ID:       "led_red_group",
-				Name:     "LED Red Group",
-				Tag:      "led",
-				Requires: []Capability{CapCamera},
-				Run: func(nc *NodeCtx) {
-					fmt.Println("\n[8/13] LED Red (disconnect → wait → capture)")
-					st.testLEDRed(ledBaselinePath)
-					st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
-					st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
-						"led_disconnected_annotated.jpg", "led_disconnected.jpg")
-				},
-			},
-
-			// Reconnect BLE after LED red disconnect
-			{
-				ID:   "led_ble_recover",
-				Name: "BLE Recover After LED",
-				Tag:  "led",
-				Run: func(nc *NodeCtx) {
-					if st.conn == nil {
-						fmt.Println("  Reconnecting BLE after LED red...")
-						st.reconnect()
-					}
-				},
-			},
+			// LED visual tests disabled: current Gettop fixtures lack camera mounting bracket.
+			// Uncomment when fixtures have cameras installed.
+			//
+			// // [7/13] LED Blue
+			// {
+			// 	ID:       "led_blue_group",
+			// 	Name:     "LED Blue Group",
+			// 	Tag:      "led",
+			// 	Requires: []Capability{CapCamera},
+			// 	Run: func(nc *NodeCtx) {
+			// 		if st.conn == nil {
+			// 			fmt.Println("  BLE disconnected before LED — reconnecting...")
+			// 			st.reconnect()
+			// 		}
+			// 		time.Sleep(5 * time.Second)
+			// 		fmt.Println("\n[7/13] LED Blue (connected)")
+			// 		st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
+			//
+			// 		if len(st.results) > 0 {
+			// 			last := st.results[len(st.results)-1]
+			// 			if last.TestID == "led_visual_blue" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected B") {
+			// 				fmt.Println("  LED still red — retrying after 5s...")
+			// 				time.Sleep(5 * time.Second)
+			// 				st.results = st.results[:len(st.results)-1]
+			// 				st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected_retry.jpg")
+			// 			}
+			// 		}
+			//
+			// 		st.attachFile("led_visual_blue", "led_baseline.jpg", "image/jpeg", "LED Baseline")
+			// 		st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
+			// 			"led_connected_annotated.jpg", "led_connected_retry.jpg", "led_connected.jpg")
+			// 	},
+			// },
+			//
+			// // [8/13] LED Red
+			// {
+			// 	ID:       "led_red_group",
+			// 	Name:     "LED Red Group",
+			// 	Tag:      "led",
+			// 	Requires: []Capability{CapCamera},
+			// 	Run: func(nc *NodeCtx) {
+			// 		fmt.Println("\n[8/13] LED Red (disconnect → wait → capture)")
+			// 		st.testLEDRed(ledBaselinePath)
+			// 		st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
+			// 		st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
+			// 			"led_disconnected_annotated.jpg", "led_disconnected.jpg")
+			// 	},
+			// },
+			//
+			// // Reconnect BLE after LED red disconnect
+			// {
+			// 	ID:   "led_ble_recover",
+			// 	Name: "BLE Recover After LED",
+			// 	Tag:  "led",
+			// 	Run: func(nc *NodeCtx) {
+			// 		if st.conn == nil {
+			// 			fmt.Println("  Reconnecting BLE after LED red...")
+			// 			st.reconnect()
+			// 		}
+			// 	},
+			// },
 
 			// [9/13] Online Audio Stream
 			{
