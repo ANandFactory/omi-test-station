@@ -86,6 +86,7 @@ type RunManifest struct {
 	Purpose        string            `json:"purpose"`
 	DeviceID       string            `json:"device_id"`
 	SerialNumber   string            `json:"serial_number,omitempty"`
+	BoardRevision  string            `json:"board_revision,omitempty"`
 	HWIDs          HardwareIDs       `json:"hardware_ids,omitempty"`
 	Board          string            `json:"board"`
 	Firmware       string            `json:"firmware"`
