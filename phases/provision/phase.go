@@ -90,6 +90,28 @@ func runProvision(ctx *station.RunContext) ([]station.TestResult, map[string]str
 	// Step 1: Check existing state
 	existingSerial := station.ReadUICRSerial(jlink)
 
+	// Step 1b: Validate board revision (re-provision safety check)
+	if station.BoardRev != "" {
+		existingRev := station.ReadUICRBoardRev(jlink)
+		if existingRev != "" && existingRev != station.BoardRev {
+			results = append(results, station.TestResult{
+				TestID: "validate_board_rev", Verdict: "FAIL", Group: "Tests",
+				Measured: existingRev, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+				Comparator: "EQ", Units: "rev",
+				Detail: fmt.Sprintf("device has rev %q but binary expects %q", existingRev, station.BoardRev),
+			})
+			return results, meta, fmt.Errorf("board rev mismatch: device %q != expected %q", existingRev, station.BoardRev)
+		}
+		if existingRev != "" {
+			results = append(results, station.TestResult{
+				TestID: "validate_board_rev", Verdict: "PASS", Group: "Tests",
+				Measured: existingRev, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+				Comparator: "EQ", Units: "rev",
+				Detail: fmt.Sprintf("device rev %s matches expected", existingRev),
+			})
+		}
+	}
+
 	// Step 2: Recover APP core (ERASEALL wipes flash+UICR for BOTH cores on nRF5340)
 	// Do NOT recover NET core separately — it re-triggers ERASEALL which re-enables APPROTECT
 	t0 := time.Now()

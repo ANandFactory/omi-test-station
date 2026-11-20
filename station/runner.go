@@ -110,7 +110,15 @@ type RunManifest struct {
 	Gates          map[string]Gate   `json:"gates"`
 	ResultsFile    string            `json:"results_file,omitempty"`
 	FirmwareHashes map[string]string `json:"firmware_hashes,omitempty"`
+	Subunits       []Subunit         `json:"subunits,omitempty"`
 	Meta           map[string]string `json:"meta,omitempty"`
+}
+
+type Subunit struct {
+	Type       string `json:"type"`
+	PartNumber string `json:"part_number"`
+	Serial     string `json:"serial,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }
 
 type Gate struct {
@@ -400,6 +408,16 @@ func FirstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func BuildSubunits(hwIDs HardwareIDs) []Subunit {
+	su := Subunit{
+		Type:       "nRF5340",
+		PartNumber: "OMI-CV1-NRF5340",
+		Serial:     hwIDs.Serial,
+		Revision:   hwIDs.BoardRev,
+	}
+	return []Subunit{su}
 }
 
 func buildFirmwareHashes() map[string]string {

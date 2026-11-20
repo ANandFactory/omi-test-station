@@ -457,6 +457,7 @@ func writeAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		ResultsFile:    resultsFile,
 		Gates:          map[string]Gate{info.Stage: {Verdict: summary.Verdict}},
 		FirmwareHashes: buildFirmwareHashes(),
+		Subunits:       BuildSubunits(hwIDs),
 		Meta:           result.Meta,
 	}
 	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
@@ -924,6 +925,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		ResultsFile:    "manufacturing_results.json",
 		Gates:          gates,
 		FirmwareHashes: allFWHashes,
+		Subunits:       BuildSubunits(pipeHWIDs),
 	}
 	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
 	os.WriteFile(filepath.Join(runDir, "manifest.json"), manifestJSON, 0644)
