@@ -79,19 +79,18 @@ type CalibrationSection struct {
 }
 
 type RunSection struct {
-	Timeout        int      `mapstructure:"timeout"          yaml:"timeout,omitempty"`
-	Output         string   `mapstructure:"output"           yaml:"output,omitempty"`
-	DutID          string   `mapstructure:"dut_id"           yaml:"dut_id,omitempty"`
-	Board          string   `mapstructure:"board"            yaml:"board,omitempty"`
-	NoFlash        bool     `mapstructure:"no_flash"         yaml:"no_flash,omitempty"`
-	NoUpload       bool     `mapstructure:"no_upload"        yaml:"no_upload,omitempty"`
-	NoEncrypt      bool     `mapstructure:"no_encrypt"       yaml:"no_encrypt,omitempty"`
-	PreserveUICR   bool     `mapstructure:"preserve_uicr"    yaml:"preserve_uicr,omitempty"`
-	ContinueOnFail bool     `mapstructure:"continue_on_fail" yaml:"continue_on_fail,omitempty"`
-	Verbose        bool     `mapstructure:"verbose"          yaml:"verbose,omitempty"`
-	ServerURL      string   `mapstructure:"server"           yaml:"server,omitempty"`
-	FWVersion      string   `mapstructure:"fw_version"       yaml:"fw_version,omitempty"`
-	SkipGroups     []string `mapstructure:"skip_groups"      yaml:"skip_groups,omitempty"`
+	Timeout        int    `mapstructure:"timeout"          yaml:"timeout,omitempty"`
+	Output         string `mapstructure:"output"           yaml:"output,omitempty"`
+	DutID          string `mapstructure:"dut_id"           yaml:"dut_id,omitempty"`
+	Board          string `mapstructure:"board"            yaml:"board,omitempty"`
+	NoFlash        bool   `mapstructure:"no_flash"         yaml:"no_flash,omitempty"`
+	NoUpload       bool   `mapstructure:"no_upload"        yaml:"no_upload,omitempty"`
+	NoEncrypt      bool   `mapstructure:"no_encrypt"       yaml:"no_encrypt,omitempty"`
+	PreserveUICR   bool   `mapstructure:"preserve_uicr"    yaml:"preserve_uicr,omitempty"`
+	ContinueOnFail bool   `mapstructure:"continue_on_fail" yaml:"continue_on_fail,omitempty"`
+	Verbose        bool   `mapstructure:"verbose"          yaml:"verbose,omitempty"`
+	ServerURL      string `mapstructure:"server"           yaml:"server,omitempty"`
+	FWVersion      string `mapstructure:"fw_version"       yaml:"fw_version,omitempty"`
 }
 
 var viperInitialized bool
@@ -272,8 +271,6 @@ func ConfigToRunContext(fs *pflag.FlagSet) *RunContext {
 	}
 	if skip, _ := fs.GetString("skip"); skip != "" {
 		ctx.SkipGroups = strings.Split(skip, ",")
-	} else if len(cfg.Run.SkipGroups) > 0 {
-		ctx.SkipGroups = cfg.Run.SkipGroups
 	}
 
 	return ctx
