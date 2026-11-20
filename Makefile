@@ -736,8 +736,9 @@ _deploy-release:
 _deploy-build:
 	@pid=$(call program_id,$(PHASE)); \
 	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
-	echo "=== Building $(PHASE) on $(STATION) ($(TARGET_OS)) ==="; \
+	echo "=== Building $(PHASE) $(VERSION) on $(STATION) ($(TARGET_OS)) ==="; \
 	$(ANF_CLI) --org $(ANF_ORG) stations build "$(ANF_STATION)" "$(TARGET_OS)" --program "$$pid" \
+		$(if $(VERSION),--version "$(VERSION)",) \
 		&& echo "  Done." || { echo "  FAILED"; exit 1; }
 
 _deploy-download:
