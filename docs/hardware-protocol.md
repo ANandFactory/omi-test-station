@@ -32,7 +32,96 @@ Firmware BLE protocol: see [`docs/ble-protocol.md`](ble-protocol.md).
 
 ---
 
-## 2. Debug Interface — J-Link/SWD
+## 2. Pin Assignment — Device Tree
+
+Source: `firmware/omi-cv1-bsp/boards/omi/` — Zephyr device tree (.dts/.dtsi) files. These are the actual pin assignments the firmware uses.
+
+### 2a. GPIO Pin Map
+
+| Peripheral | Signal | nRF5340 Pin | Direction | DTS Node | DTS File |
+|---|---|---|---|---|---|
+| UART | TX | P0.03 | Out | `uart0` | `omi-pinctrl.dtsi` |
+| UART | RX | P0.02 | In (pullup) | `uart0` | `omi-pinctrl.dtsi` |
+| I2C (IMU) | SDA | P1.15 | I/O (pullup) | `i2c2` | `omi-pinctrl.dtsi` |
+| I2C (IMU) | SCL | P1.14 | Out (pullup) | `i2c2` | `omi-pinctrl.dtsi` |
+| PDM (Mic) | CLK | P1.01 | Out | `pdm0` | `omi-pinctrl.dtsi` |
+| PDM (Mic) | DIN | P1.00 | In | `pdm0` | `omi-pinctrl.dtsi` |
+| PDM | EN | P1.04 | Out | `pdm_en_pin` | `omi_nrf5340_cpuapp.dts` |
+| PDM | THSEL | P1.05 | Out | `pdm_thsel_pin` | `omi_nrf5340_cpuapp.dts` |
+| PDM | WAKE | P1.02 | In | `pdm_wake_pin` | `omi_nrf5340_cpuapp.dts` |
+| QSPI (nRF7002) | SCK | P0.17 | Out | `qspi` | `omi-pinctrl.dtsi` |
+| QSPI (nRF7002) | IO0 | P0.13 | I/O | `qspi` | `omi-pinctrl.dtsi` |
+| QSPI (nRF7002) | IO1 | P0.14 | I/O | `qspi` | `omi-pinctrl.dtsi` |
+| QSPI (nRF7002) | IO2 | P0.15 | I/O | `qspi` | `omi-pinctrl.dtsi` |
+| QSPI (nRF7002) | IO3 | P0.16 | I/O | `qspi` | `omi-pinctrl.dtsi` |
+| QSPI (nRF7002) | CSN | P0.18 | Out | `qspi` | `omi-pinctrl.dtsi` |
+| SPI3 (SD+Flash) | SCK | P1.07 | Out | `spi3` | `omi-pinctrl.dtsi` |
+| SPI3 (SD+Flash) | MOSI | P1.09 | Out | `spi3` | `omi-pinctrl.dtsi` |
+| SPI3 (SD+Flash) | MISO | P1.08 | In (pullup) | `spi3` | `omi-pinctrl.dtsi` |
+| SPI3 | CS0 (SD) | P1.11 | Out | `sdhc0` | `omi_nrf5340_cpuapp.dts` |
+| SPI3 | CS1 (NOR Flash) | P0.11 | Out | `spi_flash` | `omi_nrf5340_cpuapp.dts` |
+| NOR Flash | WP | P0.19 | Out | `spi_flash` | `omi_nrf5340_cpuapp.dts` |
+| NOR Flash | HOLD | P0.10 | Out | `spi_flash` | `omi_nrf5340_cpuapp.dts` |
+| PWM0 (LED) | CH0 (Blue) | P0.20 | Out | `pwm0` | `omi-pinctrl.dtsi` |
+| PWM0 (LED) | CH1 (Green) | P0.21 | Out | `pwm0` | `omi-pinctrl.dtsi` |
+| PWM0 (LED) | CH2 (Red) | P0.22 | Out | `pwm0` | `omi-pinctrl.dtsi` |
+| Button | USR_BTN | P0.26 | In (pullup, active low) | `usr_btn` | `omi_nrf5340_cpuapp.dts` |
+| Motor | MOTOR_PWM | P0.25 | Out (active high) | `motor_pin` | `omi_nrf5340_cpuapp.dts` |
+| Power | SYS_SHNTB_n | P0.05 | Out (active low) | `power_pin` | `omi_nrf5340_cpuapp.dts` |
+| Battery | VBAT_READ | P0.06 | In (ADC) | `bat_read_pin` | `omi_nrf5340_cpuapp.dts` |
+| Battery | CHG_STA_n | P0.07 | In | `bat_chg_pin` | `omi_nrf5340_cpuapp.dts` |
+| IMU | EN | P1.12 | Out (high drive) | `lsm6dsl_en_pin` | `omi_nrf5340_cpuapp.dts` |
+| IMU | IRQ | P1.13 | In (active high) | `lsm6ds3tr_c` | `omi_nrf5340_cpuapp.dts` |
+| SD Card | EN | P1.10 | Out (default high) | `sdcard_en_pin` | `omi_nrf5340_cpuapp.dts` |
+| RF Switch | EN | P1.03 | Out (active high) | `rfsw_en_pin` | `omi_nrf5340_cpuapp.dts` |
+
+### 2b. Peripheral Configuration
+
+| Peripheral | DTS Node | Key Config | Source |
+|---|---|---|---|
+| UART0 | `&uart0` | 115200 baud, 8N1 | `omi_nrf5340_cpuapp.dts:149-155` |
+| I2C2 (IMU) | `&i2c2` | Standard mode (100 kHz), addr 0x6A | `omi_nrf5340_cpuapp.dts:186-199` |
+| PDM0 (Mic) | `&pdm0` | Clock source PCLK32M_HFXO | `omi_nrf5340_cpuapp.dts:169-184` |
+| SPI3 (SD+Flash) | `&spi3` | SD max 24 MHz, NOR Flash max 10 MHz | `omi_nrf5340_cpuapp.dts:201-236` |
+| QSPI (nRF7002) | `&qspi` | 24 MHz, quad mode | `omi_nrf5340_cpuapp.dts:245-259` |
+| PWM0 (LED) | `&pwm0` | 1 kHz, inverted polarity | `omi_nrf5340_cpuapp.dts:12-26, 238-243` |
+| ADC | `&adc` | Battery voltage via AIN0 (P0.06) | `omi_nrf5340_cpuapp.dts:161-163` |
+| Audio clock | `&clock` | HFCLKAUDIO = 12.288 MHz | `omi_nrf5340_cpuapp.dts:165-167` |
+
+### 2c. NOR Flash Identity (JEDEC)
+
+From DTS `spi_flash` node — used by test station to verify correct flash IC:
+
+| Field | Value |
+|---|---|
+| JEDEC ID | `85 60 15` (Puya P25Q16SH) |
+| Size | 16 Mbit (2 MB) |
+| Quad enable | S2B1v1 |
+
+### 2d. Flash Partitions (APP Core)
+
+Source: `omi-cpuapp_partitioning.dtsi`
+
+| Partition | Label | Address | Size | Purpose |
+|---|---|---|---|---|
+| MCUboot | `mcuboot` | 0x00000000 | 64 KB | Bootloader |
+| Slot 0 (Secure) | `image-0` | 0x00010000 | 256 KB | Active firmware (secure) |
+| Slot 0 (Non-Secure) | `image-0-nonsecure` | 0x00050000 | 192 KB | Active firmware (non-secure) |
+| Slot 1 (Secure) | `image-1` | 0x00080000 | 256 KB | OTA staging (secure) |
+| Slot 1 (Non-Secure) | `image-1-nonsecure` | 0x000C0000 | 192 KB | OTA staging (non-secure) |
+| Storage | `storage` | 0x000F8000 | 32 KB | NVS / settings |
+
+### 2e. SRAM Layout
+
+| Region | Address | Size | Purpose |
+|---|---|---|---|
+| Secure image | 0x20000000 | 256 KB | Secure Zephyr (TF-M) |
+| Non-Secure image | 0x20040000 | 192 KB | Application Zephyr |
+| Shared | 0x20070000 | 64 KB | IPC shared memory (APP ↔ NET) |
+
+---
+
+## 3. Debug Interface — J-Link/SWD
 
 **Connector:** J1 (GT-BD353FSV06—D6B0201) BTB connector, 6+4 pin
 
@@ -50,7 +139,7 @@ Firmware BLE protocol: see [`docs/ble-protocol.md`](ble-protocol.md).
 
 **Tool:** `nrfjprog` (Nordic command-line programmer), always called with `-f NRF53` for nRF5340 family.
 
-### 2a. nRF5340 Dual-Core Architecture
+### 3a. nRF5340 Dual-Core Architecture
 
 | Core | Name | Flash Region | Purpose |
 |---|---|---|---|
@@ -59,7 +148,7 @@ Firmware BLE protocol: see [`docs/ble-protocol.md`](ble-protocol.md).
 
 Both cores have independent flash. Test station flashes APP hex then NET hex separately.
 
-### 2b. FICR — Factory Information Configuration Registers (Read-Only)
+### 3b. FICR — Factory Information Configuration Registers (Read-Only)
 
 FICR is factory-programmed by Nordic. Survives ERASEALL. Source of immutable chip identity.
 
@@ -83,7 +172,7 @@ FICR is factory-programmed by Nordic. Survives ERASEALL. Source of immutable chi
 | RAM | 512 KB |
 | FLASH | 1024 KB |
 
-### 2c. UICR — User Information Configuration Registers
+### 3c. UICR — User Information Configuration Registers
 
 UICR is writable via nrfjprog. Survives `--sectorerase` but is lost on `--recover` (ERASEALL).
 
@@ -102,7 +191,7 @@ Offset  Size  Field
 | Read serial | `--memrd 0x00FF8200 --n 32 -f NRF53` → parse magic+length+string |
 | Write serial | `--memwr 0x00FF8200 --val <word> -f NRF53` (word by word, 4 bytes each) |
 
-### 2d. APPROTECT — Access Port Protection
+### 3d. APPROTECT — Access Port Protection
 
 The nRF5340 has hardware access protection that blocks SWD debug access. Golden firmware re-enables APPROTECT on boot.
 
@@ -115,11 +204,11 @@ Both registers must be written after every `--recover` to re-enable SWD access.
 
 ---
 
-## 3. Flash Sequence
+## 4. Flash Sequence
 
 APPROTECT-safe nRF5340 flash procedure using `nrfjprog`.
 
-### 3a. Standard Flash (Provisioned Device)
+### 4a. Standard Flash (Provisioned Device)
 
 ```
 1. nrfjprog --memrd 0x00FF8200 --n 4 -f NRF53           # check for "OMI1" magic
@@ -131,7 +220,7 @@ APPROTECT-safe nRF5340 flash procedure using `nrfjprog`.
 4. nrfjprog --reset -f NRF53 --snr <jlink_sn>
 ```
 
-### 3b. Fresh Device (No UICR)
+### 4b. Fresh Device (No UICR)
 
 ```
 1. nrfjprog --recover -f NRF53 --snr <jlink_sn>         # ERASEALL (clears everything)
@@ -142,7 +231,7 @@ APPROTECT-safe nRF5340 flash procedure using `nrfjprog`.
 5. nrfjprog --reset -f NRF53 --snr <jlink_sn>
 ```
 
-### 3c. Flash Regions per Phase
+### 4c. Flash Regions per Phase
 
 | Phase | APP Core | NET Core | Method |
 |---|---|---|---|
@@ -156,11 +245,11 @@ APPROTECT-safe nRF5340 flash procedure using `nrfjprog`.
 
 ---
 
-## 4. UART Protocol — Firmware Autotest
+## 5. UART Protocol — Firmware Autotest
 
 Test firmware communicates results over UART via J-Link VCOM. The nRF5340 UART TX/RX connects through the BTB connector J1 to the J-Link probe's virtual COM port.
 
-### 4a. UART Settings
+### 5a. UART Settings
 
 | Parameter | Value |
 |---|---|
@@ -172,7 +261,7 @@ Test firmware communicates results over UART via J-Link VCOM. The nRF5340 UART T
 
 **Known issue:** J-Link VCOM DTR pin is wired to nRF5340 RESET. Setting DTR high resets the chip. On macOS, set `DTR=false; RTS=false` before opening the port.
 
-### 4b. Test Modes
+### 5b. Test Modes
 
 **Marked mode** (FCT, RF): firmware sends start/end markers around results.
 
@@ -198,7 +287,7 @@ Host → "acoustic tone 1000\n"
 FW   → RESULT|tone_1k_rms|P|...
 ```
 
-### 4c. Result Line Format
+### 5c. Result Line Format
 
 ```
 RESULT|<test_id>|<verdict>|<measured>|<lower>|<upper>|<units>|<duration_ms>|<detail>
@@ -216,13 +305,13 @@ RESULT|<test_id>|<verdict>|<measured>|<lower>|<upper>|<units>|<duration_ms>|<det
 | Duration (ms) | 7 | integer | `150` |
 | Detail | 8+ | free text (pipe-separated remainder) | `Battery OK` |
 
-### 4d. Metadata Line Format
+### 5d. Metadata Line Format
 
 ```
 META|key1=value1|key2=value2|...
 ```
 
-### 4e. UART Commands per Phase
+### 5e. UART Commands per Phase
 
 | Phase | Commands | StartMark | EndPrefix | Mode |
 |---|---|---|---|---|
@@ -233,7 +322,7 @@ META|key1=value1|key2=value2|...
 
 ---
 
-## 5. Component Test Map — FCT Phase
+## 6. Component Test Map — FCT Phase
 
 28 hardware tests mapped to schematic components. Groups match firmware `autotest_*` functions in test firmware.
 
@@ -270,9 +359,9 @@ META|key1=value1|key2=value2|...
 
 ---
 
-## 6. Power Architecture
+## 7. Power Architecture
 
-### 6a. Power Rails
+### 10a. Power Rails
 
 ```
 USB VBUS (5V) ─→ BQ25101 (U15) ─→ VBAT (3.7V LiPo)
@@ -287,7 +376,7 @@ VDD_3V3 ─→ SGM2036S LDO (U16) ─→ 3.3V analog
 VDD_3V3 ─→ SGM2036S LDO (U8)  ─→ 1.8V (IOVDD for nRF7002)
 ```
 
-### 6b. Charger
+### 10b. Charger
 
 | Parameter | Value | Source |
 |---|---|---|
@@ -297,22 +386,22 @@ VDD_3V3 ─→ SGM2036S LDO (U8)  ─→ 1.8V (IOVDD for nRF7002)
 | Status pin | CHG_STA_n (active low during charge) | Schematic 5/5 |
 | Pogo pins | 6× CA02-PG07 magnetic (PP1-PP6) | BOM #57 |
 
-### 6c. Battery Test Parameters
+### 8c. Battery Test Parameters
 
 | Test ID | Measurement | Limits | Source |
 |---|---|---|---|
 | `battery_v` | ADC on VBAT via AIN0 | 2700–4200 mV | FCT firmware |
 | `battery_chg` | CHG_STA_n pin level | LOW = charging | FCT firmware |
 
-### 6d. System Shutdown
+### 7d. System Shutdown
 
 SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pulls SYS_SHNTB_n low to cut power. DCDC restarts when battery charges above 3.2V. Source: Schematic 5/5 note.
 
 ---
 
-## 7. Audio Path — Hardware
+## 8. Audio Path — Hardware
 
-### 7a. Microphone
+### 10a. Microphone
 
 | Parameter | Value | Source |
 |---|---|---|
@@ -324,7 +413,7 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 | AAD | T5838 Activity Audio Detect (hardware) | WAKE pin |
 | Config | Stereo capture → mono downmix in firmware | `mic.c:93-107` |
 
-### 7b. SD Card Storage
+### 10b. SD Card Storage
 
 | Parameter | Value | Source |
 |---|---|---|
@@ -334,7 +423,7 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 | Ring buffer | Firmware manages circular buffer on SD | `sd_card.c` |
 | Packet size | 444 bytes (4 timestamp + 440 audio data) | `sd_card.h:10-12` |
 
-### 7c. QSPI NOR Flash
+### 8c. QSPI NOR Flash
 
 | Parameter | Value | Source |
 |---|---|---|
@@ -344,9 +433,9 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 
 ---
 
-## 8. Wireless — Hardware
+## 9. Wireless — Hardware
 
-### 8a. BLE (nRF5340)
+### 10a. BLE (nRF5340)
 
 | Parameter | Value | Source |
 |---|---|---|
@@ -356,7 +445,7 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 | RF switch | FM8625H (U10) for antenna path control | Schematic 2/5, SW_CTRL1 |
 | TX power | Configurable, up to +3dBm | nRF5340 spec |
 
-### 8b. WiFi (nRF7002)
+### 10b. WiFi (nRF7002)
 
 | Parameter | Value | Source |
 |---|---|---|
@@ -368,9 +457,9 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 
 ---
 
-## 9. Peripherals — Hardware
+## 10. Peripherals — Hardware
 
-### 9a. RGB LED
+### 10a. RGB LED
 
 | Parameter | Value | Source |
 |---|---|---|
@@ -382,7 +471,7 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 
 **Test method:** Camera captures baseline (LEDs off) then stimulus (each color on). Delta analysis determines LED color by comparing per-channel brightness change.
 
-### 9b. Vibration Motor
+### 10b. Vibration Motor
 
 | Parameter | Value | Source |
 |---|---|---|
@@ -391,7 +480,7 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 | Test point | TP6 (motor+), TP7 (motor-) | Schematic 4/5 |
 | Voltage | 3V, 85mA, 10000rpm | BOM spec |
 
-### 9c. User Button
+### 10c. User Button
 
 | Parameter | Value | Source |
 |---|---|---|
@@ -400,7 +489,7 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 | Signal | USER_BTN with 10K pullup (R12) to VDD_3V3 | Schematic 4/5 |
 | Test | Button press detection via GPIO interrupt | FCT firmware |
 
-### 9d. IMU
+### 10d. IMU
 
 | Parameter | Value | Source |
 |---|---|---|
@@ -411,7 +500,7 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 
 ---
 
-## 10. Mechanical
+## 11. Mechanical
 
 | Part | Material | Dimensions | Manufacturing |
 |---|---|---|---|
@@ -424,9 +513,9 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 
 ---
 
-## 11. Provisioning Protocol
+## 12. Provisioning Protocol
 
-### 11a. Provisioning Sequence
+### 12a. Provisioning Sequence
 
 ```
 1. nrfjprog --recover -f NRF53                           # ERASEALL → clean slate
@@ -442,7 +531,7 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 7. Record: chip_uid, serial, FICR info (part, variant, package, RAM, flash, BT addr)
 ```
 
-### 11b. Identity Resolution Chain
+### 12b. Identity Resolution Chain
 
 For all phases after provisioning:
 
@@ -457,7 +546,7 @@ For all phases after provisioning:
 
 ---
 
-## 12. Test Phase ↔ Hardware Map
+## 13. Test Phase ↔ Hardware Map
 
 Which hardware is tested by which phase:
 
@@ -478,7 +567,7 @@ Which hardware is tested by which phase:
 
 ---
 
-## 13. Charger Board
+## 14. Charger Board
 
 Separate PCB connected via pogo pins. Source: `electrical/charger-board/schematic.pdf`
 
@@ -491,7 +580,7 @@ Separate PCB connected via pogo pins. Source: `electrical/charger-board/schemati
 
 ---
 
-## 14. FPC Board
+## 15. FPC Board
 
 Flexible PCB connecting mainboard to charger contact. Source: `electrical/fpc-board/schematic.pdf`
 
