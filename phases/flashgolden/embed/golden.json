@@ -1,15 +1,15 @@
 {
-  "firmware_version": "3.0.19",
-  "source": "firmware/golden-base/v3.0.19",
+  "firmware_version": "3.0.24",
+  "source": "firmware/golden-base/v3.0.24",
   "app_hex": {
     "file": "merged.hex",
-    "source_name": "Omi_CV1_v3.0.19.hex",
-    "sha256": "3a3195cf17767406b1e87bbbe16623d71040e5e0ccea1c90be30fbc7ad274eb1"
+    "source_name": "Omi_CV1_v3.0.24-golden.hex",
+    "sha256": "ccb2f98c9a67de388ca54de57ca74c24b6fcb087b3de3fad80ec670e9bb3a287"
   },
   "net_hex": {
     "file": "merged_CPUNET.hex",
-    "source_name": "Omi_CV1_v3.0.19_CPUNET.hex",
-    "sha256": "5a2a8871ae6a5fbc03e1af08fb17506200bee89aa9f67fb4f33a56d5532b167b"
+    "source_name": "Omi_CV1_v3.0.24-golden_CPUNET.hex",
+    "sha256": "f7d05ea261b8746dba9281624379e2aacf378332806e5c834d7dccb5786f83cc"
   },
-  "updated_at": "2026-11-13"
+  "updated_at": "2026-11-20"
 }
