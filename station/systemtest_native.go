@@ -2244,21 +2244,12 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	// call boot_write_img_confirmed().
 	fmt.Println("  [OTA] Triggering MCUboot reset via mcumgr...")
 	mcumgrCmd(peerName, "reset")
-	fmt.Println("  Polling for device reboot (up to 30s)...")
-	time.Sleep(5 * time.Second) // MCUboot swap takes a few seconds minimum
-	rebootReady := false
-	for pollWait := 0; pollWait < 10; pollWait++ {
-		// Try reading image list — if it succeeds, device is up
-		if h := mcumgrSlot0Hash(peerName); h != "" {
-			fmt.Printf("  Device ready after %.0fs\n", time.Since(t0).Seconds())
-			rebootReady = true
-			break
-		}
-		time.Sleep(3 * time.Second)
-	}
-	if !rebootReady {
-		fmt.Println("  WARNING: device not responding after 30s — proceeding anyway")
-	}
+	// Fixed 20s wait for MCUboot swap. Cannot poll with mcumgr here —
+	// an mcumgr BLE connection during first boot counts as app activity,
+	// and since mock firmware doesn't call boot_write_img_confirmed(),
+	// a second mcumgr connection triggers MCUboot revert.
+	fmt.Println("  Waiting 20s for MCUboot swap + reboot...")
+	time.Sleep(20 * time.Second)
 
 	// Step 6: Verify hash changed (retry if swap not yet complete)
 	t0 = time.Now()
