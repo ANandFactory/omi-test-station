@@ -2,8 +2,11 @@ package fct
 
 import (
 	_ "embed"
+	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -136,6 +139,41 @@ func (st *fctState) buildTree() *station.TestNode {
 			{
 				ID:   "uart_test",
 				Name: "UART Autotest",
+				Setup: func(nc *station.NodeCtx) error {
+					// Play a 1kHz tone so the T5838 mic AAD wakes up and
+					// the mic_rms test sees signal above the noise floor.
+					exec.Command("osascript", "-e", "set volume output volume 80").Run()
+					wav := generateToneWAV(1000, 30, 16000, 0.8)
+					tmp, err := os.CreateTemp("", "fct-tone-*.wav")
+					if err != nil {
+						return nil
+					}
+					tmp.Write(wav)
+					tmp.Close()
+					cmd := exec.Command("afplay", tmp.Name())
+					if err := cmd.Start(); err == nil {
+						nc.Meta["_fct_tone_pid"] = fmt.Sprintf("%d", cmd.Process.Pid)
+						nc.Meta["_fct_tone_file"] = tmp.Name()
+					} else {
+						os.Remove(tmp.Name())
+					}
+					time.Sleep(1 * time.Second)
+					return nil
+				},
+				Teardown: func(nc *station.NodeCtx) {
+					if pidStr, ok := nc.Meta["_fct_tone_pid"]; ok {
+						pid := 0
+						fmt.Sscanf(pidStr, "%d", &pid)
+						if pid > 0 {
+							if p, err := os.FindProcess(pid); err == nil {
+								p.Kill()
+							}
+						}
+					}
+					if f, ok := nc.Meta["_fct_tone_file"]; ok {
+						os.Remove(f)
+					}
+				},
 				Run: func(nc *station.NodeCtx) {
 					cfg := station.UARTConfig{
 						Commands:   []string{"autotest"},
@@ -243,4 +281,30 @@ func assignGroups(results []station.TestResult) {
 			results[i].Group = g
 		}
 	}
+}
+
+func generateToneWAV(freqHz, durationSec, sampleRate int, amplitude float64) []byte {
+	numSamples := sampleRate * durationSec
+	dataSize := numSamples * 2
+	buf := make([]byte, 44+dataSize)
+
+	copy(buf[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(buf[4:8], uint32(36+dataSize))
+	copy(buf[8:12], "WAVE")
+	copy(buf[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(buf[16:20], 16)
+	binary.LittleEndian.PutUint16(buf[20:22], 1)
+	binary.LittleEndian.PutUint16(buf[22:24], 1)
+	binary.LittleEndian.PutUint32(buf[24:28], uint32(sampleRate))
+	binary.LittleEndian.PutUint32(buf[28:32], uint32(sampleRate*2))
+	binary.LittleEndian.PutUint16(buf[32:34], 2)
+	binary.LittleEndian.PutUint16(buf[34:36], 16)
+	copy(buf[36:40], "data")
+	binary.LittleEndian.PutUint32(buf[40:44], uint32(dataSize))
+
+	for i := 0; i < numSamples; i++ {
+		sample := int16(amplitude * 32767.0 * math.Sin(2.0*math.Pi*float64(freqHz)*float64(i)/float64(sampleRate)))
+		binary.LittleEndian.PutUint16(buf[44+i*2:46+i*2], uint16(sample))
+	}
+	return buf
 }
