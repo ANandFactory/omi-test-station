@@ -1086,8 +1086,19 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 		}
 	}
 
-	waitInfo := func(timeout time.Duration) map[string]interface{} {
+	// probeRingInfo drains stale signals, sends CmdRingInfo, and waits for the response.
+	probeRingInfo := func(timeout time.Duration) map[string]interface{} {
 		ringInfoResp = nil
+		// Drain stale info signals before sending command
+		for {
+			select {
+			case <-infoCh:
+			default:
+				goto drained
+			}
+		}
+	drained:
+		st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
 		select {
 		case <-infoCh:
 			return parseRingInfoGo(ringInfoResp)
@@ -1101,8 +1112,7 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 	waitACK(3 * time.Second)
 
 	// Probe ring buffer state
-	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
-	preInfo := waitInfo(8 * time.Second)
+	preInfo := probeRingInfo(8 * time.Second)
 	if preInfo == nil {
 		r.Verdict = "FAIL"
 		r.Detail = "Ring info probe failed (no response from firmware)"
@@ -1129,8 +1139,7 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 		// to 0, but active recording may have already written a few packets
 		// by the time we re-read. That's expected — use post-clear state
 		// as the baseline, not demand write==0.
-		st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
-		postInfo := waitInfo(8 * time.Second)
+		postInfo := probeRingInfo(8 * time.Second)
 		if postInfo != nil {
 			postRead := toUint64(postInfo["read_seq"])
 			postWrite := toUint64(postInfo["write_seq"])
