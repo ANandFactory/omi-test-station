@@ -62,6 +62,14 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 				Run: func(nc *NodeCtx) {
 					fmt.Println("\n  Resetting device for BLE test...")
 					ctx := nc.RunCtx
+
+					// Ensure macOS BT is on (previous run may have left it off)
+					if runtime.GOOS == "darwin" {
+						if blueutil, err := exec.LookPath("blueutil"); err == nil {
+							exec.Command(blueutil, "--power", "1").Run()
+						}
+					}
+
 					if ctx.JLink != "" {
 						RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
 						KillJLink()
@@ -96,16 +104,6 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						time.Sleep(1 * time.Second)
 						if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
 							fmt.Printf("  WARNING: companion restart failed: %v\n", err)
-						}
-					}
-
-					if runtime.GOOS == "darwin" {
-						if blueutil, err := exec.LookPath("blueutil"); err == nil {
-							fmt.Println("  Toggling macOS Bluetooth to clear CoreBluetooth cache...")
-							exec.Command(blueutil, "--power", "0").Run()
-							time.Sleep(1 * time.Second)
-							exec.Command(blueutil, "--power", "1").Run()
-							time.Sleep(2 * time.Second)
 						}
 					}
 

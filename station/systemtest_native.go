@@ -869,20 +869,8 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 	}
 
 	// Ensure Android BLE is off — companion auto-reconnect blocks bleak scan.
-	// LED red already disables it, but guard against skipped LED section.
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
-	time.Sleep(2 * time.Second)
-
-	// Clear CoreBluetooth cache so standalone bleak gets a fresh context.
-	// No device reset — device is already advertising after LED red disconnect,
-	// and a J-Link reset clears AAD state needed for offline recording.
-	if blueutil, err := exec.LookPath("blueutil"); err == nil {
-		fmt.Println("  Toggling macOS BT to clear CoreBluetooth cache...")
-		exec.Command(blueutil, "--power", "0").Run()
-		time.Sleep(2 * time.Second)
-		exec.Command(blueutil, "--power", "1").Run()
-		time.Sleep(5 * time.Second)
-	}
+	time.Sleep(1 * time.Second)
 
 	// bleakCaptureAudio prints "READY" to stdout when subscribed.
 	// We start audio playback AFTER that so the full 10s WAV is captured.
@@ -916,28 +904,19 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 	// during bleak scan.
 	fmt.Println("  Re-enabling Android BLE...")
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
-	time.Sleep(3 * time.Second)
-
-	// Restart bridge after standalone bleak capture. Bleak steals the
-	// peripheral, leaving the bridge's BleakClient with stale state.
-	// No device reset — device is already advertising after bleak disconnect,
-	// and a J-Link reset would clear AAD state needed for offline recording.
-	fmt.Println("  Restarting BLE bridge (standalone bleak invalidated bridge state)...")
-	if st.ble != nil {
-		st.ble.Close()
-	}
-
-	if runtime.GOOS == "darwin" {
-		if blueutil, err := exec.LookPath("blueutil"); err == nil {
-			exec.Command(blueutil, "--power", "0").Run()
-			time.Sleep(2 * time.Second)
-			exec.Command(blueutil, "--power", "1").Run()
-			time.Sleep(3 * time.Second)
-		}
-	}
 	time.Sleep(2 * time.Second)
 
+	// Restart companion so it picks up fresh BLE state after bleak capture
+	if st.ctx.Instruments.CompanionPhone != "" {
+		StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+		time.Sleep(1 * time.Second)
+		EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
+	}
+
+	fmt.Println("  Restarting BLE bridge...")
 	if st.ble != nil {
+		st.ble.Close()
+		time.Sleep(1 * time.Second)
 		if err := st.ble.Open(context.Background()); err != nil {
 			fmt.Printf("  WARNING: bridge restart failed: %v\n", err)
 		}
@@ -949,14 +928,12 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 			break
 		}
 		if attempt < 3 {
-			fmt.Printf("  reconnect attempt %d/3 failed, retrying in 5s...\n", attempt)
-			time.Sleep(5 * time.Second)
+			fmt.Printf("  reconnect attempt %d/3 failed, retrying in 3s...\n", attempt)
+			time.Sleep(3 * time.Second)
 		}
 	}
 
 	if st.conn != nil {
-		fmt.Println("  Waiting for GATT service discovery...")
-		time.Sleep(3 * time.Second)
 		st.conn.DiscoverServices()
 	}
 
@@ -1246,22 +1223,10 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		}
 	}
 
-	// Restart bridge for fresh CoreBluetooth CCCD state. After BLE
-	// disconnect/reconnect, cached CCCD means notification subscriptions
-	// silently fail — ring sync needs working notifications.
-	fmt.Println("  Restarting BLE bridge (fresh CCCD for ring sync)...")
+	fmt.Println("  Restarting BLE bridge...")
 	if st.ble != nil {
 		st.ble.Close()
-	}
-	if runtime.GOOS == "darwin" {
-		if blueutil, err := exec.LookPath("blueutil"); err == nil {
-			exec.Command(blueutil, "--power", "0").Run()
-			time.Sleep(2 * time.Second)
-			exec.Command(blueutil, "--power", "1").Run()
-			time.Sleep(5 * time.Second)
-		}
-	}
-	if st.ble != nil {
+		time.Sleep(1 * time.Second)
 		if err := st.ble.Open(context.Background()); err != nil {
 			r.Verdict = "FAIL"
 			r.Detail = fmt.Sprintf("Bridge restart failed: %v", err)
@@ -1378,13 +1343,9 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 
 	// Use standalone bleak for ring sync — the WebSocket bridge stalls after
 	// ~200 notifications due to CoreBluetooth back-pressure through the relay.
-	// Bleak in-process handles notifications without stalling.
 	fmt.Println("  [SYNC] Disconnecting bridge for standalone bleak sync...")
 
-	// Disable Android BLE first — the phone's auto-reconnect would claim
-	// the device before bleak can connect.
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
-	time.Sleep(2 * time.Second)
 
 	if st.conn != nil {
 		st.conn.Disconnect()
@@ -1393,12 +1354,13 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	if st.ble != nil {
 		st.ble.Close()
 	}
+
+	// Re-enable macOS BT — offline disconnect turned it off intentionally.
+	// Bleak needs it on for the ring sync scan.
 	if runtime.GOOS == "darwin" {
 		if blueutil, err := exec.LookPath("blueutil"); err == nil {
-			exec.Command(blueutil, "--power", "0").Run()
-			time.Sleep(2 * time.Second)
 			exec.Command(blueutil, "--power", "1").Run()
-			time.Sleep(5 * time.Second)
+			time.Sleep(2 * time.Second)
 		}
 	}
 
@@ -1417,18 +1379,9 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	}
 	fmt.Printf("  [SYNC] Synced %d bytes from SD card (via bleak)\n", len(rawBytes))
 
-	// Restart bridge for OTA and teardown
 	fmt.Println("  [SYNC] Restarting bridge...")
-	if runtime.GOOS == "darwin" {
-		if blueutil, err := exec.LookPath("blueutil"); err == nil {
-			exec.Command(blueutil, "--power", "0").Run()
-			time.Sleep(2 * time.Second)
-			exec.Command(blueutil, "--power", "1").Run()
-			time.Sleep(5 * time.Second)
-		}
-	}
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
-	time.Sleep(3 * time.Second)
+	time.Sleep(1 * time.Second)
 	if st.ble != nil {
 		st.ble.Open(context.Background())
 		for attempt := 1; attempt <= 3; attempt++ {
@@ -2035,23 +1988,18 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	// Android BLE stays OFF throughout to prevent companion auto-reconnecting.
 	peerName := "Omi"
 
-	// Step 1: BLE cleanup — disable Android, toggle macOS, reset device
+	// Step 1: BLE cleanup — disable Android, reset device for mcumgr
 	t0 := time.Now()
 	fmt.Println("  [OTA] BLE cleanup for mcumgr...")
 	if ctx.Instruments != nil && ctx.Instruments.CompanionPhone != "" {
 		StopCompanionApp(ctx.Instruments.CompanionPhone)
 	}
 	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "disable").Run()
-	if blueutil, err := exec.LookPath("blueutil"); err == nil {
-		exec.Command(blueutil, "--power", "0").Run()
-		time.Sleep(3 * time.Second)
-		exec.Command(blueutil, "--power", "1").Run()
-	}
 	if ctx.JLink != "" {
 		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
 		KillJLink()
 	}
-	time.Sleep(5 * time.Second)
+	time.Sleep(3 * time.Second)
 	addResult(TestResult{
 		TestID: "ota_ble_scan_" + versionSuffix, Verdict: "PASS",
 		Detail:     fmt.Sprintf("BLE cleanup for mcumgr (%dms)", time.Since(t0).Milliseconds()),
@@ -2319,12 +2267,8 @@ func otaScanConnect(ble BLEHost, maxAttempts int) BLEConnection {
 }
 
 func otaToggleMacBLE() {
-	if blueutil, err := exec.LookPath("blueutil"); err == nil {
-		exec.Command(blueutil, "--power", "0").Run()
-		time.Sleep(3 * time.Second)
-		exec.Command(blueutil, "--power", "1").Run()
-		time.Sleep(5 * time.Second)
-	}
+	// No-op: BLE state is managed by proper setup/teardown.
+	// mcumgr retries handle transient connection failures.
 }
 
 func mcumgrCmd(peerName string, args ...string) (string, error) {
