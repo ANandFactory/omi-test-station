@@ -1,6 +1,7 @@
 package station
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -65,37 +66,34 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
 						KillJLink()
 					}
-					time.Sleep(3 * time.Second)
+					time.Sleep(2 * time.Second)
 
-					// LED baseline capture — disabled with LED tests (see LED blocks below).
-					// if st.camera != nil {
-					// 	bPath := filepath.Join(st.runDir, "led_baseline.jpg")
-					// 	for attempt := 0; attempt < 3; attempt++ {
-					// 		if attempt > 0 {
-					// 			fmt.Printf("  Baseline capture retry %d/3...\n", attempt+1)
-					// 			if st.ctx.Instruments != nil {
-					// 				st.ctx.Instruments.EnsureCompanion()
-					// 			}
-					// 			time.Sleep(2 * time.Second)
-					// 		}
-					// 		if frame, err := st.camera.Capture(); err == nil && len(frame.Data) > 0 {
-					// 			os.WriteFile(bPath, frame.Data, 0644)
-					// 			ledBaselinePath = bPath
-					// 			fmt.Println("  LED baseline captured")
-					// 			break
-					// 		}
-					// 	}
-					// }
-					time.Sleep(10 * time.Second)
+					fmt.Println("  Waiting for device boot (up to 10s)...")
+					bootDeadline := time.Now().Add(10 * time.Second)
+					for time.Now().Before(bootDeadline) {
+						time.Sleep(1 * time.Second)
+						if st.ble != nil {
+							if devs, err := st.ble.Scan(context.Background(), 2); err == nil && len(devs) > 0 {
+								for _, d := range devs {
+									if strings.Contains(d.Name, "Omi") || strings.Contains(d.Name, "Friend") {
+										fmt.Printf("  Device advertising after %.0fs\n", time.Since(bootDeadline.Add(-10*time.Second)).Seconds())
+										goto treePrepDone
+									}
+								}
+							}
+						}
+					}
+					fmt.Println("  Boot timeout — proceeding anyway")
+				treePrepDone:
 
 					fmt.Println("  Ensuring Android BLE is enabled...")
 					st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
-					time.Sleep(3 * time.Second)
+					time.Sleep(1 * time.Second)
 
 					if st.ctx.Instruments.CompanionPhone != "" {
 						fmt.Println("  Restarting companion app for fresh BLE stack...")
 						StopCompanionApp(st.ctx.Instruments.CompanionPhone)
-						time.Sleep(2 * time.Second)
+						time.Sleep(1 * time.Second)
 						if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
 							fmt.Printf("  WARNING: companion restart failed: %v\n", err)
 						}
@@ -105,9 +103,9 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						if blueutil, err := exec.LookPath("blueutil"); err == nil {
 							fmt.Println("  Toggling macOS Bluetooth to clear CoreBluetooth cache...")
 							exec.Command(blueutil, "--power", "0").Run()
-							time.Sleep(2 * time.Second)
+							time.Sleep(1 * time.Second)
 							exec.Command(blueutil, "--power", "1").Run()
-							time.Sleep(3 * time.Second)
+							time.Sleep(2 * time.Second)
 						}
 					}
 
@@ -115,7 +113,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						fmt.Println("  Resetting device before BLE scan...")
 						RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
 						KillJLink()
-						time.Sleep(5 * time.Second)
+						time.Sleep(3 * time.Second)
 					}
 				},
 			},
