@@ -2098,7 +2098,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
 		KillJLink()
 	}
-	time.Sleep(3 * time.Second)
+	time.Sleep(1 * time.Second)
 	addResult(TestResult{
 		TestID: "ota_ble_scan_" + versionSuffix, Verdict: "PASS",
 		Detail:     fmt.Sprintf("BLE cleanup for mcumgr (%dms)", time.Since(t0).Milliseconds()),
@@ -2150,7 +2150,6 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	})
 
 	// Step 3: Extract .bin from DFU zip and upload via mcumgr
-	otaToggleMacBLE()
 	t0 = time.Now()
 	fmt.Printf("  [OTA] Uploading %s DFU via mcumgr...\n", mockVersion)
 	binPath, sizeKB, err := extractDFUBin(dfuPath)
@@ -2162,7 +2161,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		return results
 	}
 	defer os.Remove(binPath)
-	uploadOut, uploadErr := mcumgrCmd(peerName, "image", "upload", binPath)
+	uploadOut, uploadErr := mcumgrCmd(peerName, "image", "upload", "-w", "10", binPath)
 	dur := int(time.Since(t0).Milliseconds())
 	elapsedS := float64(dur) / 1000.0
 	if uploadErr != nil {
@@ -2195,23 +2194,22 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		})
 	}
 
-	// Step 4: Read slot 1 hash and mark pending
-	fmt.Println("  [OTA] Settling 8s for flash write...")
-	time.Sleep(8 * time.Second)
-	otaToggleMacBLE()
+	// Step 4: Poll for slot 1 hash (replaces fixed 8s settle)
 	t0 = time.Now()
-
-	pendingOK := false
-	pendingDetail := ""
+	fmt.Println("  [OTA] Waiting for flash write to settle...")
 	slot1Hash := ""
-	for attempt := 0; attempt < 3; attempt++ {
+	for pollAttempt := 0; pollAttempt < 6; pollAttempt++ {
+		if pollAttempt > 0 {
+			time.Sleep(2 * time.Second)
+		}
 		slot1Hash = mcumgrSlot1Hash(peerName)
 		if slot1Hash != "" {
+			fmt.Printf("  Slot 1 ready after %dms\n", time.Since(t0).Milliseconds())
 			break
 		}
-		fmt.Printf("  Slot 1 read attempt %d/3 failed, toggling BLE...\n", attempt+1)
-		otaToggleMacBLE()
 	}
+	pendingOK := false
+	pendingDetail := ""
 	if slot1Hash != "" {
 		fmt.Printf("  Slot 1 hash: %s\n", slot1Hash[:16])
 		fmt.Println("  [OTA] Marking slot 1 as pending...")
@@ -2239,16 +2237,28 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		return results
 	}
 
-	// Step 5: Reset and wait for MCUboot swap
+	// Step 5: Reset and poll for MCUboot swap completion
 	// Use mcumgr reset only — a J-Link hard reset here would trigger a SECOND
 	// reboot, and since we used "image test" (not "image confirm"), MCUboot
 	// reverts the swap on the second boot because the mock firmware doesn't
 	// call boot_write_img_confirmed().
 	fmt.Println("  [OTA] Triggering MCUboot reset via mcumgr...")
 	mcumgrCmd(peerName, "reset")
-	fmt.Println("  Waiting 30s for MCUboot swap + reboot...")
-	time.Sleep(30 * time.Second)
-	otaToggleMacBLE()
+	fmt.Println("  Polling for device reboot (up to 30s)...")
+	time.Sleep(5 * time.Second) // MCUboot swap takes a few seconds minimum
+	rebootReady := false
+	for pollWait := 0; pollWait < 10; pollWait++ {
+		// Try reading image list — if it succeeds, device is up
+		if h := mcumgrSlot0Hash(peerName); h != "" {
+			fmt.Printf("  Device ready after %.0fs\n", time.Since(t0).Seconds())
+			rebootReady = true
+			break
+		}
+		time.Sleep(3 * time.Second)
+	}
+	if !rebootReady {
+		fmt.Println("  WARNING: device not responding after 30s — proceeding anyway")
+	}
 
 	// Step 6: Verify hash changed (retry if swap not yet complete)
 	t0 = time.Now()
@@ -2259,13 +2269,12 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 			break
 		}
 		if hashAttempt < 3 {
-			fmt.Printf("  [OTA] Hash unchanged (attempt %d/3), J-Link reset + 10s settle...\n", hashAttempt)
+			fmt.Printf("  [OTA] Hash unchanged (attempt %d/3), J-Link reset + settle...\n", hashAttempt)
 			if ctx.JLink != "" {
 				RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
 				KillJLink()
 			}
-			time.Sleep(10 * time.Second)
-			otaToggleMacBLE()
+			time.Sleep(5 * time.Second)
 		}
 	}
 	dur = int(time.Since(t0).Milliseconds())
@@ -2290,16 +2299,9 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		DurationMs: dur,
 	})
 
-	// Step 7: DIS version check via bleak (reads actual app version, not MCUboot ih_ver)
-	if ctx.JLink != "" {
-		fmt.Println("  [OTA] J-Link reset for DIS read...")
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
-		KillJLink()
-	}
-	time.Sleep(5 * time.Second)
-	otaToggleMacBLE()
-
+	// Step 7: DIS version check — device is already running from reboot poll
 	t0 = time.Now()
+	fmt.Println("  [OTA] Reading DIS firmware revision...")
 	disVer := bleakReadDISVersion(peerName)
 	dur = int(time.Since(t0).Milliseconds())
 	if disVer != "" {
