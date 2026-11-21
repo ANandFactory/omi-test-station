@@ -252,7 +252,7 @@ func assignGroups(results []station.TestResult) {
 		"flash_id": "SPI NOR Flash", "flash_rw": "SPI NOR Flash", "flash_write_speed": "SPI NOR Flash", "flash_read_speed": "SPI NOR Flash",
 		"sd_detect": "SD Card", "sd_rw": "SD Card", "sd_write_speed": "SD Card", "sd_read_speed": "SD Card",
 		"imu_id": "IMU Sensor", "imu_accel": "IMU Sensor",
-		"mic_noisefloor": "Microphone", "mic_alive": "Microphone", "mic_hum": "Microphone",
+		"mic_noisefloor": "Microphone", "mic_alive": "Microphone", "mic_hum": "Microphone", "mic2_rms": "Microphone",
 		"battery_v": "Battery", "battery_chg": "Battery",
 		"ble_addr": "BLE Radio", "ble_scan": "BLE Radio", "ble_throughput": "BLE Radio",
 		"ble_per": "BLE Radio", "ble_stability": "BLE Radio", "ble_bond": "BLE Radio",
