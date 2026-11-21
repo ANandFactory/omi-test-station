@@ -12,7 +12,7 @@ import (
 )
 
 // BuildSystemTestTree constructs the full system test as a TestNode tree.
-// This is a 1:1 mapping of the sequential RunNativeSystemTest flow into tree form.
+// BuildSystemTestTree constructs the system test as a TestNode tree.
 func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 	// var ledBaselinePath string  // disabled with LED tests
 
@@ -303,7 +303,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 }
 
 // RunNativeSystemTestTree executes the system test suite using the TestNode tree.
-// Returns the same ([]TestResult, map[string]string, error) as RunNativeSystemTest.
+// RunNativeSystemTestTree executes the system test suite using the TestNode tree.
 func RunNativeSystemTestTree(ctx *RunContext) ([]TestResult, map[string]string, error) {
 	fwVer := ctx.FWVersion
 	if fwVer == "" {

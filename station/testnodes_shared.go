@@ -79,15 +79,3 @@ func LEDBlueNode(st *NativeSystemTest, baselinePath string) *TestNode {
 	}
 }
 
-// LEDRedNode returns a step for LED red visual verification after disconnect.
-func LEDRedNode(st *NativeSystemTest, baselinePath string) *TestNode {
-	return &TestNode{
-		ID:       "led_visual_red",
-		Name:     "LED Red (disconnected)",
-		Tag:      "led",
-		Requires: []Capability{CapCamera},
-		Run: func(nc *NodeCtx) {
-			st.testLEDRed(baselinePath)
-		},
-	}
-}
