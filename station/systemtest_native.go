@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -708,13 +708,10 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 	audioS := 10
 	collectS := 15
 
-	// Use standalone bleak subprocess for audio capture on macOS.
-	// The bridge's bleak client retains stale CoreBluetooth CCCD state from
-	// the LED red disconnect/reconnect cycle — notifications silently fail
-	// even though GATT reads work. A fresh Python process creates a new
-	// CoreBluetooth context with no cached notification state.
-	// Python 3.0.29 baseline also uses standalone bleak for audio.
-	if runtime.GOOS == "darwin" && st.deviceName != "" {
+	// Use standalone bleak only when no BLE instrument connection exists
+	// (macOS-only setup without companion app).
+	// When Android BLE is the instrument, use it for everything — no switching.
+	if st.conn == nil && runtime.GOOS == "darwin" && st.deviceName != "" {
 		st.testBLEAudioStreamBleak(t0, r, audioS, collectS)
 		return
 	}
@@ -1341,10 +1338,18 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	// Wait for SD remount after AAD wake
 	time.Sleep(3 * time.Second)
 
-	// Use standalone bleak for ring sync — the WebSocket bridge stalls after
-	// ~200 notifications due to CoreBluetooth back-pressure through the relay.
-	fmt.Println("  [SYNC] Disconnecting bridge for standalone bleak sync...")
+	// Try instrument-based ring sync first (keeps BLE connection alive).
+	// Fall back to standalone bleak only when no instrument connection.
+	if st.conn != nil {
+		rawBytes, syncReadSeq, syncPktSize, syncErr := st.instrumentRingSync()
+		if syncErr == nil {
+			st.finishOfflineSync(t0, r, rawBytes, syncReadSeq, syncPktSize)
+			return
+		}
+		fmt.Printf("  [SYNC] Instrument ring sync failed: %v — falling back to bleak\n", syncErr)
+	}
 
+	fmt.Println("  [SYNC] Disconnecting bridge for standalone bleak sync...")
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
 
 	if st.conn != nil {
@@ -1356,7 +1361,6 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	}
 
 	// Re-enable macOS BT — offline disconnect turned it off intentionally.
-	// Bleak needs it on for the ring sync scan.
 	if runtime.GOOS == "darwin" {
 		if blueutil, err := exec.LookPath("blueutil"); err == nil {
 			exec.Command(blueutil, "--power", "1").Run()
@@ -1379,6 +1383,7 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	}
 	fmt.Printf("  [SYNC] Synced %d bytes from SD card (via bleak)\n", len(rawBytes))
 
+	// Restart bridge after bleak sync
 	fmt.Println("  [SYNC] Restarting bridge...")
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
 	time.Sleep(1 * time.Second)
@@ -1389,12 +1394,109 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 				break
 			}
 			if attempt < 3 {
-				time.Sleep(5 * time.Second)
+				time.Sleep(3 * time.Second)
 			}
 		}
 	}
 
-	// Parse frames
+	st.finishOfflineSync(t0, r, rawBytes, syncReadSeq, syncPktSize)
+}
+
+// instrumentRingSync reads the ring buffer through the BLE instrument connection.
+// Returns raw bytes, read sequence, packet size, and error.
+func (st *NativeSystemTest) instrumentRingSync() ([]byte, uint64, int, error) {
+	if st.conn == nil {
+		return nil, 0, 0, fmt.Errorf("no BLE connection")
+	}
+
+	// First get ring info to know what to expect
+	var ringInfoResp []byte
+	infoCh := make(chan struct{}, 1)
+	doneCh := make(chan struct{}, 1)
+	var rawBytes []byte
+	var mu sync.Mutex
+
+	st.conn.EnableNotifications(StorageWriteUUID, func(data []byte) {
+		if len(data) == 0 {
+			return
+		}
+		switch data[0] {
+		case NotifyInfo:
+			ringInfoResp = make([]byte, len(data))
+			copy(ringInfoResp, data)
+			select {
+			case infoCh <- struct{}{}:
+			default:
+			}
+		case NotifyData:
+			if len(data) > 1 {
+				mu.Lock()
+				rawBytes = append(rawBytes, data[1:]...)
+				mu.Unlock()
+			}
+		case NotifyDone:
+			select {
+			case doneCh <- struct{}{}:
+			default:
+			}
+		}
+	})
+
+	// Get ring info
+	st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingInfo})
+	select {
+	case <-infoCh:
+	case <-time.After(5 * time.Second):
+		return nil, 0, 0, fmt.Errorf("ring info timeout")
+	}
+
+	info := parseRingInfoGo(ringInfoResp)
+	if info == nil {
+		return nil, 0, 0, fmt.Errorf("ring info parse failed")
+	}
+
+	readSeq := toUint64(info["read_seq"])
+	writeSeq := toUint64(info["write_seq"])
+	pktSize := int(toUint64(info["packet_size"]))
+	pending := writeSeq - readSeq
+	fmt.Printf("  [SYNC] Ring: read=%d write=%d pending=%d pkt_size=%d\n",
+		readSeq, writeSeq, pending, pktSize)
+
+	if pending == 0 {
+		return nil, readSeq, pktSize, fmt.Errorf("no pending packets")
+	}
+
+	// Start reading
+	cmd := make([]byte, 9)
+	cmd[0] = CmdRingRead
+	binary.BigEndian.PutUint64(cmd[1:9], readSeq)
+	st.conn.WriteCharacteristic(StorageWriteUUID, cmd)
+
+	// Wait for DONE
+	select {
+	case <-doneCh:
+	case <-time.After(60 * time.Second):
+		mu.Lock()
+		n := len(rawBytes)
+		mu.Unlock()
+		if n > 0 {
+			fmt.Printf("  [SYNC] Timeout but got %d bytes — using partial data\n", n)
+		} else {
+			return nil, readSeq, pktSize, fmt.Errorf("ring read timeout (0 bytes)")
+		}
+	}
+
+	mu.Lock()
+	result := make([]byte, len(rawBytes))
+	copy(result, rawBytes)
+	mu.Unlock()
+
+	fmt.Printf("  [SYNC] Synced %d bytes via instrument\n", len(result))
+	return result, readSeq, pktSize, nil
+}
+
+// finishOfflineSync processes synced ring data: decode, trim, transcribe, report results.
+func (st *NativeSystemTest) finishOfflineSync(t0 time.Time, r TestResult, rawBytes []byte, syncReadSeq uint64, syncPktSize int) {
 	frames := ParseRingBufferFrames(rawBytes)
 	fmt.Printf("  [SYNC] Extracted %d Opus frames\n", len(frames))
 
@@ -1409,7 +1511,6 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 		return
 	}
 
-	// Decode
 	wavPath := filepath.Join(st.runDir, "offline_audio.wav")
 	decResult, _ := DecodeOpusFrames(frames, wavPath)
 	st.artifacts = append(st.artifacts, "offline_audio.wav")
@@ -1422,24 +1523,14 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	}
 	fmt.Printf("  [SYNC] Decoded: %d frames → %.1fs\n", decoded, durationS)
 
-	// The ring contains all audio since the last clear: pre-disconnect
-	// mic data, then the actual offline speech. Use offlinePreWriteSeq
-	// (probed just before BLE disconnect) to skip to where speech starts.
-	// Each ring packet holds one Opus frame; packet_size includes the
-	// ring header, but ParseRingBufferFrames already extracts one frame
-	// per packet, so frame index maps 1:1 to packet sequence offset.
 	werWavPath := wavPath
 	speechOffset := 0
 	if st.offlinePreWriteSeq > syncReadSeq {
-		pktSize := syncPktSize
-		if pktSize == 0 {
-			pktSize = 444
-		}
 		speechOffset = int(st.offlinePreWriteSeq - syncReadSeq)
 		fmt.Printf("  [SYNC] Speech starts at frame %d (preDisconnect=%d, syncRead=%d)\n",
 			speechOffset, st.offlinePreWriteSeq, syncReadSeq)
 	}
-	skipFrames := speechOffset + 50 // +1s safety margin after disconnect
+	skipFrames := speechOffset + 50
 	captureS := 15.0
 	captureFrames := int(captureS / 0.02)
 	if len(frames) > skipFrames+captureFrames {
@@ -1472,7 +1563,6 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 
-	// Transcribe trimmed audio
 	if durationS >= 1.0 {
 		fmt.Println("  [SYNC] Transcribing offline audio...")
 		st.transcribeAndReport(werWavPath, "offline", "Audio Path — Offline")
