@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -47,9 +46,10 @@ func (p *fctPhase) Info() station.PhaseInfo {
 }
 
 type fctState struct {
-	ctx      *station.RunContext
-	info     station.PhaseInfo
-	rawLines []string
+	ctx        *station.RunContext
+	info       station.PhaseInfo
+	rawLines   []string
+	tonePlayer *station.AudioPlayer
 }
 
 func (p *fctPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
@@ -140,38 +140,22 @@ func (st *fctState) buildTree() *station.TestNode {
 				ID:   "uart_test",
 				Name: "UART Autotest",
 				Setup: func(nc *station.NodeCtx) error {
-					// Play a 1kHz tone so the T5838 mic AAD wakes up and
-					// the mic_rms test sees signal above the noise floor.
-					exec.Command("osascript", "-e", "set volume output volume 80").Run()
+					station.SetSystemVolume(80)
 					wav := generateToneWAV(1000, 30, 16000, 0.8)
-					tmp, err := os.CreateTemp("", "fct-tone-*.wav")
-					if err != nil {
-						return nil
-					}
-					tmp.Write(wav)
-					tmp.Close()
-					cmd := exec.Command("afplay", tmp.Name())
-					if err := cmd.Start(); err == nil {
-						nc.Meta["_fct_tone_pid"] = fmt.Sprintf("%d", cmd.Process.Pid)
-						nc.Meta["_fct_tone_file"] = tmp.Name()
-					} else {
-						os.Remove(tmp.Name())
+					player, err := station.StartAudio(station.AudioPlayback{
+						WAV:  wav,
+						Name: "fct-tone.wav",
+					})
+					if err == nil {
+						st.tonePlayer = player
 					}
 					time.Sleep(1 * time.Second)
 					return nil
 				},
 				Teardown: func(nc *station.NodeCtx) {
-					if pidStr, ok := nc.Meta["_fct_tone_pid"]; ok {
-						pid := 0
-						fmt.Sscanf(pidStr, "%d", &pid)
-						if pid > 0 {
-							if p, err := os.FindProcess(pid); err == nil {
-								p.Kill()
-							}
-						}
-					}
-					if f, ok := nc.Meta["_fct_tone_file"]; ok {
-						os.Remove(f)
+					if st.tonePlayer != nil {
+						st.tonePlayer.Stop()
+						st.tonePlayer = nil
 					}
 				},
 				Run: func(nc *station.NodeCtx) {

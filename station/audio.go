@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -31,16 +32,50 @@ func StartAudio(ap AudioPlayback) (*AudioPlayer, error) {
 		return nil, fmt.Errorf("write WAV: %w", err)
 	}
 
-	exec.Command("SwitchAudioSource", "-s", "Mac mini Speakers").Run()
-	time.Sleep(200 * time.Millisecond)
-
-	cmd := exec.Command("afplay", wavPath)
-	if err := cmd.Start(); err != nil {
+	cmd, err := platformPlayWAV(wavPath)
+	if err != nil {
 		os.RemoveAll(tmpDir)
-		return nil, fmt.Errorf("start afplay: %w", err)
+		return nil, err
 	}
 
 	return &AudioPlayer{cmd: cmd, tmpFile: tmpDir}, nil
+}
+
+func platformPlayWAV(path string) (*exec.Cmd, error) {
+	switch runtime.GOOS {
+	case "darwin":
+		exec.Command("SwitchAudioSource", "-s", "Mac mini Speakers").Run()
+		time.Sleep(200 * time.Millisecond)
+		cmd := exec.Command("afplay", path)
+		if err := cmd.Start(); err != nil {
+			return nil, fmt.Errorf("start afplay: %w", err)
+		}
+		return cmd, nil
+	case "linux":
+		cmd := exec.Command("aplay", path)
+		if err := cmd.Start(); err != nil {
+			return nil, fmt.Errorf("start aplay: %w", err)
+		}
+		return cmd, nil
+	case "windows":
+		cmd := exec.Command("powershell", "-c",
+			fmt.Sprintf(`(New-Object Media.SoundPlayer '%s').PlaySync()`, path))
+		if err := cmd.Start(); err != nil {
+			return nil, fmt.Errorf("start powershell audio: %w", err)
+		}
+		return cmd, nil
+	default:
+		return nil, fmt.Errorf("audio playback not supported on %s", runtime.GOOS)
+	}
+}
+
+func SetSystemVolume(pct int) {
+	switch runtime.GOOS {
+	case "darwin":
+		exec.Command("osascript", "-e", fmt.Sprintf("set volume output volume %d", pct)).Run()
+	case "linux":
+		exec.Command("amixer", "sset", "Master", fmt.Sprintf("%d%%", pct)).Run()
+	}
 }
 
 func (p *AudioPlayer) Stop() {

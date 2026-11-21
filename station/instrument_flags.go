@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 )
 
@@ -137,8 +138,15 @@ func DetectAllInstruments() DetectedInstruments {
 	}
 
 	// Native tools
-	if _, err := exec.LookPath("afplay"); err == nil {
-		d.HasAfplay = true
+	switch runtime.GOOS {
+	case "darwin":
+		if _, err := exec.LookPath("afplay"); err == nil {
+			d.HasAfplay = true
+		}
+	case "linux":
+		if _, err := exec.LookPath("aplay"); err == nil {
+			d.HasAfplay = true
+		}
 	}
 	d.HasBleak = true // assume available on macOS with Python
 
@@ -260,7 +268,7 @@ func (d *DetectedInstruments) checkSpeaker() {
 		d.Speaker = InstrumentHealth{
 			Spec:   "native",
 			OK:     true,
-			Detail: "host speakers (afplay)",
+			Detail: "host speakers",
 		}
 		return
 	}
@@ -544,7 +552,7 @@ func PrintDetectedInstruments(d DetectedInstruments) {
 		reasons = append(reasons, "Speaker via phone (audio source close to DUT microphone)")
 	} else if d.HasAfplay {
 		flags = append(flags, "--speaker native")
-		reasons = append(reasons, "Speaker via host (afplay)")
+		reasons = append(reasons, "Speaker via host")
 	}
 
 	// Camera: only android for now

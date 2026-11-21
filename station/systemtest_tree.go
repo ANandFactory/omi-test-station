@@ -200,7 +200,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 				Name: "Online Audio Stream",
 				Tag:  "audio_online",
 				Run: func(nc *NodeCtx) {
-					exec.Command("osascript", "-e", "set volume output volume 100").Run()
+					SetSystemVolume(100)
 					fmt.Println("\n[9/13] Online Audio Stream (BLE)")
 					st.testBLEAudioStream()
 					st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
@@ -225,7 +225,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						ID:   "offline_disconnect",
 						Name: "AAD Wake + Radio Disconnect",
 						Run: func(nc *NodeCtx) {
-							exec.Command("osascript", "-e", "set volume output volume 100").Run()
+							SetSystemVolume(100)
 							if st.audio != nil {
 								toneWAV := findAADWakeTone()
 								if toneWAV != "" {
@@ -258,7 +258,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						ID:   "offline_recording",
 						Name: "Offline Recording",
 						Run: func(nc *NodeCtx) {
-							exec.Command("osascript", "-e", "set volume output volume 100").Run()
+							SetSystemVolume(100)
 							var offlinePlayer *AudioPlayer
 							if st.audio != nil {
 								speechWAV := findSpeechWAV()

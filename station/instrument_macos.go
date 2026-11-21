@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -110,8 +110,15 @@ func (a *MacAudioOutput) Open(ctx context.Context) error {
 	if a.open {
 		return nil
 	}
-	if _, err := exec.LookPath("afplay"); err != nil {
-		return fmt.Errorf("afplay not found — should be built into macOS")
+	switch runtime.GOOS {
+	case "darwin":
+		if _, err := exec.LookPath("afplay"); err != nil {
+			return fmt.Errorf("afplay not found — should be built into macOS")
+		}
+	case "linux":
+		if _, err := exec.LookPath("aplay"); err != nil {
+			return fmt.Errorf("aplay not found — install via: sudo apt install alsa-utils")
+		}
 	}
 	a.open = true
 	return nil
@@ -127,11 +134,11 @@ func (a *MacAudioOutput) IsOpen() bool { return a.open }
 
 func (a *MacAudioOutput) PlayFile(path string) error {
 	a.Stop()
-	exec.Command("SwitchAudioSource", "-s", "Mac mini Speakers").Run()
-	a.cmd = exec.Command("afplay", path)
-	if err := a.cmd.Start(); err != nil {
-		return fmt.Errorf("afplay %s: %w", filepath.Base(path), err)
+	cmd, err := platformPlayWAV(path)
+	if err != nil {
+		return err
 	}
+	a.cmd = cmd
 	return nil
 }
 

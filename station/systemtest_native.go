@@ -145,66 +145,58 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
 		KillJLink()
 	}
-	time.Sleep(3 * time.Second)
+	time.Sleep(2 * time.Second)
 
-	// LED baseline capture — disabled with LED tests (see LED block below).
-	// var ledBaselinePath string
-	// if st.camera != nil {
-	// 	bPath := filepath.Join(st.runDir, "led_baseline.jpg")
-	// 	for attempt := 0; attempt < 3; attempt++ {
-	// 		if attempt > 0 {
-	// 			fmt.Printf("  Baseline capture retry %d/3...\n", attempt+1)
-	// 			if st.ctx.Instruments != nil {
-	// 				st.ctx.Instruments.EnsureCompanion()
-	// 			}
-	// 			time.Sleep(2 * time.Second)
-	// 		}
-	// 		if frame, err := st.camera.Capture(); err == nil && len(frame.Data) > 0 {
-	// 			os.WriteFile(bPath, frame.Data, 0644)
-	// 			ledBaselinePath = bPath
-	// 			fmt.Println("  LED baseline captured")
-	// 			break
-	// 		}
-	// 	}
-	// }
-	time.Sleep(10 * time.Second)
+	// Wait for device to boot — poll BLE advertising instead of fixed 10s
+	fmt.Println("  Waiting for device boot (up to 10s)...")
+	bootDeadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(bootDeadline) {
+		time.Sleep(1 * time.Second)
+		if st.ble != nil {
+			if devs, err := st.ble.Scan(context.Background(), 2); err == nil && len(devs) > 0 {
+				for _, d := range devs {
+					if strings.Contains(d.Name, "Omi") || strings.Contains(d.Name, "Friend") {
+						fmt.Printf("  Device advertising after %.0fs\n", time.Since(bootDeadline.Add(-10*time.Second)).Seconds())
+						goto bootDone
+					}
+				}
+			}
+		}
+	}
+	fmt.Println("  Boot timeout — proceeding anyway")
+bootDone:
 
 	// Ensure Android BLE is enabled and companion app has a fresh BLE stack.
 	// A previous run's LED red test may have left bluetooth_manager disabled,
 	// and toggling BLE stales the companion's BluetoothAdapter.
 	fmt.Println("  Ensuring Android BLE is enabled...")
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
-	time.Sleep(3 * time.Second)
+	time.Sleep(1 * time.Second)
 
-	// Restart companion app so it picks up fresh BLE state
 	if st.ctx.Instruments.CompanionPhone != "" {
 		fmt.Println("  Restarting companion app for fresh BLE stack...")
 		StopCompanionApp(st.ctx.Instruments.CompanionPhone)
-		time.Sleep(2 * time.Second)
+		time.Sleep(1 * time.Second)
 		if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
 			fmt.Printf("  WARNING: companion restart failed: %v\n", err)
 		}
 	}
 
-	// Toggle macOS Bluetooth to clear CoreBluetooth peripheral cache.
-	// Without this, CoreBluetooth may connect to a stale cached peripheral
-	// from a previous run (e.g. DIS reads v3.0.21 on a v3.0.24 device).
 	if runtime.GOOS == "darwin" {
 		if blueutil, err := exec.LookPath("blueutil"); err == nil {
 			fmt.Println("  Toggling macOS Bluetooth to clear CoreBluetooth cache...")
 			exec.Command(blueutil, "--power", "0").Run()
-			time.Sleep(2 * time.Second)
+			time.Sleep(1 * time.Second)
 			exec.Command(blueutil, "--power", "1").Run()
-			time.Sleep(3 * time.Second)
+			time.Sleep(2 * time.Second)
 		}
 	}
 
-	// Reset device to ensure it's in advertising mode
 	if ctx.JLink != "" {
 		fmt.Println("  Resetting device before BLE scan...")
 		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
 		KillJLink()
-		time.Sleep(5 * time.Second)
+		time.Sleep(3 * time.Second)
 	}
 
 	// BLE scan + connect — always runs (required setup for all groups)
@@ -272,7 +264,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 	// }
 
 	if st.shouldRun("audio_online") {
-		exec.Command("osascript", "-e", "set volume output volume 100").Run()
+		SetSystemVolume(100)
 
 		fmt.Println("\n[10/14] Online Audio Stream (BLE)")
 		st.testBLEAudioStream()
@@ -287,7 +279,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		// After ~35s silence (LED red + reconnect + SD clear), AAD enters
 		// hardware sleep and powers off SD via sd_request_power(false).
 		// This tone wakes AAD and keeps SD powered for offline recording.
-		exec.Command("osascript", "-e", "set volume output volume 100").Run()
+		SetSystemVolume(100)
 		if st.audio != nil {
 			toneWAV := findAADWakeTone()
 			if toneWAV != "" {
@@ -328,7 +320,7 @@ func RunNativeSystemTest(ctx *RunContext) ([]TestResult, map[string]string, erro
 		fmt.Println("  All BLE radios OFF — device now in offline recording mode")
 
 		// Play conversational speech — naturally activates AAD, no wake tone needed
-		exec.Command("osascript", "-e", "set volume output volume 100").Run()
+		SetSystemVolume(100)
 		var offlinePlayer *AudioPlayer
 		if st.audio != nil {
 			speechWAV := findSpeechWAV()
@@ -624,7 +616,7 @@ func (st *NativeSystemTest) testBLEConnect() {
 			if st.ctx.JLink != "" {
 				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
 				KillJLink()
-				time.Sleep(5 * time.Second)
+				time.Sleep(3 * time.Second)
 			}
 			restartCompanion()
 			if err := st.ble.Open(context.Background()); err != nil {
@@ -683,12 +675,12 @@ func (st *NativeSystemTest) testGATTDiscovery() {
 		fmt.Printf("  Service discovery failed: %v — attempting reconnect cycle...\n", err)
 		st.conn.Disconnect()
 		st.conn = nil
-		time.Sleep(2 * time.Second)
+		time.Sleep(1 * time.Second)
 
 		if st.ctx.JLink != "" {
 			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
 			KillJLink()
-			time.Sleep(5 * time.Second)
+			time.Sleep(3 * time.Second)
 		}
 
 		conn, connErr := st.ble.Connect(context.Background(), st.deviceAddr)
@@ -1002,31 +994,16 @@ func (st *NativeSystemTest) testLEDRed(baselinePath string) {
 		}
 	}
 
-	// Wait for device to detect disconnection and switch to red LED.
 	// nRF5340 BLE connection timeout is ~20s after last activity.
-	fmt.Println("  Waiting 25s for device disconnect timeout...")
-	time.Sleep(25 * time.Second)
+	fmt.Println("  Waiting 22s for device disconnect timeout...")
+	time.Sleep(22 * time.Second)
 
 	st.testLED("led_visual_red", "R", baselinePath, "led_disconnected.jpg")
 
-	// Check if LED still blue — retry once with longer wait
-	if len(st.results) > 0 {
-		last := st.results[len(st.results)-1]
-		if last.TestID == "led_visual_red" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected R") {
-			fmt.Println("  LED still blue — retrying after 15s...")
-			time.Sleep(15 * time.Second)
-			st.results = st.results[:len(st.results)-1]
-			st.testLED("led_visual_red", "R", baselinePath, "led_disconnected_retry.jpg")
-		}
-	}
-
-	// Re-enable macOS BT only — Android BLE stays OFF so the companion
-	// can't auto-reconnect before bleak's scan in the online audio test.
-	// Android BLE is re-enabled later (after bleak capture) in testBLEAudioStreamBleak.
 	if runtime.GOOS == "darwin" {
 		if blueutil, err := exec.LookPath("blueutil"); err == nil {
 			exec.Command(blueutil, "--power", "1").Run()
-			time.Sleep(3 * time.Second)
+			time.Sleep(2 * time.Second)
 		}
 	}
 }
@@ -1694,7 +1671,7 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 			wavData, _ := os.ReadFile(toneWAV)
 			if len(wavData) > 0 {
 				fmt.Println("  [SYNC] AAD wake tone (powering on SD card)...")
-				exec.Command("osascript", "-e", "set volume output volume 100").Run()
+				SetSystemVolume(100)
 				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
 				if err == nil {
 					time.Sleep(2500 * time.Millisecond)
