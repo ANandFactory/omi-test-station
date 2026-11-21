@@ -155,7 +155,6 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 						})
 						return
 					}
-					time.Sleep(2 * time.Second)
 					recoverMs := int(time.Since(t0).Milliseconds())
 					nc.AddResult(station.TestResult{
 						TestID: "recover", Verdict: "PASS", Group: "Tests",
@@ -181,13 +180,11 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 
 					station.RunNrfjprog("--memwr", "0x00FF8000", "--val", "0x50FA50FA", "-f", "NRF53", "--snr", st.jlink)
 					station.KillJLink()
-					time.Sleep(500 * time.Millisecond)
 					station.RunNrfjprog("--memwr", "0x00FF8004", "--val", "0x50FA50FA", "-f", "NRF53", "--snr", st.jlink)
 					station.KillJLink()
-					time.Sleep(500 * time.Millisecond)
 					station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.jlink)
 					station.KillJLink()
-					time.Sleep(3 * time.Second)
+					time.Sleep(1 * time.Second)
 				},
 			},
 
@@ -385,7 +382,6 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 				ID:   "verify_serial",
 				Name: "Verify Serial",
 				Run: func(nc *station.NodeCtx) {
-					time.Sleep(2 * time.Second)
 					t0 := time.Now()
 					readback := station.ReadUICRSerial(st.jlink)
 					verifyMs := int(time.Since(t0).Milliseconds())

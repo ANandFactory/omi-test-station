@@ -99,7 +99,7 @@ func KillJLink() {
 			exec.Command("pkill", "-9", "-f", proc).Run()
 		}
 	}
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
 }
 
 func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserveUICR ...bool) error {
@@ -434,7 +434,6 @@ func WriteUICRBoardRev(jlinkSerial, boardRev string) error {
 		}
 	}
 
-	time.Sleep(1 * time.Second)
 	readback := ReadUICRBoardRev(jlinkSerial)
 	if readback != boardRev {
 		return fmt.Errorf("verify failed: wrote %q, read back %q", boardRev, readback)
@@ -453,18 +452,15 @@ func DisableSecureAPProtect(jlinkSerial string) error {
 		if err != nil {
 			return fmt.Errorf("SECUREAPPROTECT disable at %s: %w\nOutput: %s", addr, err, out)
 		}
-		time.Sleep(500 * time.Millisecond)
 	}
 	return nil
 }
 
 func uicrMemwr(jlinkSerial, addr, val, label string) error {
-	settle := 1500 * time.Millisecond
 	for attempt := 0; attempt < 3; attempt++ {
 		out, err := RunNrfjprog("--memwr", addr, "--val", val, "-f", "NRF53", "--snr", jlinkSerial)
 		KillJLink()
 		if err == nil {
-			time.Sleep(settle)
 			return nil
 		}
 		if attempt < 2 {
@@ -501,8 +497,6 @@ func WriteUICRSerial(jlinkSerial, serialStr string) error {
 		}
 	}
 
-	// Verify readback
-	time.Sleep(1 * time.Second)
 	readback := ReadUICRSerial(jlinkSerial)
 	if readback != serialStr {
 		return fmt.Errorf("verify failed: wrote %q, read back %q", serialStr, readback)
