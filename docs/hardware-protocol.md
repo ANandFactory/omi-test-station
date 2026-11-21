@@ -448,6 +448,73 @@ SYS_SHNTB_n controls the main DCDC (U13). When MCU detects battery < 3.0V, it pu
 | AAD | T5838 Activity Audio Detect (hardware) | WAKE pin |
 | Config | Stereo capture → mono downmix in firmware | `mic.c:93-107` |
 
+#### AAD (Activity Audio Detection) — T5838 Hardware
+
+The T5838 has built-in AAD: a hardware voice-activity detector that puts the mic into ultra-low-power sleep (~15 µA) when no speech is detected, and wakes on acoustic activity.
+
+**Pin map:**
+
+| Pin | nRF5340 | Dir | Function | Source |
+|---|---|---|---|---|
+| PDM_CLK | P1.01 | Out | Shared: PDM clock (normal) / FAKE2C bit-bang (AAD config) | `omi-pinctrl.dtsi` |
+| PDM_DIN | P1.00 | In | PDM audio data | `omi-pinctrl.dtsi` |
+| PDM_EN | P1.04 | Out | 1.8V rail enable (mic VDD + TXS0104 VCCA) | `omi_nrf5340_cpuapp.dts:57-61` |
+| THSEL | P1.05 | Out | FAKE2C data line for register writes | `omi_nrf5340_cpuapp.dts:63-67` |
+| WAKE | P1.02 | In | AAD wake output — HIGH when speech detected | `omi_nrf5340_cpuapp.dts:69-73` |
+
+**AAD configuration (Mode-A):**
+
+| Parameter | Value | Register | Source |
+|---|---|---|---|
+| AAD Mode | Mode-A (voice activity) | `REG_AAD_MODE` (0x29) = 0x08 | `t5838_aad.c:28` |
+| LPF cutoff | 2.0 kHz | `REG_AAD_A_LPF` (0x35) = 0x02 | `t5838_aad.c:33` |
+| Wake threshold | 75 dB SPL | `REG_AAD_A_THR` (0x36) = 0x06 | `t5838_aad.c:34` |
+| Config protocol | FAKE2C bit-bang on CLK+THSEL | — | `t5838_aad.c:60-100` |
+
+**Firmware silence detection (`mic.c:aad_track_silence`):**
+
+| Parameter | Kconfig | Default | Effect |
+|---|---|---|---|
+| Amplitude threshold | `CONFIG_OMI_VAD_ABS_THRESHOLD` | 250 | Avg absolute amplitude per 100ms frame; ≥250 resets silence timer |
+| Hold time | `CONFIG_OMI_VAD_HOLD_MS` | 10000 ms | Continuous silence before entering AAD sleep |
+| Settle time | `CONFIG_OMI_AAD_SETTLE_MS` | 800 ms | Wait after entering AAD sleep before arming WAKE IRQ |
+
+**AAD lifecycle:**
+
+```
+                  10s silence         WAKE pin HIGH
+     MIC ACTIVE ──────────► AAD SLEEP ───────────► MIC ACTIVE
+     (PDM on)       enter_hw_aad()     exit_hw_aad()   (PDM resumes)
+                    ~20ms PDM settle                    ~20ms PDM settle
+                    + bit-bang config                   + sd_request_power
+                    + 800ms AAD settle                  + mic_resume()
+```
+
+1. After boot, mic captures audio normally (PDM active, 16 kHz stereo → mono)
+2. `aad_track_silence()` runs per 100ms frame: if `avg_abs_amplitude < 250` for 10 continuous seconds, sets `aad_req_sleep`
+3. `enter_hw_aad()`: pauses PDM, disables PDM hardware, bit-bangs T5838 into Mode-A (75 dB, 2.0 kHz LPF), waits 800ms settle, arms WAKE IRQ
+4. T5838 hardware monitors ambient sound. When sound >75 dB SPL reaches the mic, WAKE pin asserts HIGH
+5. `exit_hw_aad()`: disables WAKE IRQ, releases AAD CLK, powers on SD, resumes PDM
+6. First audio frames available ~20ms after PDM resume
+
+**Test implications:**
+
+- After J-Link reset + 15s boot wait, mic enters AAD sleep within 10s of quiet (total ~25s after flash)
+- Playing speech WAV may not reliably wake AAD if sound level at mic is <75 dB SPL
+- **Must play an AAD wake tone before any audio capture** — a 2s loud tone at -6 dBFS reliably exceeds 75 dB at the mic
+- After AAD wake, allow ~1s for PDM to stabilize before measuring audio activity
+- During BLE disconnect (offline recording), AAD also powers off SD if >10s quiet — must wake AAD before ring sync
+- BLE stays connected during AAD sleep (advertising continues, conn params unchanged since v3.0.24)
+- AAD sleep is blocked while a BLE sync transfer is active (`storage_transfer_active()`)
+
+**Test firmware vs production firmware:**
+
+Test firmwares (FCT, SLT, Acoustic) control T5838 via direct GPIO: set THSEL=HIGH for high sensitivity, EN=HIGH for power. They do NOT use the FAKE2C register protocol or AAD mode — the mic is always on during test.
+
+Production firmware (golden-base v3.0.24+) uses the full `t5838_aad.c` driver: `t5838_aad_init()` powers the 1.8V rail via PDM_EN, then `aad_hw_start()` configures the WAKE pin ISR and starts the AAD thread. After 10s silence, the firmware bit-bangs T5838 registers via FAKE2C protocol to enter AAD Mode-A sleep (~15 µA).
+
+**During system test, the golden firmware is production firmware with AAD enabled.** The system test must account for AAD sleep/wake cycles throughout all BLE audio and offline recording phases.
+
 ### 10b. SD Card Storage
 
 | Parameter | Value | Source |

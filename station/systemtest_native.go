@@ -752,6 +752,33 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		return
 	}
 
+	// Play AAD wake tone — after J-Link reset + boot, the T5838 enters
+	// AAD sleep within 10s of silence (CONFIG_OMI_VAD_HOLD_MS=10000).
+	if st.audio != nil {
+		if toneWAV := findAADWakeTone(); toneWAV != "" {
+			wavData, _ := os.ReadFile(toneWAV)
+			if len(wavData) > 0 {
+				fmt.Println("  AAD wake tone (2s)...")
+				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
+				if err == nil {
+					wakeT0 := time.Now()
+					for time.Since(wakeT0) < 5*time.Second && len(frames) == 0 {
+						time.Sleep(200 * time.Millisecond)
+					}
+					p.Stop()
+					if len(frames) > 0 {
+						fmt.Printf("  AAD wake: first frame after %.1fs\n", time.Since(wakeT0).Seconds())
+					} else {
+						fmt.Println("  WARNING: No frames after wake tone — mic may be unresponsive")
+					}
+					frames = frames[:0]
+					timestamps = timestamps[:0]
+					time.Sleep(500 * time.Millisecond)
+				}
+			}
+		}
+	}
+
 	var player *AudioPlayer
 	if st.audio != nil {
 		speechWAV := findSpeechWAV()
@@ -765,20 +792,7 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 			}
 		}
 	}
-
-	wakeT0 := time.Now()
-	wakeTimeout := 10 * time.Second
-	for time.Since(wakeT0) < wakeTimeout && len(frames) == 0 {
-		time.Sleep(200 * time.Millisecond)
-	}
-	if len(frames) > 0 {
-		fmt.Printf("  AAD wake: first frame after %.1fs\n", time.Since(wakeT0).Seconds())
-		frames = frames[:0]
-		timestamps = timestamps[:0]
-		startTime = time.Now()
-	} else {
-		fmt.Printf("  WARNING: No frames after %ds — capturing anyway\n", int(wakeTimeout.Seconds()))
-	}
+	startTime = time.Now()
 
 	fmt.Printf("  Capturing %ds (%ds audio + %ds buffer)...\n",
 		collectS, audioS, collectS-audioS)
@@ -1226,6 +1240,13 @@ func (st *NativeSystemTest) testBLEReconnect() {
 				st.addResult(r)
 				return
 			}
+		}
+	}
+
+	if runtime.GOOS == "darwin" {
+		if blueutil, err := exec.LookPath("blueutil"); err == nil {
+			exec.Command(blueutil, "--power", "1").Run()
+			time.Sleep(2 * time.Second)
 		}
 	}
 
