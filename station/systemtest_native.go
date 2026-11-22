@@ -1265,13 +1265,13 @@ func (st *NativeSystemTest) testBLEReconnect() {
 
 		if runtime.GOOS == "darwin" {
 			if blueutil, err := exec.LookPath("blueutil"); err == nil {
+				fmt.Println("  Restoring macOS Bluetooth...")
 				exec.Command(blueutil, "--power", "1").Run()
-				time.Sleep(1 * time.Second)
+				time.Sleep(2 * time.Second)
 			}
 		}
 
 		fmt.Println("  Restarting BLE bridge...")
-		st.ble.Close()
 		time.Sleep(500 * time.Millisecond)
 		if err := st.ble.Open(context.Background()); err != nil {
 			r.Verdict = "FAIL"
@@ -1338,6 +1338,21 @@ func (st *NativeSystemTest) testBLEReconnect() {
 			if productionBLENames[d.Name] {
 				addr = d.Address
 				break
+			}
+		}
+		if addr == "" && st.ctx.JLink != "" {
+			fmt.Println("  Device not found — resetting via J-Link for fresh advertising...")
+			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+			KillJLink()
+			time.Sleep(3 * time.Second)
+			devices, scanErr = st.ble.Scan(context.Background(), scanTimeout)
+			if scanErr == nil {
+				for _, d := range devices {
+					if productionBLENames[d.Name] {
+						addr = d.Address
+						break
+					}
+				}
 			}
 		}
 		if addr == "" {

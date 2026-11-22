@@ -244,6 +244,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 								st.conn = nil
 							}
 							if st.isNativeBLE() {
+								st.ble.Close()
 								if runtime.GOOS == "darwin" {
 									if blueutil, err := exec.LookPath("blueutil"); err == nil {
 										exec.Command(blueutil, "--power", "0").Run()
@@ -251,7 +252,9 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 								}
 							} else {
 								st.ble.Close()
-								StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+								if st.ctx.Instruments.CompanionPhone != "" {
+									StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+								}
 							}
 							fmt.Println("  BLE disconnected — device now in offline recording mode")
 						},
