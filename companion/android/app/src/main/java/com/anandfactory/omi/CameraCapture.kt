@@ -40,10 +40,16 @@ class CameraCapture(val context: Context) {
     fun start() {
         handlerThread = HandlerThread("CameraThread").also { it.start() }
         handler = Handler(handlerThread!!.looper)
-        openCameraAndStartPreview()
     }
 
     fun stop() {
+        releaseCamera()
+        handlerThread?.quitSafely()
+        handlerThread = null
+        handler = null
+    }
+
+    private fun releaseCamera() {
         try { captureSession?.close() } catch (_: Exception) {}
         try { cameraDevice?.close() } catch (_: Exception) {}
         try { imageReader?.close() } catch (_: Exception) {}
@@ -54,9 +60,6 @@ class CameraCapture(val context: Context) {
         imageReader = null
         previewSurface = null
         surfaceTexture = null
-        handlerThread?.quitSafely()
-        handlerThread = null
-        handler = null
     }
 
     private fun centerMeteringRegion(): Array<MeteringRectangle> {
@@ -68,7 +71,7 @@ class CameraCapture(val context: Context) {
         return arrayOf(MeteringRectangle(rect, MeteringRectangle.METERING_WEIGHT_MAX))
     }
 
-    private fun openCameraAndStartPreview() {
+    private fun openCamera() {
         val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val cameraId = cameraManager.cameraIdList.firstOrNull()
             ?: throw RuntimeException("No camera available")
@@ -78,7 +81,6 @@ class CameraCapture(val context: Context) {
         aeCompensationRange = characteristics.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
         val stepRational = characteristics.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
         if (stepRational != null) aeCompensationStep = stepRational.toFloat()
-        Log.i(TAG, "AE compensation range: $aeCompensationRange step: $aeCompensationStep")
         val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?: throw RuntimeException("No stream configuration")
 
@@ -137,27 +139,20 @@ class CameraCapture(val context: Context) {
             throw RuntimeException("Camera session timeout")
         }
 
+        // Run a few preview frames so AE/AF converge before capture
         val regions = centerMeteringRegion()
         val previewRequest = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
             addTarget(previewSurface!!)
             applyCommonSettings(this, regions)
         }
         captureSession?.setRepeatingRequest(previewRequest.build(), null, handler)
-        Log.i(TAG, "Preview started — AF/AE metering center, torch=${torchEnabled}, ev=$exposureCompensation")
+        Thread.sleep(800)
+        Log.i(TAG, "Camera opened — AE/AF settling done")
     }
 
     fun applyExposureCompensation(ev: Int) {
         exposureCompensation = ev
-        val camera = cameraDevice ?: return
-        val session = captureSession ?: return
-        val surface = previewSurface ?: return
-        val regions = centerMeteringRegion()
-        val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-            addTarget(surface)
-            applyCommonSettings(this, regions)
-        }
-        session.setRepeatingRequest(request.build(), null, handler)
-        Log.i(TAG, "EV compensation set to $ev (${ev * aeCompensationStep} EV)")
+        Log.i(TAG, "EV compensation queued: $ev")
     }
 
     private fun applyCommonSettings(builder: CaptureRequest.Builder, regions: Array<MeteringRectangle>) {
@@ -183,69 +178,64 @@ class CameraCapture(val context: Context) {
 
     fun setTorch(enabled: Boolean) {
         torchEnabled = enabled
-        val camera = cameraDevice ?: return
-        val session = captureSession ?: return
-        val surface = previewSurface ?: return
-        val regions = centerMeteringRegion()
-        val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-            addTarget(surface)
-            applyCommonSettings(this, regions)
-        }
-        session.setRepeatingRequest(request.build(), null, handler)
-        Log.i(TAG, "Torch ${if (enabled) "ON" else "OFF"}")
+        Log.i(TAG, "Torch ${if (enabled) "ON" else "OFF"} (applied on next capture)")
     }
 
     fun captureToFile(outputPath: String, cropPercent: Int = 0) {
-        if (cameraDevice == null) {
-            Log.w(TAG, "Camera disconnected — reopening")
-            openCameraAndStartPreview()
-            Thread.sleep(500)
+        if (handler == null) {
+            start()
         }
-        val camera = cameraDevice ?: throw RuntimeException("Camera not open")
-        val session = captureSession ?: throw RuntimeException("No capture session")
-        val reader = imageReader ?: throw RuntimeException("No image reader")
 
-        val captureLatch = CountDownLatch(1)
-        var capturedBytes: ByteArray? = null
+        openCamera()
+        try {
+            val camera = cameraDevice ?: throw RuntimeException("Camera not open")
+            val session = captureSession ?: throw RuntimeException("No capture session")
+            val reader = imageReader ?: throw RuntimeException("No image reader")
 
-        reader.setOnImageAvailableListener({ r ->
-            val image = r.acquireLatestImage()
-            if (image != null) {
-                val buffer = image.planes[0].buffer
-                capturedBytes = ByteArray(buffer.remaining())
-                buffer.get(capturedBytes!!)
-                image.close()
-                captureLatch.countDown()
+            val captureLatch = CountDownLatch(1)
+            var capturedBytes: ByteArray? = null
+
+            reader.setOnImageAvailableListener({ r ->
+                val image = r.acquireLatestImage()
+                if (image != null) {
+                    val buffer = image.planes[0].buffer
+                    capturedBytes = ByteArray(buffer.remaining())
+                    buffer.get(capturedBytes!!)
+                    image.close()
+                    captureLatch.countDown()
+                }
+            }, handler)
+
+            val regions = centerMeteringRegion()
+            val captureRequest = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+                addTarget(reader.surface)
+                applyCommonSettings(this, regions)
             }
-        }, handler)
 
-        val regions = centerMeteringRegion()
-        val captureRequest = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
-            addTarget(reader.surface)
-            applyCommonSettings(this, regions)
-        }
+            session.capture(captureRequest.build(), object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+                    Log.i(TAG, "Capture completed")
+                }
+            }, handler)
 
-        session.capture(captureRequest.build(), object : CameraCaptureSession.CaptureCallback() {
-            override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
-                Log.i(TAG, "Capture completed")
+            if (!captureLatch.await(10, TimeUnit.SECONDS)) {
+                throw RuntimeException("Capture timeout")
             }
-        }, handler)
 
-        if (!captureLatch.await(10, TimeUnit.SECONDS)) {
-            throw RuntimeException("Capture timeout")
+            var bytes = capturedBytes ?: throw RuntimeException("No image data captured")
+
+            if (cropPercent in 1..99) {
+                bytes = centerCrop(bytes, cropPercent)
+            }
+
+            val file = File(outputPath)
+            file.parentFile?.mkdirs()
+            FileOutputStream(file).use { it.write(bytes) }
+            Log.i(TAG, "Saved ${bytes.size} bytes to $outputPath" +
+                if (cropPercent > 0) " (center ${cropPercent}% crop)" else " (${jpegWidth}x${jpegHeight})")
+        } finally {
+            releaseCamera()
         }
-
-        var bytes = capturedBytes ?: throw RuntimeException("No image data captured")
-
-        if (cropPercent in 1..99) {
-            bytes = centerCrop(bytes, cropPercent)
-        }
-
-        val file = File(outputPath)
-        file.parentFile?.mkdirs()
-        FileOutputStream(file).use { it.write(bytes) }
-        Log.i(TAG, "Saved ${bytes.size} bytes to $outputPath" +
-            if (cropPercent > 0) " (center ${cropPercent}% crop)" else " (${jpegWidth}x${jpegHeight})")
     }
 
     private fun centerCrop(jpegBytes: ByteArray, percent: Int): ByteArray {
