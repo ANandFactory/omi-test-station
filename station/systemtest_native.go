@@ -2300,8 +2300,8 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 	pendingDetail := ""
 	if slot1Hash != "" {
 		fmt.Printf("  Slot 1 hash: %s\n", slot1Hash[:16])
-		fmt.Println("  [OTA] Marking slot 1 as confirmed (permanent swap)...")
-		_, err := mcumgrCmd(peerName, "image", "confirm", slot1Hash)
+		fmt.Println("  [OTA] Marking slot 1 as pending...")
+		_, err := mcumgrCmd(peerName, "image", "test", slot1Hash)
 		pendingOK = err == nil
 		if pendingOK {
 			pendingDetail = fmt.Sprintf("Slot 1 marked as pending (%dms)", time.Since(t0).Milliseconds())
@@ -2325,17 +2325,15 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string) []T
 		return results
 	}
 
-	// Step 5: Reset and wait for MCUboot swap completion.
-	// Use "image confirm" (not "image test") so the swap is permanent —
-	// mock firmware doesn't call boot_write_img_confirmed(), which would
-	// cause MCUboot to revert on subsequent resets with "image test".
+	// Step 5: Reset and wait for MCUboot swap + boot_write_img_confirmed().
+	// Using "image test" (one-shot swap) — production firmware calls
+	// boot_write_img_confirmed() during init, but needs enough time.
 	fmt.Println("  [OTA] Triggering MCUboot reset via mcumgr...")
 	mcumgrCmd(peerName, "reset")
-	fmt.Println("  Waiting 20s for MCUboot swap + reboot...")
-	time.Sleep(20 * time.Second)
+	fmt.Println("  Waiting 60s for MCUboot swap + boot + img_confirmed()...")
+	time.Sleep(60 * time.Second)
 
-	// Step 6: Read slot 0 hash — with "image confirm" the swap is permanent,
-	// so retries are safe (no MCUboot revert risk)
+	// Step 6: Read slot 0 hash after firmware has had time to confirm
 	t0 = time.Now()
 	var postHash string
 	for hashAttempt := 1; hashAttempt <= 3; hashAttempt++ {
