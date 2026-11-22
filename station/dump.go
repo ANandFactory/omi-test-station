@@ -49,7 +49,7 @@ func collectEmbeddedAssets() []EmbeddedAsset {
 		assets = append(assets, EmbeddedAsset{Path: "audio/aad_wake_tone.wav", Data: embeddedAADWakeTone})
 	}
 	if len(companionAPK) > 0 {
-		assets = append(assets, EmbeddedAsset{Path: "companion/omi-companion.apk", Data: companionAPK})
+		assets = append(assets, EmbeddedAsset{Path: "companion/anf-instrument.apk", Data: companionAPK})
 	}
 	if configExample != "" {
 		assets = append(assets, EmbeddedAsset{Path: "config.yaml.example", Data: []byte(configExample)})

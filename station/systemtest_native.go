@@ -375,7 +375,7 @@ func (st *NativeSystemTest) testBLEConnect() {
 					}
 				}
 			} else {
-				exec.Command("adb", "shell", "am", "force-stop", "com.anandfactory.omi").Run()
+				exec.Command("adb", "shell", "am", "force-stop", companionPackage).Run()
 				st.ble.Close()
 				time.Sleep(1 * time.Second)
 				if st.ctx.JLink != "" {
@@ -2040,7 +2040,7 @@ func disconnectCompanionBLE() {
 func bleakFallbackScan(jlinkSN string) *BLEDevice {
 	// Force-stop companion to release any GATT connection it holds.
 	// Do NOT toggle Android BLE — it breaks the companion's BluetoothAdapter.
-	exec.Command("adb", "shell", "am", "force-stop", "com.anandfactory.omi").Run()
+	exec.Command("adb", "shell", "am", "force-stop", companionPackage).Run()
 	time.Sleep(2 * time.Second)
 
 	if jlinkSN != "" {
@@ -2074,7 +2074,7 @@ func bleakFallbackScan(jlinkSN string) *BLEDevice {
 
 // restartCompanion relaunches the companion app and re-establishes ADB port forwarding.
 func restartCompanion() {
-	exec.Command("adb", "shell", "am", "start", "-n", "com.anandfactory.omi/.MainActivity").Run()
+	exec.Command("adb", "shell", "am", "start", "-n", companionActivity).Run()
 	exec.Command("adb", "forward", "tcp:8585", "tcp:8585").Run()
 	time.Sleep(5 * time.Second)
 }

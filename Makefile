@@ -37,7 +37,7 @@ phase_ver = $(shell python3 -c "import yaml; print(yaml.safe_load(open('$(CONFIG
 
 # Companion app version + hash
 COMPANION_VERSION := $(shell python3 -c "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('build',{}).get('companion_version','dev'))" 2>/dev/null || echo "dev")
-COMPANION_APK     := station/embed/companion/omi-companion.apk
+COMPANION_APK     := station/embed/companion/anf-instrument.apk
 COMPANION_HASH    := $(shell shasum -a 256 $(COMPANION_APK) 2>/dev/null | cut -d' ' -f1)
 
 # Read per-phase program ID: $(call program_id,<phase>)
@@ -283,13 +283,13 @@ companion-build:
 		cd /tmp/companion-build/repo/companion/android && \
 		JAVA_HOME=~/tools/jdk-21.0.6+7 ~/tools/gradle-8.5/bin/gradle wrapper && \
 		ANDROID_HOME=~/Android/Sdk JAVA_HOME=~/tools/jdk-21.0.6+7 ./gradlew assembleDebug'
-	scp vps:/tmp/companion-build/repo/companion/android/app/build/outputs/apk/debug/app-debug.apk $(COMPANION_SRC)/anandfactory-omi.apk
-	@echo "Built: $(COMPANION_SRC)/anandfactory-omi.apk ($$(du -h $(COMPANION_SRC)/anandfactory-omi.apk | cut -f1))"
+	scp vps:/tmp/companion-build/repo/companion/android/app/build/outputs/apk/debug/app-debug.apk $(COMPANION_SRC)/anf-instrument.apk
+	@echo "Built: $(COMPANION_SRC)/anf-instrument.apk ($$(du -h $(COMPANION_SRC)/anf-instrument.apk | cut -f1))"
 	$(MAKE) companion-embed
 
 companion-embed:
 	@mkdir -p station/embed/companion
-	@cp $(COMPANION_SRC)/anandfactory-omi.apk $(COMPANION_APK)
+	@cp $(COMPANION_SRC)/anf-instrument.apk $(COMPANION_APK)
 	@echo "Embedded: $(COMPANION_APK)"
 	@echo "  Version: $(COMPANION_VERSION)"
 	@echo "  Hash:    $$(shasum -a 256 $(COMPANION_APK) | cut -d' ' -f1)"

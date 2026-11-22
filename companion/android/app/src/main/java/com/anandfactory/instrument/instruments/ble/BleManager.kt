@@ -1,4 +1,4 @@
-package com.anandfactory.omi
+package com.anandfactory.instrument.instruments.ble
 
 import android.annotation.SuppressLint
 import android.bluetooth.*
@@ -32,7 +32,7 @@ class BleManager(private val context: Context) {
     private val notificationListeners = ConcurrentHashMap<String, MutableList<NotificationListener>>()
 
     companion object {
-        private const val TAG = "OmiBleManager"
+        private const val TAG = "ANFBleManager"
 
         fun decodeProperties(props: Int): List<String> {
             val names = mutableListOf<String>()
@@ -81,8 +81,6 @@ class BleManager(private val context: Context) {
     fun connect(address: String): ConnectResult {
         val device = adapter.getRemoteDevice(address)
 
-        // Clear cached bond/GATT data — after firmware reflash, Android
-        // caches stale GATT handles that cause service discovery to fail
         try {
             device.javaClass.getMethod("removeBond").invoke(device)
             Thread.sleep(200)
@@ -92,7 +90,6 @@ class BleManager(private val context: Context) {
         val gatt = device.connectGatt(context, false, conn.callback, BluetoothDevice.TRANSPORT_LE)
         conn.gatt = gatt
 
-        // Clear GATT cache via hidden refresh() API
         try {
             gatt.javaClass.getMethod("refresh").invoke(gatt)
         } catch (_: Exception) {}
@@ -111,8 +108,6 @@ class BleManager(private val context: Context) {
 
         gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
 
-        // Settle after MTU exchange — removeBond() + refresh() can leave
-        // the GATT stack busy, causing discoverServices() or CCCD writes to fail
         Thread.sleep(500)
 
         val handle = "conn_${++handleCounter}"

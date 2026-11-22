@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-//go:embed embed/companion/omi-companion.apk
+//go:embed embed/companion/anf-instrument.apk
 var companionAPK []byte
 
 var (
@@ -18,7 +18,7 @@ var (
 )
 
 const (
-	companionPackage  = "com.anandfactory.omi"
+	companionPackage  = "com.anandfactory.instrument"
 	companionActivity = companionPackage + "/.MainActivity"
 	companionPort     = 8585
 )
@@ -161,7 +161,7 @@ func getInstalledVersion(adb func(...string) *exec.Cmd) string {
 }
 
 func installAPK(adb func(...string) *exec.Cmd) error {
-	tmpFile, err := os.CreateTemp("", "omi-companion-*.apk")
+	tmpFile, err := os.CreateTemp("", "anf-instrument-*.apk")
 	if err != nil {
 		return err
 	}

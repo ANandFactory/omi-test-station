@@ -13,11 +13,11 @@ if (versionsFile.exists()) {
 }
 
 android {
-    namespace 'com.anandfactory.omi'
+    namespace 'com.anandfactory.instrument'
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.anandfactory.omi"
+        applicationId "com.anandfactory.instrument"
         minSdk 26
         targetSdk 34
         versionCode companionVersion.replace('.', '').toInteger()

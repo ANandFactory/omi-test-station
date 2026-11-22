@@ -21,12 +21,12 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
-        android:label="Omi Companion"
-        android:icon="@drawable/ic_launcher"
+        android:label="ANF Instrument"
+        android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault.Light">
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.anandfactory.instrument.MainActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -35,7 +35,7 @@
         </activity>
 
         <service
-            android:name=".CompanionService"
+            android:name="com.anandfactory.instrument.InstrumentService"
             android:foregroundServiceType="connectedDevice"
             android:exported="false" />
 

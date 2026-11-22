@@ -1,4 +1,4 @@
-package com.anandfactory.omi
+package com.anandfactory.instrument.instruments.audio
 
 import android.media.AudioAttributes
 import android.media.MediaPlayer
@@ -46,6 +46,6 @@ class AudioPlayer {
     fun isPlaying(): Boolean = player?.isPlaying == true
 
     companion object {
-        private const val TAG = "OmiAudioPlayer"
+        private const val TAG = "ANFAudioPlayer"
     }
 }

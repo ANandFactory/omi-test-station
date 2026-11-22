@@ -1,2 +1,2 @@
-rootProject.name = 'omi-companion'
+rootProject.name = 'anf-instrument'
 include ':app'
