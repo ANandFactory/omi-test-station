@@ -243,15 +243,17 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 								st.conn.Disconnect()
 								st.conn = nil
 							}
-							if !st.isNativeBLE() {
-								st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
-							}
-							if runtime.GOOS == "darwin" {
-								if blueutil, err := exec.LookPath("blueutil"); err == nil {
-									exec.Command(blueutil, "--power", "0").Run()
+							if st.isNativeBLE() {
+								if runtime.GOOS == "darwin" {
+									if blueutil, err := exec.LookPath("blueutil"); err == nil {
+										exec.Command(blueutil, "--power", "0").Run()
+									}
 								}
+							} else {
+								st.ble.Close()
+								StopCompanionApp(st.ctx.Instruments.CompanionPhone)
 							}
-							fmt.Println("  All BLE radios OFF — device now in offline recording mode")
+							fmt.Println("  BLE disconnected — device now in offline recording mode")
 						},
 					},
 					{
