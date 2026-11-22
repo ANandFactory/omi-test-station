@@ -19,7 +19,8 @@ var (
 
 const (
 	companionPackage  = "com.anandfactory.omimfg"
-	companionActivity = companionPackage + "/.MainActivity"
+	companionActivity = companionPackage + "/com.anandfactory.instrument.MainActivity"
+	companionService  = companionPackage + "/com.anandfactory.instrument.InstrumentService"
 	companionPort     = 8585
 )
 
@@ -64,7 +65,7 @@ func EnsureCompanionApp(phoneSerial string) error {
 	// Android 16+ keeps sideloaded apps in "stopped" state until user-initiated launch.
 	// First try the foreground service directly (bypasses stopped-activity restriction).
 	out, err := adb("shell", "am", "startservice",
-		"-n", companionPackage+"/.CompanionService",
+		"-n", companionService,
 		"--ei", "port", fmt.Sprintf("%d", companionPort)).CombinedOutput()
 	if err != nil || strings.Contains(string(out), "Error") {
 		// Fallback: try activity launch (works on pre-Android 16)
@@ -109,7 +110,7 @@ func EnsureCompanionAlive(phoneSerial string) bool {
 	time.Sleep(time.Second)
 
 	out, serr := adb("shell", "am", "startservice",
-		"-n", companionPackage+"/.CompanionService",
+		"-n", companionService,
 		"--ei", "port", fmt.Sprintf("%d", companionPort)).CombinedOutput()
 	if serr != nil || strings.Contains(string(out), "Error") {
 		adb("shell", "am", "start", "-n", companionActivity).CombinedOutput()
