@@ -1,4 +1,4 @@
-package com.anandfactory.omi
+package com.anandfactory.instrument
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -10,32 +10,37 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 
-class CompanionService : Service() {
+import com.anandfactory.instrument.core.InstrumentRegistry
+import com.anandfactory.instrument.instruments.audio.AudioInstrument
+import com.anandfactory.instrument.instruments.ble.BleInstrument
+import com.anandfactory.instrument.instruments.camera.CameraInstrument
+import com.anandfactory.instrument.server.HttpServer
+
+class InstrumentService : Service() {
     private var httpServer: HttpServer? = null
-    private var bleManager: BleManager? = null
-    private var cameraCapture: CameraCapture? = null
-    private var audioPlayer: AudioPlayer? = null
+    private var registry: InstrumentRegistry? = null
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
 
-        bleManager = BleManager(this)
-        cameraCapture = CameraCapture(this).also { it.start() }
-        audioPlayer = AudioPlayer()
-        httpServer = HttpServer(PORT, bleManager!!, cameraCapture!!, audioPlayer!!).also { it.start() }
+        val reg = InstrumentRegistry(this)
+        reg.register(BleInstrument())
+        reg.register(CameraInstrument())
+        reg.register(AudioInstrument())
+        reg.activateAll()
+        registry = reg
 
-        val notification = buildNotification()
-        startForeground(NOTIFICATION_ID, notification)
-        Log.i(TAG, "Companion service started on port $PORT")
+        httpServer = HttpServer(PORT, reg, BuildConfig.VERSION_NAME).also { it.start() }
+
+        startForeground(NOTIFICATION_ID, buildNotification())
+        Log.i(TAG, "Instrument service started on port $PORT")
     }
 
     override fun onDestroy() {
         httpServer?.stop()
-        audioPlayer?.stop()
-        cameraCapture?.stop()
-        bleManager?.closeAll()
-        Log.i(TAG, "Companion service stopped")
+        registry?.deactivateAll()
+        Log.i(TAG, "Instrument service stopped")
         super.onDestroy()
     }
 
@@ -49,10 +54,10 @@ class CompanionService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Omi Companion",
+                "Omi MFG",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Omi test station companion service"
+                description = "Omi MFG — by anandfactory.com"
             }
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(channel)
@@ -66,8 +71,8 @@ class CompanionService : Service() {
         )
 
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("Omi Companion")
-            .setContentText("BLE WebSocket + HTTP on port $PORT")
+            .setContentTitle("Omi MFG")
+            .setContentText("Instruments on port $PORT")
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
@@ -75,9 +80,9 @@ class CompanionService : Service() {
     }
 
     companion object {
-        private const val TAG = "OmiCompanionService"
+        private const val TAG = "ANFInstrumentService"
         const val PORT = 8585
         private const val NOTIFICATION_ID = 1
-        private const val CHANNEL_ID = "omi_companion"
+        private const val CHANNEL_ID = "anf_instrument"
     }
 }

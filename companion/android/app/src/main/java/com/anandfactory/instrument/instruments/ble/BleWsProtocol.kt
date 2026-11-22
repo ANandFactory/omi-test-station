@@ -1,4 +1,4 @@
-package com.anandfactory.omi
+package com.anandfactory.instrument.instruments.ble
 
 import org.json.JSONArray
 import org.json.JSONObject

@@ -1,4 +1,4 @@
-package com.anandfactory.omi
+package com.anandfactory.instrument.instruments.camera
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -139,7 +139,6 @@ class CameraCapture(val context: Context) {
             throw RuntimeException("Camera session timeout")
         }
 
-        // Run a few preview frames so AE/AF converge before capture
         val regions = centerMeteringRegion()
         val previewRequest = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
             addTarget(previewSurface!!)
@@ -259,6 +258,6 @@ class CameraCapture(val context: Context) {
     }
 
     companion object {
-        private const val TAG = "OmiCamera"
+        private const val TAG = "ANFCamera"
     }
 }

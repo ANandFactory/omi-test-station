@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-//go:embed embed/companion/omi-companion.apk
+//go:embed embed/companion/anf-instrument.apk
 var companionAPK []byte
 
 var (
@@ -18,8 +18,9 @@ var (
 )
 
 const (
-	companionPackage  = "com.anandfactory.omi"
-	companionActivity = companionPackage + "/.MainActivity"
+	companionPackage  = "com.anandfactory.omimfg"
+	companionActivity = companionPackage + "/com.anandfactory.instrument.MainActivity"
+	companionService  = companionPackage + "/com.anandfactory.instrument.InstrumentService"
 	companionPort     = 8585
 )
 
@@ -64,7 +65,7 @@ func EnsureCompanionApp(phoneSerial string) error {
 	// Android 16+ keeps sideloaded apps in "stopped" state until user-initiated launch.
 	// First try the foreground service directly (bypasses stopped-activity restriction).
 	out, err := adb("shell", "am", "startservice",
-		"-n", companionPackage+"/.CompanionService",
+		"-n", companionService,
 		"--ei", "port", fmt.Sprintf("%d", companionPort)).CombinedOutput()
 	if err != nil || strings.Contains(string(out), "Error") {
 		// Fallback: try activity launch (works on pre-Android 16)
@@ -109,7 +110,7 @@ func EnsureCompanionAlive(phoneSerial string) bool {
 	time.Sleep(time.Second)
 
 	out, serr := adb("shell", "am", "startservice",
-		"-n", companionPackage+"/.CompanionService",
+		"-n", companionService,
 		"--ei", "port", fmt.Sprintf("%d", companionPort)).CombinedOutput()
 	if serr != nil || strings.Contains(string(out), "Error") {
 		adb("shell", "am", "start", "-n", companionActivity).CombinedOutput()
@@ -161,7 +162,7 @@ func getInstalledVersion(adb func(...string) *exec.Cmd) string {
 }
 
 func installAPK(adb func(...string) *exec.Cmd) error {
-	tmpFile, err := os.CreateTemp("", "omi-companion-*.apk")
+	tmpFile, err := os.CreateTemp("", "anf-instrument-*.apk")
 	if err != nil {
 		return err
 	}
