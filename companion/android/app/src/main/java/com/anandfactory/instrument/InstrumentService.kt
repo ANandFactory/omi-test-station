@@ -54,10 +54,10 @@ class InstrumentService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "ANF Instrument",
+                "Omi MFG",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "AnandFactory test station instrument service"
+                description = "Omi MFG — by anandfactory.com"
             }
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(channel)
@@ -71,7 +71,7 @@ class InstrumentService : Service() {
         )
 
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("ANF Instrument")
+            .setContentTitle("Omi MFG")
             .setContentText("Instruments on port $PORT")
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(pendingIntent)

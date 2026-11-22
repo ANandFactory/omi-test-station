@@ -37,7 +37,7 @@ class MainActivity : Activity() {
         }
 
         val header = TextView(this).apply {
-            text = "AN&FACTORY"
+            text = "Omi MFG"
             textSize = 28f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.BLACK)
@@ -46,8 +46,8 @@ class MainActivity : Activity() {
         layout.addView(header)
 
         val subtitle = TextView(this).apply {
-            text = "Instrument"
-            textSize = 16f
+            text = "by anandfactory.com"
+            textSize = 14f
             setTextColor(Color.GRAY)
             gravity = Gravity.CENTER
             setPadding(0, 4, 0, 32)
@@ -98,7 +98,7 @@ class MainActivity : Activity() {
         layout.addView(instrumentsContainer)
 
         val footer = TextView(this).apply {
-            text = "v${BuildConfig.VERSION_NAME} • AnandFactory Platform"
+            text = "v${BuildConfig.VERSION_NAME} • anandfactory.com"
             textSize = 12f
             setTextColor(Color.GRAY)
             gravity = Gravity.CENTER
