@@ -108,6 +108,11 @@ func (st *NativeSystemTest) shouldStop() bool {
 	return st.failed && !st.ctx.ContinueOnFail
 }
 
+func (st *NativeSystemTest) isNativeBLE() bool {
+	_, ok := st.ble.(*BleakBridgeBLEHost)
+	return ok
+}
+
 func (st *NativeSystemTest) attachFile(testID, filename, mimeType, label string) {
 	path := filepath.Join(st.runDir, filename)
 	data, err := os.ReadFile(path)
@@ -223,13 +228,17 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 		return
 	}
 
-	disconnectCompanionBLE()
+	if !st.isNativeBLE() {
+		disconnectCompanionBLE()
+	}
 
 	var found *BLEDevice
 	for attempt := 0; attempt < 4; attempt++ {
 		if attempt > 0 {
 			fmt.Printf("  Scan retry %d/4...\n", attempt+1)
-			disconnectCompanionBLE()
+			if !st.isNativeBLE() {
+				disconnectCompanionBLE()
+			}
 			if st.ctx.JLink != "" && attempt >= 2 {
 				fmt.Println("  Resetting device to restart advertising...")
 				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
@@ -239,7 +248,11 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 				time.Sleep(3 * time.Second)
 			}
 		}
-		devices, err := st.ble.Scan(context.Background(), 15)
+		advScanTimeout := 15
+		if st.isNativeBLE() {
+			advScanTimeout = 8
+		}
+		devices, err := st.ble.Scan(context.Background(), advScanTimeout)
 		if err != nil {
 			r.Verdict = "FAIL"
 			r.Detail = fmt.Sprintf("BLE scan failed: %v", err)
@@ -332,7 +345,11 @@ func (st *NativeSystemTest) testBLEConnect() {
 	var connectErr error
 	for attempt := 1; attempt <= 3; attempt++ {
 		addr := st.deviceAddr
-		if attempt > 1 || isMacOSBLEUUID(addr) {
+		needRescan := attempt > 1
+		if !st.isNativeBLE() && isMacOSBLEUUID(addr) && attempt == 1 {
+			needRescan = true
+		}
+		if needRescan {
 			if attempt > 1 {
 				fmt.Printf("  Connect retry %d/3 (re-scanning)...\n", attempt)
 			} else {
@@ -342,28 +359,44 @@ func (st *NativeSystemTest) testBLEConnect() {
 				conn.Disconnect()
 				conn = nil
 			}
-			// Force-stop companion to free the device, reset, restart companion, scan
-			exec.Command("adb", "shell", "am", "force-stop", "com.anandfactory.omi").Run()
-			st.ble.Close()
-			time.Sleep(1 * time.Second)
-			if st.ctx.JLink != "" {
-				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
-				KillJLink()
-				time.Sleep(3 * time.Second)
-			}
-			restartCompanion()
-			if err := st.ble.Open(context.Background()); err != nil {
-				fmt.Printf("  BLE reopen failed: %v\n", err)
-			}
-			scanCtx, scanCancel := context.WithTimeout(context.Background(), 20*time.Second)
-			retryDevs, scanErr := st.ble.Scan(scanCtx, 15)
-			scanCancel()
-			if scanErr == nil {
-				for _, d := range retryDevs {
-					if productionBLENames[d.Name] {
-						addr = d.Address
-						fmt.Printf("  Companion found '%s' addr=%s\n", d.Name, d.Address)
-						break
+			if st.isNativeBLE() {
+				if st.ctx.JLink != "" {
+					RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+					KillJLink()
+					time.Sleep(3 * time.Second)
+				}
+				retryDevs, scanErr := st.ble.Scan(context.Background(), 15)
+				if scanErr == nil {
+					for _, d := range retryDevs {
+						if productionBLENames[d.Name] {
+							addr = d.Address
+							break
+						}
+					}
+				}
+			} else {
+				exec.Command("adb", "shell", "am", "force-stop", "com.anandfactory.omi").Run()
+				st.ble.Close()
+				time.Sleep(1 * time.Second)
+				if st.ctx.JLink != "" {
+					RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+					KillJLink()
+					time.Sleep(3 * time.Second)
+				}
+				restartCompanion()
+				if err := st.ble.Open(context.Background()); err != nil {
+					fmt.Printf("  BLE reopen failed: %v\n", err)
+				}
+				scanCtx, scanCancel := context.WithTimeout(context.Background(), 20*time.Second)
+				retryDevs, scanErr := st.ble.Scan(scanCtx, 15)
+				scanCancel()
+				if scanErr == nil {
+					for _, d := range retryDevs {
+						if productionBLENames[d.Name] {
+							addr = d.Address
+							fmt.Printf("  Companion found '%s' addr=%s\n", d.Name, d.Address)
+							break
+						}
 					}
 				}
 			}
@@ -1208,52 +1241,20 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		return
 	}
 
-	// No J-Link reset — firmware handles BLE reconnect natively via custody_epoch.
-	// The storage service resets its transfer state on new connections and waits
-	// up to 5s for SD to become ready (STORAGE_SD_READY_TIMEOUT_MS). ring_read
-	// works across reconnects without a device reboot.
-	fmt.Println("  Waiting for SD flush (8s)...")
-	time.Sleep(8 * time.Second)
+	if st.isNativeBLE() {
+		fmt.Println("  Waiting for SD flush (4s)...")
+		time.Sleep(4 * time.Second)
 
-	fmt.Println("  Re-enabling Android BLE...")
-	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
-	time.Sleep(3 * time.Second)
-
-	if st.ctx.Instruments.CompanionPhone != "" {
-		fmt.Println("  Restarting companion app for fresh BLE stack...")
-		StopCompanionApp(st.ctx.Instruments.CompanionPhone)
-		time.Sleep(2 * time.Second)
-		if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
-			r.Verdict = "FAIL"
-			r.Detail = fmt.Sprintf("Companion restart failed: %v", err)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
-			st.addResult(r)
-			return
-		}
-		if st.ble != nil {
-			st.ble.Close()
-			time.Sleep(1 * time.Second)
-			if err := st.ble.Open(context.Background()); err != nil {
-				r.Verdict = "FAIL"
-				r.Detail = fmt.Sprintf("BLE host reconnect after companion restart failed: %v", err)
-				r.DurationMs = int(time.Since(t0).Milliseconds())
-				st.addResult(r)
-				return
+		if runtime.GOOS == "darwin" {
+			if blueutil, err := exec.LookPath("blueutil"); err == nil {
+				exec.Command(blueutil, "--power", "1").Run()
+				time.Sleep(1 * time.Second)
 			}
 		}
-	}
 
-	if runtime.GOOS == "darwin" {
-		if blueutil, err := exec.LookPath("blueutil"); err == nil {
-			exec.Command(blueutil, "--power", "1").Run()
-			time.Sleep(2 * time.Second)
-		}
-	}
-
-	fmt.Println("  Restarting BLE bridge...")
-	if st.ble != nil {
+		fmt.Println("  Restarting BLE bridge...")
 		st.ble.Close()
-		time.Sleep(1 * time.Second)
+		time.Sleep(500 * time.Millisecond)
 		if err := st.ble.Open(context.Background()); err != nil {
 			r.Verdict = "FAIL"
 			r.Detail = fmt.Sprintf("Bridge restart failed: %v", err)
@@ -1261,9 +1262,64 @@ func (st *NativeSystemTest) testBLEReconnect() {
 			st.addResult(r)
 			return
 		}
+	} else {
+		fmt.Println("  Waiting for SD flush (8s)...")
+		time.Sleep(8 * time.Second)
+
+		fmt.Println("  Re-enabling Android BLE...")
+		st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
+		time.Sleep(3 * time.Second)
+
+		if st.ctx.Instruments.CompanionPhone != "" {
+			fmt.Println("  Restarting companion app for fresh BLE stack...")
+			StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+			time.Sleep(2 * time.Second)
+			if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
+				r.Verdict = "FAIL"
+				r.Detail = fmt.Sprintf("Companion restart failed: %v", err)
+				r.DurationMs = int(time.Since(t0).Milliseconds())
+				st.addResult(r)
+				return
+			}
+			if st.ble != nil {
+				st.ble.Close()
+				time.Sleep(1 * time.Second)
+				if err := st.ble.Open(context.Background()); err != nil {
+					r.Verdict = "FAIL"
+					r.Detail = fmt.Sprintf("BLE host reconnect after companion restart failed: %v", err)
+					r.DurationMs = int(time.Since(t0).Milliseconds())
+					st.addResult(r)
+					return
+				}
+			}
+		}
+
+		if runtime.GOOS == "darwin" {
+			if blueutil, err := exec.LookPath("blueutil"); err == nil {
+				exec.Command(blueutil, "--power", "1").Run()
+				time.Sleep(2 * time.Second)
+			}
+		}
+
+		fmt.Println("  Restarting BLE bridge...")
+		if st.ble != nil {
+			st.ble.Close()
+			time.Sleep(1 * time.Second)
+			if err := st.ble.Open(context.Background()); err != nil {
+				r.Verdict = "FAIL"
+				r.Detail = fmt.Sprintf("Bridge restart failed: %v", err)
+				r.DurationMs = int(time.Since(t0).Milliseconds())
+				st.addResult(r)
+				return
+			}
+		}
 	}
 
-	devices, err := st.ble.Scan(context.Background(), 30)
+	scanTimeout := 30
+	if st.isNativeBLE() {
+		scanTimeout = 10
+	}
+	devices, err := st.ble.Scan(context.Background(), scanTimeout)
 	if err != nil {
 		r.Verdict = "FAIL"
 		r.Detail = fmt.Sprintf("Scan failed: %v", err)

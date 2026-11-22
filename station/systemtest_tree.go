@@ -94,24 +94,26 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 					fmt.Println("  Boot timeout — proceeding anyway")
 				treePrepDone:
 
-					fmt.Println("  Ensuring Android BLE is enabled...")
-					st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
-					time.Sleep(1 * time.Second)
-
-					if st.ctx.Instruments.CompanionPhone != "" {
-						fmt.Println("  Restarting companion app for fresh BLE stack...")
-						StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+					if !st.isNativeBLE() {
+						fmt.Println("  Ensuring Android BLE is enabled...")
+						st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
 						time.Sleep(1 * time.Second)
-						if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
-							fmt.Printf("  WARNING: companion restart failed: %v\n", err)
-						}
-					}
 
-					if ctx.JLink != "" {
-						fmt.Println("  Resetting device before BLE scan...")
-						RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
-						KillJLink()
-						time.Sleep(3 * time.Second)
+						if st.ctx.Instruments.CompanionPhone != "" {
+							fmt.Println("  Restarting companion app for fresh BLE stack...")
+							StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+							time.Sleep(1 * time.Second)
+							if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
+								fmt.Printf("  WARNING: companion restart failed: %v\n", err)
+							}
+						}
+
+						if ctx.JLink != "" {
+							fmt.Println("  Resetting device before BLE scan...")
+							RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+							KillJLink()
+							time.Sleep(3 * time.Second)
+						}
 					}
 				},
 			},
@@ -241,7 +243,9 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 								st.conn.Disconnect()
 								st.conn = nil
 							}
-							st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
+							if !st.isNativeBLE() {
+								st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
+							}
 							if runtime.GOOS == "darwin" {
 								if blueutil, err := exec.LookPath("blueutil"); err == nil {
 									exec.Command(blueutil, "--power", "0").Run()
