@@ -18,7 +18,7 @@ var (
 )
 
 const (
-	companionPackage  = "com.anandfactory.instrument"
+	companionPackage  = "com.anandfactory.omimfg"
 	companionActivity = companionPackage + "/.MainActivity"
 	companionPort     = 8585
 )

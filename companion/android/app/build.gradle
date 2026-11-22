@@ -17,7 +17,7 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.anandfactory.instrument"
+        applicationId "com.anandfactory.omimfg"
         minSdk 26
         targetSdk 34
         versionCode companionVersion.replace('.', '').toInteger()

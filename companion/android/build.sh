@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Build ANF Instrument APK
+# Build Omi MFG APK
 # Requires: Java 17+, Android SDK (ANDROID_HOME set), Gradle wrapper
 #
 # Usage:
@@ -32,7 +32,7 @@ if [ ! -f gradlew ]; then
     exit 1
 fi
 
-echo "Building ANF Instrument APK..."
+echo "Building Omi MFG APK..."
 ./gradlew assembleDebug
 
 APK="$SCRIPT_DIR/app/build/outputs/apk/debug/app-debug.apk"
@@ -52,10 +52,10 @@ if [ "${1:-}" = "install" ]; then
     done
 
     for perm in ACCESS_FINE_LOCATION BLUETOOTH_SCAN BLUETOOTH_CONNECT CAMERA POST_NOTIFICATIONS; do
-        adb "${ADB_ARGS[@]}" shell pm grant com.anandfactory.instrument "android.permission.$perm" 2>/dev/null || true
+        adb "${ADB_ARGS[@]}" shell pm grant com.anandfactory.omimfg "android.permission.$perm" 2>/dev/null || true
     done
 
     echo "Launching..."
-    adb "${ADB_ARGS[@]}" shell am start -n com.anandfactory.instrument/.MainActivity
+    adb "${ADB_ARGS[@]}" shell am start -n com.anandfactory.omimfg/.MainActivity
     echo "Done. Server on port 8585."
 fi
