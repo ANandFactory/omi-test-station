@@ -424,7 +424,7 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 		fmt.Println("--- [3/3] OTA Test (golden-base → mock) ---")
 		fmt.Println("  Cleaning BLE state before OTA...")
 		CleanBLEState(ctx)
-		otaResults := RunNativeOTATest(ctx, workspace, meta["fw_version"])
+		otaResults := RunNativeOTATest(ctx, workspace, meta["fw_version"], meta["device_addr"])
 		allResults = append(allResults, otaResults...)
 		if len(otaResults) > 0 && otaResults[0].Group != "" {
 			meta["ota_group"] = otaResults[0].Group
