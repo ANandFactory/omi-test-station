@@ -1263,15 +1263,7 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		fmt.Println("  Waiting for SD flush (4s)...")
 		time.Sleep(4 * time.Second)
 
-		if runtime.GOOS == "darwin" {
-			if blueutil, err := exec.LookPath("blueutil"); err == nil {
-				fmt.Println("  Restoring macOS Bluetooth...")
-				exec.Command(blueutil, "--power", "1").Run()
-				time.Sleep(2 * time.Second)
-			}
-		}
-
-		fmt.Println("  Restarting BLE bridge...")
+		fmt.Println("  Restarting BLE bridge (fresh CoreBluetooth)...")
 		time.Sleep(500 * time.Millisecond)
 		if err := st.ble.Open(context.Background()); err != nil {
 			r.Verdict = "FAIL"
