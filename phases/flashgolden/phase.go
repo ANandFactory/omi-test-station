@@ -134,9 +134,8 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 				},
 			},
 			{
-				ID:       "uicr_cache",
-				Name:     "UICR Cache Check",
-				Requires: []station.Capability{station.CapJLink},
+				ID:   "uicr_cache",
+				Name: "UICR Cache Check",
 				Run: func(nc *station.NodeCtx) {
 					t0 := time.Now()
 					postFlashSerial := station.ReadUICRSerial(st.ctx.JLink)
@@ -180,7 +179,7 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 	result := &station.PhaseResult{
 		Results:    nc.Results,
 		Meta:       nc.Meta,
-		GroupOrder: []string{"Tests"},
+		GroupOrder: []string{"Setup", "Tests"},
 	}
 
 	var err error
