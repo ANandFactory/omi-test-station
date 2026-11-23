@@ -120,7 +120,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 						nc.AddResult(station.TestResult{
 							TestID: "flash_net_core", Verdict: "PASS",
 							Measured: netHash, LowerLimit: netHash, UpperLimit: netHash,
-							Comparator: "EQ", Units: "sha256", DurationMs: flashDur,
+							Comparator: "EQ", Units: "sha256", DurationMs: 0,
 							Detail: "NET core flashed and verified via nrfjprog --verify",
 						})
 					} else {
@@ -133,7 +133,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 						nc.AddResult(station.TestResult{
 							TestID: "flash_net_core", Verdict: "FAIL",
 							Measured: "failed", LowerLimit: netHash, UpperLimit: netHash,
-							Comparator: "EQ", Units: "sha256", DurationMs: flashDur,
+							Comparator: "EQ", Units: "sha256", DurationMs: 0,
 							Detail: flashErr.Error(),
 						})
 					}
