@@ -30,8 +30,9 @@ type Programmer interface {
 }
 
 type FlashOpts struct {
-	Recover      bool
-	PreserveUICR bool
+	Recover        bool
+	PreserveUICR   bool
+	ForceChiperase bool // skip UICR auto-detect, use chip erase (pipeline mode)
 }
 
 // DUTIdentifier reads device identity from hardware.

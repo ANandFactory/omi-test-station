@@ -53,7 +53,7 @@ func (j *JLinkProgrammer) IsOpen() bool { return j.open }
 func (j *JLinkProgrammer) ProbeSerial() string { return j.serial }
 
 func (j *JLinkProgrammer) Flash(appHex, netHex string, opts FlashOpts) error {
-	return FlashDevice(j.serial, appHex, netHex, opts.Recover, opts.PreserveUICR)
+	return FlashDevice(j.serial, appHex, netHex, opts)
 }
 
 func (j *JLinkProgrammer) Recover(coproc string) error {

@@ -89,17 +89,23 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 				Name: "Flash Golden Firmware",
 				Run: func(nc *station.NodeCtx) {
 					fmt.Printf("Flashing golden production firmware...\n")
-					flashArgs := []string{"--preserve-uicr", "--no-recover"}
-					if st.ctx.JLink != "" {
-						flashArgs = append(flashArgs, "--jlink", st.ctx.JLink)
+					t0 := time.Now()
+					fwSizeKB := len(st.info.AppHex)/1024 + len(st.info.NetHex)/1024
+					var flashErr error
+
+					if st.ctx.Pipeline && !st.ctx.PreserveUICR && st.ctx.Instruments.Programmer != nil {
+						opts := station.FlashOpts{ForceChiperase: true}
+						flashErr = station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex, st.info.NetHex, opts)
+					} else {
+						flashArgs := []string{"--preserve-uicr", "--no-recover"}
+						if st.ctx.JLink != "" {
+							flashArgs = append(flashArgs, "--jlink", st.ctx.JLink)
+						}
+						flashErr = station.CmdFlash(flashArgs)
 					}
 
-					t0 := time.Now()
-					flashErr := station.CmdFlash(flashArgs)
 					flashDur := int(time.Since(t0).Milliseconds())
 					fmt.Println()
-
-					fwSizeKB := len(st.info.AppHex)/1024 + len(st.info.NetHex)/1024
 
 					if flashErr == nil {
 						nc.AddResult(station.TestResult{

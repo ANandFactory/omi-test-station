@@ -167,8 +167,10 @@ func FlashGoldenBase(workspace, runDir string, ctx *RunContext) error {
 	fmt.Printf("Flashing golden-base %s via %s...\n", ver, prog.Name())
 	t0 := time.Now()
 	opts := FlashOpts{Recover: true}
-	if ctx.PreserveUICR || ctx.Pipeline {
+	if ctx.PreserveUICR {
 		opts = FlashOpts{Recover: false, PreserveUICR: true}
+	} else if ctx.Pipeline {
+		opts = FlashOpts{ForceChiperase: true}
 	}
 	if err := prog.Flash(appHexPath, netHexPath, opts); err != nil {
 		dur := int(time.Since(t0).Milliseconds())

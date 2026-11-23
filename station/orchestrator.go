@@ -670,8 +670,10 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		}
 
 		// UICR end-of-phase gate: verify serial is present after every non-provision phase.
+		// Skip when pipeline uses chiperase — teardown restores UICR at the end.
 		// Skip when phase enables APPROTECT — J-Link can't read UICR, and Re-Provision handles it next.
-		if info.ID != "provision" && !info.CausesAPROTECT && err == nil && result != nil && result.Verdict() == "PASS" && ctx.JLink != "" {
+		skipMidGate := ctx.Pipeline && !ctx.PreserveUICR
+		if info.ID != "provision" && !info.CausesAPROTECT && !skipMidGate && err == nil && result != nil && result.Verdict() == "PASS" && ctx.JLink != "" {
 			gate := VerifyUICRGate(ctx.JLink, ctx.PipelineSerial)
 			result.Results = append(result.Results, gate)
 			if gate.Verdict == "FAIL" {
@@ -710,6 +712,37 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 				Error: fmt.Errorf("Skipped — %s failed", failedName),
 			})
 		}
+	}
+
+	// Pipeline teardown: restore UICR after chiperase wiped it during mid-pipeline flash.
+	// Only runs when all phases passed — a failed board doesn't ship.
+	if ctx.Pipeline && !ctx.PreserveUICR && allPass && ctx.PipelineSerial != "" && ctx.JLink != "" {
+		cleanupJLinkProcesses()
+		teardownStart := time.Now()
+		fmt.Printf("[teardown] UICR Restore\n")
+		fmt.Println(strings.Repeat("-", 40))
+		rpResults, rpErr := ReProvision(ctx.JLink, ctx.PipelineSerial)
+		rpRun := phaseRunResult{
+			Info:   PhaseInfo{ID: "teardown", Name: "UICR Restore", Stage: "teardown"},
+			Result: &PhaseResult{Results: rpResults, Meta: map[string]string{}},
+		}
+		if rpErr != nil {
+			allPass = false
+			rpRun.Error = rpErr
+			fmt.Printf("  UICR Restore FAILED: %v\n\n", rpErr)
+		} else {
+			gate := VerifyUICRGate(ctx.JLink, ctx.PipelineSerial)
+			rpRun.Result.Results = append(rpRun.Result.Results, gate)
+			if gate.Verdict == "FAIL" {
+				allPass = false
+				rpRun.Error = fmt.Errorf("UICR gate: %s", gate.Detail)
+				fmt.Printf("  UICR shipping gate FAILED: %s\n\n", gate.Detail)
+			} else {
+				fmt.Printf("  UICR restored and verified — device ready to ship\n\n")
+			}
+		}
+		rpRun.Duration = time.Since(teardownStart)
+		runs = append(runs, rpRun)
 	}
 
 	elapsed := time.Since(start)

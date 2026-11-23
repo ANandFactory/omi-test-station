@@ -104,8 +104,9 @@ func (ctx *RunContext) flashWithInstruments(app, net []byte) (TestResult, error)
 	fmt.Printf("Flashing firmware via %s...\n", ctx.Instruments.Programmer.Name())
 
 	opts := FlashOpts{
-		Recover:      !ctx.PreserveUICR,
-		PreserveUICR: ctx.PreserveUICR,
+		Recover:        !ctx.PreserveUICR,
+		PreserveUICR:   ctx.PreserveUICR,
+		ForceChiperase: ctx.Pipeline && !ctx.PreserveUICR,
 	}
 
 	t0 := time.Now()

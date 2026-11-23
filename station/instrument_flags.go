@@ -393,12 +393,26 @@ func (f *InstrumentFlags) BuildInstrumentSet(baud int) (*InstrumentSet, error) {
 	// Programmer + DUTIdentifier + UART (all tied to J-Link)
 	jlinkSerial := ""
 	switch f.Programmer.Backend {
-	case "jlink", "auto", "":
+	case "nrfutil":
+		jlinkSerial = f.Programmer.Address
+		if jlinkSerial == "" && f.Programmer.Transport != "" {
+			jlinkSerial = f.Programmer.Transport
+		}
+		set.Programmer = NewNrfutilProgrammer(jlinkSerial)
+		set.DUTIdentifier = NewJLinkDUTIdentifier(jlinkSerial)
+	case "nrfjprog":
 		jlinkSerial = f.Programmer.Address
 		if jlinkSerial == "" && f.Programmer.Transport != "" {
 			jlinkSerial = f.Programmer.Transport
 		}
 		set.Programmer = NewJLinkProgrammer(jlinkSerial)
+		set.DUTIdentifier = NewJLinkDUTIdentifier(jlinkSerial)
+	case "jlink", "auto", "":
+		jlinkSerial = f.Programmer.Address
+		if jlinkSerial == "" && f.Programmer.Transport != "" {
+			jlinkSerial = f.Programmer.Transport
+		}
+		set.Programmer = NewNrfutilProgrammer(jlinkSerial)
 		set.DUTIdentifier = NewJLinkDUTIdentifier(jlinkSerial)
 	default:
 		return nil, fmt.Errorf("unknown programmer backend: %q", f.Programmer.Backend)

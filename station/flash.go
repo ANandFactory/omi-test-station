@@ -41,7 +41,10 @@ func CmdFlash(args []string) error {
 	appHexPath := filepath.Join(tmpDir, "merged.hex")
 	netHexPath := filepath.Join(tmpDir, "merged_CPUNET.hex")
 
-	return FlashDevice(serial, appHexPath, netHexPath, !*noRecover, *preserveUICR)
+	return FlashDevice(serial, appHexPath, netHexPath, FlashOpts{
+		Recover:      !*noRecover,
+		PreserveUICR: *preserveUICR,
+	})
 }
 
 func CheckNrfjprog() error {
@@ -102,7 +105,7 @@ func KillJLink() {
 	time.Sleep(100 * time.Millisecond)
 }
 
-func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserveUICR ...bool) error {
+func FlashDevice(serial, appHexPath, netHexPath string, opts FlashOpts) error {
 	phase := ActivePhase()
 	fmt.Printf("=== Flash nRF5340 (%s firmware) ===\n", phase.Name)
 	fmt.Printf("  J-Link:  %s\n", serial)
@@ -117,8 +120,9 @@ func FlashDevice(serial, appHexPath, netHexPath string, doRecover bool, preserve
 		hasNetHex = true
 	}
 
-	preserve := len(preserveUICR) > 0 && preserveUICR[0]
-	if !preserve && doRecover {
+	doRecover := opts.Recover
+	preserve := opts.PreserveUICR
+	if !opts.ForceChiperase && !preserve && doRecover {
 		if provisioned := hasUICRCache(serial); provisioned {
 			fmt.Println("  Device has provisioned serial in UICR — auto-switching to --sectorerase")
 			preserve = true
