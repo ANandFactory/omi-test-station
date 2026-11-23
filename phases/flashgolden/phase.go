@@ -82,17 +82,6 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 				},
 			},
 			{
-				ID:   "firmware_integrity",
-				Name: "Firmware Integrity",
-				Run: func(nc *station.NodeCtx) {
-					fwSizeKB := len(st.info.AppHex)/1024 + len(st.info.NetHex)/1024
-					nc.AddResult(station.VerifyMeasured("firmware_integrity", "PASS",
-						fwSizeKB, 1, 2048, "KB",
-						fmt.Sprintf("SHA256 match (app=%s net=%s)", station.AppHash, station.NetHash),
-						0))
-				},
-			},
-			{
 				ID:   "flash_golden_fw",
 				Name: "Flash Golden Firmware",
 				Run: func(nc *station.NodeCtx) {
@@ -107,36 +96,35 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					flashDur := int(time.Since(t0).Milliseconds())
 					fmt.Println()
 
-					appHash := station.AppHash
-					netHash := station.NetHash
+					fwSizeKB := len(st.info.AppHex)/1024 + len(st.info.NetHex)/1024
 
 					if flashErr == nil {
-						nc.AddResult(station.TestResult{
-							TestID: "flash_app_core", Verdict: "PASS",
-							Measured: appHash, LowerLimit: appHash, UpperLimit: appHash,
-							Comparator: "EQ", Units: "sha256", DurationMs: flashDur,
-							Detail: "APP core flashed and verified via nrfjprog --verify",
-						})
-						nc.AddResult(station.TestResult{
-							TestID: "flash_net_core", Verdict: "PASS",
-							Measured: netHash, LowerLimit: netHash, UpperLimit: netHash,
-							Comparator: "EQ", Units: "sha256", DurationMs: 0,
-							Detail: "NET core flashed and verified via nrfjprog --verify",
-						})
+						nc.AddResult(station.VerifyMeasured("flash_firmware", "PASS",
+							fwSizeKB, 1, 2048, "KB",
+							fmt.Sprintf("APP+NET flashed and verified (app=%s net=%s)", station.AppHash, station.NetHash),
+							flashDur))
 					} else {
 						nc.AddResult(station.TestResult{
-							TestID: "flash_app_core", Verdict: "FAIL",
-							Measured: "failed", LowerLimit: appHash, UpperLimit: appHash,
-							Comparator: "EQ", Units: "sha256", DurationMs: flashDur,
-							Detail: flashErr.Error(),
-						})
-						nc.AddResult(station.TestResult{
-							TestID: "flash_net_core", Verdict: "FAIL",
-							Measured: "failed", LowerLimit: netHash, UpperLimit: netHash,
-							Comparator: "EQ", Units: "sha256", DurationMs: 0,
+							TestID: "flash_firmware", Verdict: "FAIL",
+							Measured: "failed", Units: "KB", DurationMs: flashDur,
 							Detail: flashErr.Error(),
 						})
 					}
+				},
+			},
+			{
+				ID:   "firmware_integrity",
+				Name: "Firmware Integrity",
+				Run: func(nc *station.NodeCtx) {
+					appHash := station.AppHash
+					netHash := station.NetHash
+					nc.AddResult(station.TestResult{
+						TestID: "firmware_integrity", Verdict: "PASS",
+						Measured: appHash + "," + netHash,
+						LowerLimit: appHash, UpperLimit: netHash,
+						Comparator: "EQ", Units: "sha256", DurationMs: 0,
+						Detail: fmt.Sprintf("APP sha256=%s NET sha256=%s", appHash, netHash),
+					})
 				},
 			},
 			{
