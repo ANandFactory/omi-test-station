@@ -11,7 +11,7 @@
 #   3. After verifying the report, publish to manufacturers:
 #      make promote PHASE=mfg                     Publish the draft release
 #
-# Phases: fct, rf, acoustic, slt, system, flash-golden, mfg (full pipeline)
+# Phases: fct, rf, acoustic, slt, system, flash-golden, mfg (full pipeline), mfg-fast (provision+fct+flash-golden)
 
 CONFIG_FILE  := $(firstword $(wildcard config.yaml) config.yaml.example)
 GOMOD        := omi-test-station
@@ -115,12 +115,12 @@ ldflags_for = $(BASE_LDFLAGS) \
         companion-build companion-embed \
         local-build local-run local-build-all local-run-all local-doctor \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
-        build-mfg build-all \
+        build-mfg build-mfg-fast build-all \
         run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden run-all \
         embed-system-firmware update-golden-fw \
         platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
-        platform-anf-package-flash-golden platform-anf-package-mfg \
+        platform-anf-package-flash-golden platform-anf-package-mfg platform-anf-package-mfg-fast \
         firmware-build-fct firmware-build-rf firmware-build-acoustic firmware-build-slt firmware-build-all \
         _deploy-push _deploy-release _deploy-build _deploy-download _deploy-run
 
@@ -372,7 +372,13 @@ build-mfg:
 		-o $(BUILDDIR)/omi-mfg$(HWREV_SUFFIX) ./cmd/mfg/
 	@echo "Built: $(BUILDDIR)/omi-mfg$(HWREV_SUFFIX) (v$(call phase_ver,mfg))"
 
-build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-mfg
+build-mfg-fast:
+	@mkdir -p $(BUILDDIR)
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,mfg-fast)" \
+		-o $(BUILDDIR)/omi-mfg-fast$(HWREV_SUFFIX) ./cmd/mfg-fast/
+	@echo "Built: $(BUILDDIR)/omi-mfg-fast$(HWREV_SUFFIX) (v$(call phase_ver,mfg-fast))"
+
+build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-mfg build-mfg-fast
 	@echo ""
 	@echo "All binaries:"
 	@ls -lh $(BUILDDIR)/omi-*
@@ -669,6 +675,9 @@ platform-anf-package-flash-golden:
 platform-anf-package-mfg:
 	$(call package_phase,./cmd/mfg,omi-mfg$(HWREV_SUFFIX),mfg)
 
+platform-anf-package-mfg-fast:
+	$(call package_phase,./cmd/mfg-fast,omi-mfg-fast$(HWREV_SUFFIX),mfg-fast)
+
 # ============================================================================
 #  Build config sync
 # ============================================================================
@@ -699,6 +708,11 @@ programs-sync:
 	if [ -n "$$pid" ]; then \
 		echo "  mfg ($$pid):"; \
 		_sync "$$pid" "make platform-anf-package-mfg BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
+	fi; \
+	pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('mfg-fast',''))" 2>/dev/null); \
+	if [ -n "$$pid" ]; then \
+		echo "  mfg-fast ($$pid):"; \
+		_sync "$$pid" "make platform-anf-package-mfg-fast BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
 	fi; \
 	echo "  Done."
 
