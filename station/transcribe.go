@@ -31,9 +31,6 @@ func CmdTranscribe(args []string) error {
 
 	programID := ANFProgramID
 	if programID == "" {
-		programID = ProgramIDForPhase("system")
-	}
-	if programID == "" {
 		return fmt.Errorf("program ID not configured (set ANF_PROGRAM_ID or platform.programs.system in config.yaml)")
 	}
 

@@ -303,7 +303,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 						ProductID:    station.ANFProductID,
 						PersistentID: st.chipUID,
 						RevisionID:   station.ANFRevisionID,
-						ProgramID:    station.ProgramIDForPhase("provision"),
+						ProgramID:    station.ANFProgramID,
 						HardwareIDs:  hwIDs,
 					}
 

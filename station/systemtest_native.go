@@ -1830,9 +1830,6 @@ func transcribeWAV(wavPath string) string {
 
 	programID := ANFProgramID
 	if programID == "" {
-		programID = ProgramIDForPhase("system")
-	}
-	if programID == "" {
 		fmt.Println("  transcribe: program ID not configured")
 		return ""
 	}

@@ -49,14 +49,6 @@ func EffectiveBaseURL() string {
 	return anf.DefaultBaseURL
 }
 
-// ProgramIDForPhase returns the program ID for a specific phase (e.g. "provision", "fct").
-// It checks config.yaml platform.programs.<phase> first, then falls back to the global ANFProgramID.
-func ProgramIDForPhase(phase string) string {
-	if id := viper.GetString("platform.programs." + phase); id != "" {
-		return id
-	}
-	return ANFProgramID
-}
 
 func Platform() *anf.Client {
 	platformOnce.Do(func() {
