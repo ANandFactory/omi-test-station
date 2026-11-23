@@ -75,7 +75,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 				Run: func(nc *station.NodeCtx) {
 					station.SetFirmware(st.info.AppHex, st.info.NetHex)
 					fwSizeKB := len(st.info.AppHex)/1024 + len(st.info.NetHex)/1024
-					nc.AddResult(station.VerifyMeasured("golden_manifest", "PASS",
+					nc.AddResult(station.SetupMeasured("golden_manifest", "PASS",
 						fwSizeKB, 1, 2048, "KB",
 						fmt.Sprintf("v%s, APP=%dKB NET=%dKB", station.GoldenFirmwareVersion(), len(st.info.AppHex)/1024, len(st.info.NetHex)/1024),
 						0))
@@ -99,15 +99,20 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					fwSizeKB := len(st.info.AppHex)/1024 + len(st.info.NetHex)/1024
 
 					if flashErr == nil {
-						nc.AddResult(station.VerifyMeasured("flash_firmware", "PASS",
-							fwSizeKB, 1, 2048, "KB",
-							fmt.Sprintf("APP+NET flashed and verified (app=%s net=%s)", station.AppHash, station.NetHash),
-							flashDur))
+						nc.AddResult(station.TestResult{
+							TestID: "flash_firmware", Verdict: "PASS",
+							Measured:   fwSizeKB,
+							LowerLimit: 1, UpperLimit: 2048,
+							Comparator: "GELE", Units: "KB", DurationMs: flashDur,
+							Detail: fmt.Sprintf("APP+NET flashed and verified (app=%s net=%s)", station.AppHash, station.NetHash),
+							Group:  "Flash",
+						})
 					} else {
 						nc.AddResult(station.TestResult{
 							TestID: "flash_firmware", Verdict: "FAIL",
 							Measured: "failed", Units: "KB", DurationMs: flashDur,
 							Detail: flashErr.Error(),
+							Group:  "Flash",
 						})
 					}
 				},
@@ -118,13 +123,10 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 				Run: func(nc *station.NodeCtx) {
 					appHash := station.AppHash
 					netHash := station.NetHash
-					nc.AddResult(station.TestResult{
-						TestID: "firmware_integrity", Verdict: "PASS",
-						Measured: appHash + "," + netHash,
-						LowerLimit: appHash, UpperLimit: netHash,
-						Comparator: "EQ", Units: "sha256", DurationMs: 0,
-						Detail: fmt.Sprintf("APP sha256=%s NET sha256=%s", appHash, netHash),
-					})
+					nc.AddResult(station.VerifyMeasured("firmware_integrity", "PASS",
+						fmt.Sprintf("%s,%s", appHash, netHash), appHash, netHash, "sha256",
+						fmt.Sprintf("APP sha256=%s NET sha256=%s", appHash, netHash),
+						0))
 				},
 			},
 			{
@@ -136,17 +138,11 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					postFlashSerial := station.ReadUICRSerial(st.ctx.JLink)
 					uicrMs := int(time.Since(t0).Milliseconds())
 					if postFlashSerial != "" {
-						nc.AddResult(station.TestResult{
-							TestID: "uicr_cache", Verdict: "PASS",
-							Measured: postFlashSerial, Units: "serial", DurationMs: uicrMs,
-							Detail: "UICR serial cache intact after golden flash",
-						})
+						nc.AddResult(station.VerifyResult("uicr_cache", "PASS",
+							"UICR serial cache intact after golden flash", uicrMs))
 					} else {
-						nc.AddResult(station.TestResult{
-							TestID: "uicr_cache", Verdict: "PASS",
-							Measured: "empty", Units: "serial", DurationMs: uicrMs,
-							Detail: "UICR cache empty (identity preserved in platform DB)",
-						})
+						nc.AddResult(station.VerifyResult("uicr_cache", "PASS",
+							"UICR cache empty (identity preserved in platform DB)", uicrMs))
 					}
 				},
 			},
@@ -174,7 +170,7 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 	result := &station.PhaseResult{
 		Results:    nc.Results,
 		Meta:       nc.Meta,
-		GroupOrder: []string{"Setup", "Verify", "Tests"},
+		GroupOrder: []string{"Setup", "Flash", "Verify"},
 	}
 
 	var err error
