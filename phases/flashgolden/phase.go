@@ -152,7 +152,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					if serial == "" {
 						// Standalone mode — check if UICR survived
 						t0 := time.Now()
-						postFlashSerial := station.ReadUICRSerial(st.ctx.JLink)
+						postFlashSerial := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
 						ms := int(time.Since(t0).Milliseconds())
 						if postFlashSerial != "" {
 							nc.AddResult(station.TestResult{
@@ -173,7 +173,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					// Pipeline mode — restore UICR serial + board_rev
 					t0 := time.Now()
 					fmt.Printf("  Restoring UICR serial: %s\n", serial)
-					if err := station.WriteUICRSerial(st.ctx.JLink, serial); err != nil {
+					if err := station.WriteUICRSerialViaInstrument(st.ctx.Instruments.Programmer, serial); err != nil {
 						nc.AddResult(station.TestResult{
 							TestID: "uicr_write", Verdict: "FAIL",
 							DurationMs: int(time.Since(t0).Milliseconds()),
@@ -182,7 +182,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 						return
 					}
 
-					readback := station.ReadUICRSerial(st.ctx.JLink)
+					readback := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
 					if readback != serial {
 						nc.AddResult(station.TestResult{
 							TestID: "uicr_write", Verdict: "FAIL",
@@ -203,7 +203,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 
 					if station.BoardRev != "" {
 						fmt.Printf("  Restoring UICR board rev: %s\n", station.BoardRev)
-						if err := station.WriteUICRBoardRev(st.ctx.JLink, station.BoardRev); err != nil {
+						if err := station.WriteUICRBoardRevViaInstrument(st.ctx.Instruments.Programmer, station.BoardRev); err != nil {
 							nc.AddResult(station.TestResult{
 								TestID: "uicr_board_rev", Verdict: "FAIL",
 								Detail: fmt.Sprintf("UICR board_rev write failed: %v", err),
@@ -225,12 +225,12 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 				Run: func(nc *station.NodeCtx) {
 					if st.ctx.PipelineSerial == "" {
 						nc.AddResult(station.TestResult{
-							TestID: "shipping_gate", Verdict: "SKIP",
+							TestID: "shipping_gate", Verdict: "SKIP", Optional: true,
 							Detail: "Standalone mode — no pipeline serial to verify",
 						})
 						return
 					}
-					gate := station.VerifyUICRGate(st.ctx.JLink, st.ctx.PipelineSerial)
+					gate := station.VerifyUICRGateViaInstrument(st.ctx.Instruments.Programmer, st.ctx.PipelineSerial)
 					gate.TestID = "shipping_gate"
 					nc.AddResult(gate)
 				},

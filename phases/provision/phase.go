@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
-	"strings"
 	"time"
 
 	anf "anandfactory/sdk"
@@ -77,6 +76,7 @@ func (p *provisionPhase) Doctor() {
 type provisionState struct {
 	ctx              *station.RunContext
 	jlink            string
+	prog             station.Programmer
 	existingSerial   string
 	existingBoardRev string
 	chipUID          string
@@ -102,9 +102,10 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			if st.jlink == "" {
 				return fmt.Errorf("no J-Link probe detected")
 			}
+			st.prog = st.ctx.Instruments.Programmer
 
-			st.existingSerial = station.ReadUICRSerial(st.jlink)
-			st.existingBoardRev = station.ReadUICRBoardRev(st.jlink)
+			st.existingSerial = station.ReadUICRSerialViaInstrument(st.prog)
+			st.existingBoardRev = station.ReadUICRBoardRevViaInstrument(st.prog)
 			return nil
 		},
 		Teardown: func(nc *station.NodeCtx) {
@@ -146,12 +147,11 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 				Run: func(nc *station.NodeCtx) {
 					t0 := time.Now()
 					fmt.Println("Recovering application core...")
-					out, err := station.RunNrfjprog("--recover", "--coprocessor", "CP_APPLICATION", "-f", "NRF53", "--snr", st.jlink)
-					station.KillJLink()
+					err := st.prog.Recover("CP_APPLICATION")
 					if err != nil {
 						nc.AddResult(station.TestResult{
 							TestID: "recover", Verdict: "FAIL", Group: "Tests",
-							Detail: fmt.Sprintf("App core recover failed: %s", strings.TrimSpace(out)),
+							Detail: fmt.Sprintf("App core recover failed: %v", err),
 						})
 						return
 					}
@@ -170,20 +170,19 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 				ID:   "disable_approtect",
 				Name: "Disable APPROTECT",
 				Run: func(nc *station.NodeCtx) {
-					if err := station.DisableSecureAPProtect(st.jlink); err != nil {
-						nc.AddResult(station.TestResult{
-							TestID: "disable_approtect", Verdict: "FAIL", Group: "Tests",
-							Detail: fmt.Sprintf("SECUREAPPROTECT disable failed: %v", err),
-						})
-						return
+					for _, addr := range []uint32{0x50004000, 0x50004004} {
+						if err := st.prog.WriteMemory(addr, 0x50FA50FA); err != nil {
+							nc.AddResult(station.TestResult{
+								TestID: "disable_approtect", Verdict: "FAIL", Group: "Tests",
+								Detail: fmt.Sprintf("SECUREAPPROTECT disable at 0x%08X failed: %v", addr, err),
+							})
+							return
+						}
 					}
-
-					station.RunNrfjprog("--memwr", "0x00FF8000", "--val", "0x50FA50FA", "-f", "NRF53", "--snr", st.jlink)
-					station.KillJLink()
-					station.RunNrfjprog("--memwr", "0x00FF8004", "--val", "0x50FA50FA", "-f", "NRF53", "--snr", st.jlink)
-					station.KillJLink()
-					station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.jlink)
-					station.KillJLink()
+					for _, addr := range []uint32{0x00FF8000, 0x00FF8004} {
+						st.prog.WriteMemory(addr, 0x50FA50FA)
+					}
+					st.prog.Reset()
 					time.Sleep(1 * time.Second)
 				},
 			},
@@ -194,7 +193,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 				Name: "Read Chip UID",
 				Run: func(nc *station.NodeCtx) {
 					t0 := time.Now()
-					st.chipUID = station.ReadChipUID(st.jlink)
+					st.chipUID = station.ReadChipUIDViaInstrument(st.prog)
 					uidMs := int(time.Since(t0).Milliseconds())
 					if st.chipUID == "" {
 						nc.AddResult(station.TestResult{
@@ -220,8 +219,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 				Name: "Read FICR Info",
 				Run: func(nc *station.NodeCtx) {
 					t0 := time.Now()
-					st.ficrInfo = station.ReadFICRInfo(st.jlink)
-					st.ficrInfo.ChipUID = st.chipUID
+					st.ficrInfo = station.ReadFICRInfoViaInstrument(st.prog)
 					if st.existingSerial != "" {
 						st.ficrInfo.Serial = st.existingSerial
 					}
@@ -358,7 +356,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 				Name: "Write Serial",
 				Run: func(nc *station.NodeCtx) {
 					t0 := time.Now()
-					if err := station.WriteUICRSerial(st.jlink, st.serial); err != nil {
+					if err := station.WriteUICRSerialViaInstrument(st.prog, st.serial); err != nil {
 						writeMs := int(time.Since(t0).Milliseconds())
 						nc.AddResult(station.TestResult{
 							TestID: "write_serial", Verdict: "FAIL", Group: "Tests",
@@ -383,7 +381,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 				Name: "Verify Serial",
 				Run: func(nc *station.NodeCtx) {
 					t0 := time.Now()
-					readback := station.ReadUICRSerial(st.jlink)
+					readback := station.ReadUICRSerialViaInstrument(st.prog)
 					verifyMs := int(time.Since(t0).Milliseconds())
 					if readback != st.serial {
 						nc.AddResult(station.TestResult{
@@ -417,7 +415,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 					}
 
 					t0 := time.Now()
-					if err := station.WriteUICRBoardRev(st.jlink, station.BoardRev); err != nil {
+					if err := station.WriteUICRBoardRevViaInstrument(st.prog, station.BoardRev); err != nil {
 						revMs := int(time.Since(t0).Milliseconds())
 						nc.AddResult(station.TestResult{
 							TestID: "write_board_rev", Verdict: "FAIL", Group: "Tests",
@@ -428,7 +426,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 					}
 					revMs := int(time.Since(t0).Milliseconds())
 
-					revReadback := station.ReadUICRBoardRev(st.jlink)
+					revReadback := station.ReadUICRBoardRevViaInstrument(st.prog)
 					if revReadback != station.BoardRev {
 						nc.AddResult(station.TestResult{
 							TestID: "write_board_rev", Verdict: "FAIL", Group: "Tests",

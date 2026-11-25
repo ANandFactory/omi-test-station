@@ -2,6 +2,7 @@ package station
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -114,7 +115,7 @@ func (n *NrfutilProgrammer) Flash(appHex, netHex string, opts FlashOpts) error {
 			if strings.Contains(out, "Timed out") || strings.Contains(out, "Cannot connect") {
 				fmt.Printf("  %s: probe timeout — recovering J-Link and retrying...\n", t.label)
 				KillJLink()
-				RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", "CP_APPLICATION", "--snr", n.serial)
+				n.Recover("CP_APPLICATION")
 				KillJLink()
 				time.Sleep(2 * time.Second)
 				out, err = RunNrfutil(args...)
@@ -191,21 +192,66 @@ func (n *NrfutilProgrammer) Verify(hexPath, coproc string) error {
 	return nil
 }
 
-// ReadMemory and WriteMemory fall back to nrfjprog — nrfutil doesn't support memrd/memwr.
 func (n *NrfutilProgrammer) ReadMemory(addr uint32, size int) ([]byte, error) {
-	out, err := RunNrfjprog("--memrd", fmt.Sprintf("0x%08X", addr), "--n", fmt.Sprintf("%d", size), "-f", "NRF53", "--snr", n.serial)
-	KillJLink()
+	out, err := RunNrfutil("device", "read",
+		"--address", fmt.Sprintf("0x%08X", addr),
+		"--bytes", fmt.Sprintf("%d", size),
+		"--direct",
+		"--serial-number", n.serial,
+		"--json")
 	if err != nil {
-		return nil, fmt.Errorf("memrd 0x%08X: %w", addr, err)
+		return nil, fmt.Errorf("nrfutil read 0x%08X: %w\nOutput: %s", addr, err, out)
 	}
-	return parseMemrdOutput(out), nil
+	return parseNrfutilReadOutput(out), nil
 }
 
 func (n *NrfutilProgrammer) WriteMemory(addr uint32, val uint32) error {
-	out, err := RunNrfjprog("--memwr", fmt.Sprintf("0x%08X", addr), "--val", fmt.Sprintf("0x%08X", val), "-f", "NRF53", "--snr", n.serial)
-	KillJLink()
+	args := []string{"device", "write",
+		"--address", fmt.Sprintf("0x%08X", addr),
+		"--value", fmt.Sprintf("0x%08X", val),
+		"--serial-number", n.serial}
+	// Peripheral registers (>= 0x40000000) need --direct; UICR/flash need NVMC setup
+	if addr >= 0x40000000 {
+		args = append(args, "--direct")
+	}
+	out, err := RunNrfutil(args...)
 	if err != nil {
-		return fmt.Errorf("memwr 0x%08X: %w\nOutput: %s", addr, err, out)
+		return fmt.Errorf("nrfutil write 0x%08X: %w\nOutput: %s", addr, err, out)
+	}
+	return nil
+}
+
+func parseNrfutilReadOutput(out string) []byte {
+	type memBlock struct {
+		Values []byte `json:"values"`
+	}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.Contains(line, "memoryData") {
+			continue
+		}
+		// task_end: {"data":{"data":{"memoryData":[...]}}}
+		var taskEnd struct {
+			Data struct {
+				Data struct {
+					MemoryData []memBlock `json:"memoryData"`
+				} `json:"data"`
+			} `json:"data"`
+		}
+		if json.Unmarshal([]byte(line), &taskEnd) == nil && len(taskEnd.Data.Data.MemoryData) > 0 {
+			return taskEnd.Data.Data.MemoryData[0].Values
+		}
+		// info: {"data":{"devices":[{"memoryData":[...]}]}}
+		var info struct {
+			Data struct {
+				Devices []struct {
+					MemoryData []memBlock `json:"memoryData"`
+				} `json:"devices"`
+			} `json:"data"`
+		}
+		if json.Unmarshal([]byte(line), &info) == nil && len(info.Data.Devices) > 0 && len(info.Data.Devices[0].MemoryData) > 0 {
+			return info.Data.Devices[0].MemoryData[0].Values
+		}
 	}
 	return nil
 }

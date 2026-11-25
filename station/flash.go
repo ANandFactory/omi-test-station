@@ -507,6 +507,173 @@ func WriteUICRSerial(jlinkSerial, serialStr string) error {
 	return nil
 }
 
+// Programmer-based UICR/FICR functions — route through instrument (nrfutil native).
+// These replace the jlinkSerial-based helpers when an instrument is available.
+
+func ReadChipUIDViaInstrument(prog Programmer) string {
+	raw, err := prog.ReadMemory(0x00FF0204, 8)
+	if err != nil || len(raw) < 8 {
+		return ""
+	}
+	return fmt.Sprintf("%x", raw)
+}
+
+func ReadFICRInfoViaInstrument(prog Programmer) HardwareIDs {
+	result := HardwareIDs{}
+	raw, err := prog.ReadMemory(0x00FF0200, 32)
+	if err == nil && len(raw) >= 32 {
+		part := uint32(raw[12]) | uint32(raw[13])<<8 | uint32(raw[14])<<16 | uint32(raw[15])<<24
+		variantRaw := uint32(raw[16]) | uint32(raw[17])<<8 | uint32(raw[18])<<16 | uint32(raw[19])<<24
+		pkg := uint32(raw[20]) | uint32(raw[21])<<8 | uint32(raw[22])<<16 | uint32(raw[23])<<24
+		ramKB := uint32(raw[24]) | uint32(raw[25])<<8 | uint32(raw[26])<<16 | uint32(raw[27])<<24
+		flashKB := uint32(raw[28]) | uint32(raw[29])<<8 | uint32(raw[30])<<16 | uint32(raw[31])<<24
+		result.FICRPart = fmt.Sprintf("0x%04X", part)
+		vBytes := []byte{byte(variantRaw >> 24), byte(variantRaw >> 16), byte(variantRaw >> 8), byte(variantRaw)}
+		result.FICRVariant = strings.TrimRight(string(vBytes), "\x00")
+		result.FICRPackage = fmt.Sprintf("0x%04X", pkg)
+		result.RAMKB = int(ramKB)
+		result.FlashKB = int(flashKB)
+	}
+	btRaw, err := prog.ReadMemory(0x00FF00A4, 8)
+	if err == nil && len(btRaw) >= 8 {
+		a0 := uint32(btRaw[0]) | uint32(btRaw[1])<<8 | uint32(btRaw[2])<<16 | uint32(btRaw[3])<<24
+		a1 := uint32(btRaw[4]) | uint32(btRaw[5])<<8 | uint32(btRaw[6])<<16 | uint32(btRaw[7])<<24
+		if !(a0 == 0xFFFFFFFF && a1 == 0xFFFFFFFF) {
+			bt48 := (uint64(a1&0xFFFF) << 32) | uint64(a0)
+			result.BTAddr = fmt.Sprintf("%02X:%02X:%02X:%02X:%02X:%02X",
+				byte(bt48>>40), byte(bt48>>32), byte(bt48>>24),
+				byte(bt48>>16), byte(bt48>>8), byte(bt48))
+		}
+	}
+	result.ChipUID = ReadChipUIDViaInstrument(prog)
+	return result
+}
+
+func readUICRBlockViaInstrument(prog Programmer) []byte {
+	raw, err := prog.ReadMemory(0x00FF8200, 48)
+	if err != nil {
+		return nil
+	}
+	return raw
+}
+
+func ReadUICRSerialViaInstrument(prog Programmer) string {
+	raw := readUICRBlockViaInstrument(prog)
+	if len(raw) < 32 {
+		return ""
+	}
+	magic := uint32(raw[0]) | uint32(raw[1])<<8 | uint32(raw[2])<<16 | uint32(raw[3])<<24
+	if magic != 0x4F4D4931 {
+		return ""
+	}
+	length := uint32(raw[4]) | uint32(raw[5])<<8 | uint32(raw[6])<<16 | uint32(raw[7])<<24
+	if length == 0 || length > 24 {
+		return ""
+	}
+	return string(raw[8 : 8+length])
+}
+
+func ReadUICRBoardRevViaInstrument(prog Programmer) string {
+	raw := readUICRBlockViaInstrument(prog)
+	if len(raw) < 48 {
+		return ""
+	}
+	magic := uint32(raw[0]) | uint32(raw[1])<<8 | uint32(raw[2])<<16 | uint32(raw[3])<<24
+	if magic != 0x4F4D4931 {
+		return ""
+	}
+	revLen := uint32(raw[32]) | uint32(raw[33])<<8 | uint32(raw[34])<<16 | uint32(raw[35])<<24
+	if revLen == 0 || revLen > 12 || revLen == 0xFFFFFFFF {
+		return ""
+	}
+	return string(raw[36 : 36+revLen])
+}
+
+func WriteUICRSerialViaInstrument(prog Programmer, serialStr string) error {
+	if err := prog.WriteMemory(0x00FF8200, 0x4F4D4931); err != nil {
+		return fmt.Errorf("write magic: %w", err)
+	}
+	if err := prog.WriteMemory(0x00FF8204, uint32(len(serialStr))); err != nil {
+		return fmt.Errorf("write length: %w", err)
+	}
+	data := []byte(serialStr)
+	for len(data)%4 != 0 {
+		data = append(data, 0)
+	}
+	for i := 0; i < len(data); i += 4 {
+		val := uint32(data[i]) | uint32(data[i+1])<<8 | uint32(data[i+2])<<16 | uint32(data[i+3])<<24
+		addr := uint32(0x00FF8208 + i)
+		if err := prog.WriteMemory(addr, val); err != nil {
+			return fmt.Errorf("write serial @0x%08X: %w", addr, err)
+		}
+	}
+	readback := ReadUICRSerialViaInstrument(prog)
+	if readback != serialStr {
+		return fmt.Errorf("verify failed: wrote %q, read back %q", serialStr, readback)
+	}
+	return nil
+}
+
+func WriteUICRBoardRevViaInstrument(prog Programmer, boardRev string) error {
+	if len(boardRev) > 12 {
+		return fmt.Errorf("board rev too long: %d bytes (max 12)", len(boardRev))
+	}
+	if err := prog.WriteMemory(0x00FF8220, uint32(len(boardRev))); err != nil {
+		return fmt.Errorf("write rev_len: %w", err)
+	}
+	data := []byte(boardRev)
+	for len(data)%4 != 0 {
+		data = append(data, 0)
+	}
+	for i := 0; i < len(data); i += 4 {
+		val := uint32(data[i]) | uint32(data[i+1])<<8 | uint32(data[i+2])<<16 | uint32(data[i+3])<<24
+		addr := uint32(0x00FF8224 + i)
+		if err := prog.WriteMemory(addr, val); err != nil {
+			return fmt.Errorf("write rev @0x%08X: %w", addr, err)
+		}
+	}
+	readback := ReadUICRBoardRevViaInstrument(prog)
+	if readback != boardRev {
+		return fmt.Errorf("verify failed: wrote %q, read back %q", boardRev, readback)
+	}
+	return nil
+}
+
+func HasUICRCacheViaInstrument(prog Programmer) bool {
+	raw, err := prog.ReadMemory(0x00FF8200, 4)
+	if err != nil || len(raw) < 4 {
+		return false
+	}
+	magic := uint32(raw[0]) | uint32(raw[1])<<8 | uint32(raw[2])<<16 | uint32(raw[3])<<24
+	return magic == 0x4F4D4931
+}
+
+func VerifyUICRGateViaInstrument(prog Programmer, expectedSerial string) TestResult {
+	actual := ReadUICRSerialViaInstrument(prog)
+	if actual == "" {
+		return TestResult{
+			TestID: "shipping_gate", Verdict: "FAIL",
+			Measured: "empty", LowerLimit: expectedSerial, UpperLimit: expectedSerial,
+			Comparator: "EQ", Units: "serial",
+			Detail: "UICR serial empty after golden flash",
+		}
+	}
+	if actual != expectedSerial {
+		return TestResult{
+			TestID: "shipping_gate", Verdict: "FAIL",
+			Measured: actual, LowerLimit: expectedSerial, UpperLimit: expectedSerial,
+			Comparator: "EQ", Units: "serial",
+			Detail: fmt.Sprintf("UICR serial mismatch: got %q, expected %q", actual, expectedSerial),
+		}
+	}
+	return TestResult{
+		TestID: "shipping_gate", Verdict: "PASS",
+		Measured: actual, LowerLimit: expectedSerial, UpperLimit: expectedSerial,
+		Comparator: "EQ", Units: "serial",
+		Detail: "Device ready to ship: UICR serial verified",
+	}
+}
+
 func parseHex32(s string) (uint32, error) {
 	s = strings.TrimPrefix(s, "0x")
 	s = strings.TrimPrefix(s, "0X")
