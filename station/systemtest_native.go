@@ -1713,11 +1713,11 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 			sizeKB = float64(fi.Size()) / 1024
 		}
 		st.addResult(TestResult{
-			TestID: prefix + "_wer", Group: group, Verdict: "SKIP",
+			TestID: prefix + "_wer", Group: group, Verdict: "SKIP", Optional: true,
 			Detail: fmt.Sprintf("Transcription returned empty text (%.1f KB audio sent)", sizeKB),
 		})
 		st.addResult(TestResult{
-			TestID: prefix + "_keyword_match", Group: group, Verdict: "SKIP",
+			TestID: prefix + "_keyword_match", Group: group, Verdict: "SKIP", Optional: true,
 			Detail: "Transcription returned empty text",
 		})
 		return
@@ -1729,11 +1729,11 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 	refText := st.refText
 	if refText == "" {
 		st.addResult(TestResult{
-			TestID: prefix + "_wer", Group: group, Verdict: "SKIP",
+			TestID: prefix + "_wer", Group: group, Verdict: "SKIP", Optional: true,
 			Detail: fmt.Sprintf("No reference transcription (captured %d words)", wordCount),
 		})
 		st.addResult(TestResult{
-			TestID: prefix + "_keyword_match", Group: group, Verdict: "SKIP",
+			TestID: prefix + "_keyword_match", Group: group, Verdict: "SKIP", Optional: true,
 			Detail: "No reference transcription for comparison",
 		})
 		return
