@@ -120,13 +120,12 @@ func FlashDevice(serial, appHexPath, netHexPath string, opts FlashOpts) error {
 		hasNetHex = true
 	}
 
-	doRecover := opts.Recover
+	doRecover := opts.Recover || opts.RecoverAPPROTECT
 	preserve := opts.PreserveUICR
-	if !opts.ForceChiperase && !preserve && doRecover {
+	if !preserve && !doRecover {
 		if provisioned := hasUICRCache(serial); provisioned {
 			fmt.Println("  Device has provisioned serial in UICR — auto-switching to --sectorerase")
 			preserve = true
-			doRecover = false
 		}
 	}
 

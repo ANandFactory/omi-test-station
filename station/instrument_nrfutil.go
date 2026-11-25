@@ -11,7 +11,7 @@ import (
 )
 
 // NrfutilProgrammer implements Programmer using nrfutil v9 + J-Link probe.
-// Uses ERASE_CTRL_AP mode for ~3.7x faster flash than nrfjprog sectorerase.
+// Uses ERASE_ALL (per-core erase). See docs/flash-erase-rules.md.
 type NrfutilProgrammer struct {
 	serial string
 	open   bool
@@ -64,17 +64,27 @@ func (n *NrfutilProgrammer) Flash(appHex, netHex string, opts FlashOpts) error {
 
 	KillJLink()
 
+	// Rule 2: recover before flash when APPROTECT is active (see docs/flash-erase-rules.md)
+	if opts.RecoverAPPROTECT {
+		fmt.Println("  Recovering device (unlocking APPROTECT)...")
+		if err := n.Recover("CP_APPLICATION"); err != nil {
+			return fmt.Errorf("recover APPROTECT: %w", err)
+		}
+		time.Sleep(2 * time.Second)
+	}
+
 	hasNetHex := false
 	if info, err := os.Stat(netHex); err == nil && info.Size() > 0 {
 		hasNetHex = true
 	}
 
-	eraseMode := "ERASE_CTRL_AP"
+	// Rule 1: always use ERASE_ALL (per-core erase). Never ERASE_CTRL_AP.
+	eraseMode := "ERASE_ALL"
 	if opts.PreserveUICR {
 		eraseMode = "ERASE_RANGES_TOUCHED_BY_FIRMWARE"
 		fmt.Println("  Using ERASE_RANGES_TOUCHED_BY_FIRMWARE (preserving UICR)")
 	} else {
-		fmt.Println("  Using ERASE_CTRL_AP (chip erase — fast)")
+		fmt.Println("  Using ERASE_ALL (per-core erase)")
 	}
 
 	type flashTarget struct {
@@ -115,14 +125,18 @@ func (n *NrfutilProgrammer) Flash(appHex, netHex string, opts FlashOpts) error {
 				KillJLink()
 				continue
 			}
-			if opts.PreserveUICR && strings.Contains(out, "ap-protection") {
-				fmt.Printf("  %s: APPROTECT blocks preserve mode. Falling back to CTRL_AP...\n", t.label)
-				args[len(args)-1] = "chip_erase_mode=ERASE_CTRL_AP,verify=VERIFY_READ"
+			if strings.Contains(out, "ap-protection") {
+				fmt.Printf("  %s: APPROTECT blocks flash — recovering and retrying...\n", t.label)
+				KillJLink()
+				if recErr := n.Recover("CP_APPLICATION"); recErr != nil {
+					return fmt.Errorf("flash %s (APPROTECT recover): %w", t.label, recErr)
+				}
+				time.Sleep(2 * time.Second)
 				out, err = RunNrfutil(args...)
 				if err != nil {
-					return fmt.Errorf("flash %s (fallback): %w\nOutput: %s", t.label, err, out)
+					return fmt.Errorf("flash %s (after APPROTECT recover): %w\nOutput: %s", t.label, err, out)
 				}
-				fmt.Printf("  %s: OK (via CTRL_AP fallback)\n", t.label)
+				fmt.Printf("  %s: Verified OK (after APPROTECT recover)\n", t.label)
 				KillJLink()
 				continue
 			}

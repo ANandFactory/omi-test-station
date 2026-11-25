@@ -2298,8 +2298,8 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 	pendingDetail := ""
 	if slot1Hash != "" {
 		fmt.Printf("  Slot 1 hash: %s\n", slot1Hash[:16])
-		fmt.Println("  [OTA] Marking slot 1 as confirmed (permanent swap)...")
-		_, err := mcumgrCmd(peerName, "image", "confirm", slot1Hash)
+		fmt.Println("  [OTA] Marking slot 1 as pending (test on next reboot)...")
+		_, err := mcumgrCmd(peerName, "image", "test", slot1Hash)
 		pendingOK = err == nil
 		if pendingOK {
 			pendingDetail = fmt.Sprintf("Slot 1 marked as pending (%dms)", time.Since(t0).Milliseconds())
@@ -2326,8 +2326,8 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 	// Step 5: Reset and wait for MCUboot swap + boot.
 	fmt.Println("  [OTA] Triggering MCUboot reset via mcumgr...")
 	mcumgrCmd(peerName, "reset")
-	fmt.Println("  Waiting 20s for MCUboot swap + reboot...")
-	time.Sleep(20 * time.Second)
+	fmt.Println("  Waiting 15s for MCUboot swap + reboot...")
+	time.Sleep(15 * time.Second)
 
 	// Step 6: Verify OTA via DIS version — this is the app-level check.
 	// Toggle Bluetooth first to clear CoreBluetooth GATT cache.
@@ -2339,12 +2339,26 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		exec.Command(blueutil, "--power", "1").Run()
 		time.Sleep(3 * time.Second)
 	}
-	fmt.Println("  [OTA] Reading DIS firmware revision...")
+	// Read DIS via Go BLE instrument — no Python bleak.
 	var disVer string
-	if deviceAddr != "" {
-		disVer = bleakReadDISVersionDirect(deviceAddr)
-	} else {
-		disVer = bleakReadDISVersion(peerName)
+	ble := ctx.Instruments.BLE
+	for attempt := 0; attempt < 3; attempt++ {
+		fmt.Printf("  [OTA] Reading DIS firmware revision (attempt %d/3)...\n", attempt+1)
+		if ble != nil {
+			disVer = readDISViaInstrument(ble, deviceAddr)
+		}
+		if disVer == cleanMock {
+			break
+		}
+		if attempt < 2 {
+			fmt.Printf("  DIS reads %q, expected %q — retrying after BLE toggle...\n", disVer, cleanMock)
+			if blueutil, err := exec.LookPath("blueutil"); err == nil {
+				exec.Command(blueutil, "--power", "0").Run()
+				time.Sleep(2 * time.Second)
+				exec.Command(blueutil, "--power", "1").Run()
+				time.Sleep(3 * time.Second)
+			}
+		}
 	}
 	dur = int(time.Since(t0).Milliseconds())
 	fmt.Printf("  DIS firmware revision: %s\n", disVer)
@@ -2465,57 +2479,43 @@ func parseMcumgrSlotHash(output string, slot int) string {
 	return ""
 }
 
-// bleakReadDISVersionDirect connects directly to a known device UUID (no scan).
-func bleakReadDISVersionDirect(deviceAddr string) string {
-	script := fmt.Sprintf(`
-import asyncio
-from bleak import BleakClient
-DIS_FW = '00002a26-0000-1000-8000-00805f9b34fb'
-async def go():
-    async with BleakClient(%q, timeout=15) as c:
-        v = await c.read_gatt_char(DIS_FW)
-        print(v.decode().strip())
-asyncio.run(go())
-`, deviceAddr)
-	out, err := exec.Command("python3", "-c", script).CombinedOutput()
-	if err != nil {
-		fmt.Printf("  bleak DIS direct read error: %v\n%s\n", err, out)
-		return ""
+// readDISViaInstrument scans for Omi device, connects, reads DIS firmware revision.
+func readDISViaInstrument(ble BLEHost, knownAddr string) string {
+	var addr string
+	if knownAddr != "" {
+		addr = knownAddr
+	} else {
+		devices, err := ble.Scan(context.Background(), 10)
+		if err != nil {
+			fmt.Printf("  BLE scan error: %v\n", err)
+			return ""
+		}
+		for _, d := range devices {
+			if strings.Contains(d.Name, "Omi") || strings.Contains(d.Name, "Friend") {
+				addr = d.Address
+				break
+			}
+		}
+		if addr == "" {
+			fmt.Println("  No Omi device found in BLE scan")
+			return ""
+		}
 	}
-	ver := strings.TrimSpace(string(out))
-	if ver != "" {
-		fmt.Printf("  DIS firmware revision: %s\n", ver)
-	}
-	return ver
-}
 
-func bleakReadDISVersion(deviceName string) string {
-	script := fmt.Sprintf(`
-import asyncio, sys
-from bleak import BleakScanner, BleakClient
-DIS_FW = '00002a26-0000-1000-8000-00805f9b34fb'
-async def go():
-    discovered = await BleakScanner.discover(timeout=10, return_adv=True)
-    for addr, (device, adv_data) in discovered.items():
-        name = adv_data.local_name or device.name or ''
-        if name == %q:
-            async with BleakClient(device) as c:
-                v = await c.read_gatt_char(DIS_FW)
-                print(v.decode().strip())
-                return
-    print("", end="")
-asyncio.run(go())
-`, deviceName)
-	out, err := exec.Command("python3", "-c", script).CombinedOutput()
+	conn, err := ble.Connect(context.Background(), addr)
 	if err != nil {
-		fmt.Printf("  bleak DIS read error: %v\n", err)
+		fmt.Printf("  BLE connect error: %v\n", err)
 		return ""
 	}
-	ver := strings.TrimSpace(string(out))
-	if ver != "" {
-		fmt.Printf("  DIS firmware revision: %s\n", ver)
+	defer conn.Disconnect()
+
+	data, err := conn.ReadCharacteristic(DISFWRevUUID)
+	if err != nil {
+		fmt.Printf("  DIS read error: %v\n", err)
+		return ""
 	}
-	return ver
+	ver := strings.TrimRight(string(data), "\x00")
+	return strings.TrimSpace(ver)
 }
 
 // bleakCaptureAudio uses bleak/CoreBluetooth to capture BLE audio notifications

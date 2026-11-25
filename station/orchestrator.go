@@ -589,7 +589,6 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 	allPass := true
 	failedAt := -1
 
-	var prevInfo PhaseInfo
 	for i, p := range phases {
 		info := p.Info()
 
@@ -598,26 +597,9 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			ctx.Instruments.PhaseTeardown(bgCtx())
 		}
 
-		// Auto re-provision: previous phase enabled APPROTECT, so next phase
-		// needs --recover (which wipes UICR). Restore UICR before continuing.
-		if i > 0 && prevInfo.CausesAPROTECT && ctx.PipelineSerial != "" {
-			fmt.Printf("[%d/%d] Re-Provision (auto — %s enables APPROTECT)\n", i+1, len(phases), prevInfo.Name)
-			fmt.Println(strings.Repeat("-", 40))
-			rpResults, rpErr := ReProvision(ctx.JLink, ctx.PipelineSerial)
-			rpRun := phaseRunResult{
-				Info:   PhaseInfo{ID: "reprovision", Name: "Re-Provision", Stage: "reprovision"},
-				Result: &PhaseResult{Results: rpResults, Meta: map[string]string{}},
-				Error:  rpErr,
-			}
-			runs = append(runs, rpRun)
-			if rpErr != nil {
-				allPass = false
-				failedAt = i
-				fmt.Printf("  Re-Provision FAILED: %v — stopping pipeline.\n\n", rpErr)
-				break
-			}
-			cleanupJLinkProcesses()
-		}
+		// APPROTECT note: previous phase may have enabled APPROTECT.
+		// Flash Golden handles its own recovery + UICR restore (Rule 4).
+		// No separate Re-Provision needed. See docs/flash-erase-rules.md.
 
 		if len(info.AppHex) > 0 {
 			Init(PhaseConfig{
@@ -669,17 +651,8 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			}
 		}
 
-		// UICR end-of-phase gate: verify serial is present after every non-provision phase.
-		// Skip when pipeline uses chiperase — teardown restores UICR at the end.
-		// Skip when phase enables APPROTECT — J-Link can't read UICR, and Re-Provision handles it next.
-		skipMidGate := ctx.Pipeline && !ctx.PreserveUICR
-		if info.ID != "provision" && !info.CausesAPROTECT && !skipMidGate && err == nil && result != nil && result.Verdict() == "PASS" && ctx.JLink != "" {
-			gate := VerifyUICRGate(ctx.JLink, ctx.PipelineSerial)
-			result.Results = append(result.Results, gate)
-			if gate.Verdict == "FAIL" {
-				err = fmt.Errorf("UICR gate: %s", gate.Detail)
-			}
-		}
+		// UICR gate is in Flash Golden's shipping_gate node (Rule 4).
+		// No mid-pipeline UICR checks needed — serial travels in RunContext.
 
 		run := phaseRunResult{Info: info, Result: result, Duration: dur, Error: err}
 		runs = append(runs, run)
@@ -700,7 +673,6 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			}
 		}
 		fmt.Println()
-		prevInfo = info
 	}
 
 	// Add SKIP entries for remaining phases (only those not already run)
@@ -714,36 +686,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		}
 	}
 
-	// Pipeline teardown: restore UICR after chiperase wiped it during mid-pipeline flash.
-	// Only runs when all phases passed — a failed board doesn't ship.
-	if ctx.Pipeline && !ctx.PreserveUICR && allPass && ctx.PipelineSerial != "" && ctx.JLink != "" {
-		cleanupJLinkProcesses()
-		teardownStart := time.Now()
-		fmt.Printf("[teardown] UICR Restore\n")
-		fmt.Println(strings.Repeat("-", 40))
-		rpResults, rpErr := ReProvision(ctx.JLink, ctx.PipelineSerial)
-		rpRun := phaseRunResult{
-			Info:   PhaseInfo{ID: "teardown", Name: "UICR Restore", Stage: "teardown"},
-			Result: &PhaseResult{Results: rpResults, Meta: map[string]string{}},
-		}
-		if rpErr != nil {
-			allPass = false
-			rpRun.Error = rpErr
-			fmt.Printf("  UICR Restore FAILED: %v\n\n", rpErr)
-		} else {
-			gate := VerifyUICRGate(ctx.JLink, ctx.PipelineSerial)
-			rpRun.Result.Results = append(rpRun.Result.Results, gate)
-			if gate.Verdict == "FAIL" {
-				allPass = false
-				rpRun.Error = fmt.Errorf("UICR gate: %s", gate.Detail)
-				fmt.Printf("  UICR shipping gate FAILED: %s\n\n", gate.Detail)
-			} else {
-				fmt.Printf("  UICR restored and verified — device ready to ship\n\n")
-			}
-		}
-		rpRun.Duration = time.Since(teardownStart)
-		runs = append(runs, rpRun)
-	}
+	// UICR restore is handled inside Flash Golden (Rule 4). No separate teardown.
 
 	elapsed := time.Since(start)
 
