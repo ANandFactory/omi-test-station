@@ -2299,12 +2299,18 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 	if slot1Hash != "" {
 		fmt.Printf("  Slot 1 hash: %s\n", slot1Hash[:16])
 		fmt.Println("  [OTA] Marking slot 1 as pending (test on next reboot)...")
-		_, err := mcumgrCmd(peerName, "image", "test", slot1Hash)
+		testOut, err := mcumgrCmd(peerName, "image", "test", slot1Hash)
 		pendingOK = err == nil
 		if pendingOK {
+			fmt.Printf("  [OTA] image test response: %s\n", strings.TrimSpace(testOut))
+			// Verify pending flag by reading image list again
+			verifyHash := mcumgrSlot1Hash(peerName)
+			if verifyHash != "" {
+				fmt.Printf("  [OTA] Verified: slot 1 still present (%s)\n", verifyHash[:16])
+			}
 			pendingDetail = fmt.Sprintf("Slot 1 marked as pending (%dms)", time.Since(t0).Milliseconds())
 		} else {
-			pendingDetail = fmt.Sprintf("Image test command failed (%dms)", time.Since(t0).Milliseconds())
+			pendingDetail = fmt.Sprintf("Image test command failed: %s (%dms)", strings.TrimSpace(testOut), time.Since(t0).Milliseconds())
 		}
 	} else {
 		pendingDetail = fmt.Sprintf("Slot 1 hash not found after upload (%dms)", time.Since(t0).Milliseconds())
@@ -2324,8 +2330,15 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 	}
 
 	// Step 5: Reset and wait for MCUboot swap + boot.
+	// Use hardware reset (J-Link) for reliable MCUboot swap — mcumgr reset alone
+	// sometimes fails to trigger a full power cycle needed for swap.
 	fmt.Println("  [OTA] Triggering MCUboot reset via mcumgr...")
 	mcumgrCmd(peerName, "reset")
+	time.Sleep(2 * time.Second)
+	if ctx.Instruments.Programmer != nil {
+		fmt.Println("  [OTA] Hardware reset via J-Link (belt-and-suspenders)...")
+		ctx.Instruments.Programmer.Reset()
+	}
 	fmt.Println("  Waiting 15s for MCUboot swap + reboot...")
 	time.Sleep(15 * time.Second)
 
