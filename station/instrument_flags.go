@@ -147,6 +147,9 @@ func DetectAllInstruments() DetectedInstruments {
 		if _, err := exec.LookPath("aplay"); err == nil {
 			d.HasAfplay = true
 		}
+	case "windows":
+		// PowerShell Media.SoundPlayer is always available on Windows
+		d.HasAfplay = true
 	}
 	d.HasBleak = true // assume available on macOS with Python
 

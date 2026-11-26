@@ -75,6 +75,18 @@ func SetSystemVolume(pct int) {
 		exec.Command("osascript", "-e", fmt.Sprintf("set volume output volume %d", pct)).Run()
 	case "linux":
 		exec.Command("amixer", "sset", "Master", fmt.Sprintf("%d%%", pct)).Run()
+	case "windows":
+		ps := fmt.Sprintf(`Set-AudioDevice -PlaybackVolume %d 2>$null; `+
+			`if ($?) { exit 0 }; `+
+			`# Fallback: use waveOutSetVolume via Add-Type`+"\n"+
+			`Add-Type @'`+"\n"+
+			`using System; using System.Runtime.InteropServices;`+"\n"+
+			`public class WinAudio { [DllImport("winmm.dll")] public static extern int waveOutSetVolume(IntPtr h, uint v); }`+"\n"+
+			`'@`+"\n"+
+			`$v = [uint32]([math]::Round(%d * 65535 / 100)); `+
+			`[WinAudio]::waveOutSetVolume([IntPtr]::Zero, $v -bor ($v -shl 16))`,
+			pct, pct)
+		exec.Command("powershell", "-c", ps).Run()
 	}
 }
 

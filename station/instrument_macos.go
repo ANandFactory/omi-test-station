@@ -119,6 +119,10 @@ func (a *MacAudioOutput) Open(ctx context.Context) error {
 		if _, err := exec.LookPath("aplay"); err != nil {
 			return fmt.Errorf("aplay not found — install via: sudo apt install alsa-utils")
 		}
+	case "windows":
+		if _, err := exec.LookPath("powershell"); err != nil {
+			return fmt.Errorf("powershell not found — required for audio on Windows")
+		}
 	}
 	a.open = true
 	return nil
@@ -143,18 +147,30 @@ func (a *MacAudioOutput) PlayFile(path string) error {
 }
 
 func (a *MacAudioOutput) PlayTone(freqHz int, durationMs int) error {
-	if _, err := exec.LookPath("sox"); err != nil {
-		return fmt.Errorf("sox not found — install via: brew install sox")
-	}
 	a.Stop()
 	durSec := fmt.Sprintf("%.3f", float64(durationMs)/1000.0)
-	a.cmd = exec.Command("sox", "-n", "-d",
-		"synth", durSec, "sine", fmt.Sprintf("%d", freqHz),
-		"gain", "-10")
-	if err := a.cmd.Start(); err != nil {
-		return fmt.Errorf("sox tone %dHz: %w", freqHz, err)
+
+	if _, err := exec.LookPath("sox"); err == nil {
+		a.cmd = exec.Command("sox", "-n", "-d",
+			"synth", durSec, "sine", fmt.Sprintf("%d", freqHz),
+			"gain", "-10")
+		if err := a.cmd.Start(); err != nil {
+			return fmt.Errorf("sox tone %dHz: %w", freqHz, err)
+		}
+		return nil
 	}
-	return nil
+
+	if runtime.GOOS == "windows" {
+		// PowerShell tone generation — no sox required
+		ps := fmt.Sprintf("[console]::Beep(%d, %d)", freqHz, durationMs)
+		a.cmd = exec.Command("powershell", "-c", ps)
+		if err := a.cmd.Start(); err != nil {
+			return fmt.Errorf("powershell tone %dHz: %w", freqHz, err)
+		}
+		return nil
+	}
+
+	return fmt.Errorf("sox not found — install via: brew install sox (macOS/Linux) or choco install sox (Windows)")
 }
 
 func (a *MacAudioOutput) Stop() error {
