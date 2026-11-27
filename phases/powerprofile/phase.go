@@ -373,7 +373,7 @@ func measureMode(st *ppState, modeNum int, testID, name string, settleSec, durat
 }
 
 func measureAdvertisingNode(st *ppState) *station.TestNode {
-	return measureMode(st, 1, "power_ble_advertising", "BLE Advertising", 2, 5, 3000, 10000)
+	return measureMode(st, 1, "power_ble_advertising", "BLE Advertising", 2, 5, 6082, 6722)
 }
 
 func bleConnectNode(st *ppState) *station.TestNode {
@@ -438,7 +438,7 @@ func bleConnectNode(st *ppState) *station.TestNode {
 }
 
 func measureIdleNode(st *ppState) *station.TestNode {
-	node := measureMode(st, 2, "power_idle_connected", "Idle Connected", 2, 10, 1500, 6000)
+	node := measureMode(st, 2, "power_idle_connected", "Idle Connected", 2, 10, 3380, 3736)
 	node.Requires = []station.Capability{station.CapPower, station.CapBLE}
 	return node
 }
@@ -453,8 +453,8 @@ func measureStreamingNode(st *ppState) *station.TestNode {
 			r := station.TestResult{
 				TestID:     "power_active_streaming",
 				Group:      "Power Profile",
-				LowerLimit: 3000,
-				UpperLimit: 10000,
+				LowerLimit: 5943,
+				UpperLimit: 6569,
 				Comparator: "GELE",
 				Units:      "uA",
 			}
@@ -530,7 +530,7 @@ asyncio.run(main())`, audioDataUUID, 35, audioDataUUID)
 			r.Measured = int(samples.MeanUA)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
-			if samples.MeanUA >= 3000 && samples.MeanUA <= 10000 {
+			if samples.MeanUA >= 5943 && samples.MeanUA <= 6569 {
 				r.Verdict = "PASS"
 			} else {
 				r.Verdict = "FAIL"
@@ -561,8 +561,8 @@ func measureOfflineNode(st *ppState) *station.TestNode {
 			r := station.TestResult{
 				TestID:     "power_offline_recording",
 				Group:      "Power Profile",
-				LowerLimit: 3000,
-				UpperLimit: 10000,
+				LowerLimit: 6013,
+				UpperLimit: 6645,
 				Comparator: "GELE",
 				Units:      "uA",
 			}
@@ -603,7 +603,7 @@ func measureOfflineNode(st *ppState) *station.TestNode {
 			r.Measured = int(samples.MeanUA)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
-			if samples.MeanUA >= 3000 && samples.MeanUA <= 10000 {
+			if samples.MeanUA >= 6013 && samples.MeanUA <= 6645 {
 				r.Verdict = "PASS"
 			} else {
 				r.Verdict = "FAIL"
@@ -634,16 +634,31 @@ func measureSleepNode(st *ppState) *station.TestNode {
 			r := station.TestResult{
 				TestID:     "power_sleep",
 				Group:      "Power Profile",
-				LowerLimit: 1500,
-				UpperLimit: 10000,
+				LowerLimit: 3009,
+				UpperLimit: 3325,
 				Comparator: "GELE",
 				Units:      "uA",
 			}
 
-			// Device should be in idle/advertising state from previous modes.
-			// Wait 30s silence for AAD to enter low-power filtering mode.
-			fmt.Println("  Waiting 30s for AAD sleep...")
-			time.Sleep(30 * time.Second)
+			// Poll until AAD enters low-power mode (mean < 4000 uA).
+			// AAD hold time is firmware-dependent; fixed waits are unreliable.
+			fmt.Println("  Waiting for AAD sleep (polling current)...")
+			sleepConfirmed := false
+			for attempt := 0; attempt < 9; attempt++ {
+				time.Sleep(10 * time.Second)
+				probe, err := st.ppk2.Measure(1, 3, "")
+				if err != nil {
+					continue
+				}
+				fmt.Printf("    probe %d: %.0f uA\n", attempt+1, probe.MeanUA)
+				if probe.MeanUA < 4000 {
+					sleepConfirmed = true
+					break
+				}
+			}
+			if !sleepConfirmed {
+				fmt.Println("    WARNING: AAD did not enter sleep within 90s")
+			}
 
 			csv := csvPath(st, 5, "power_sleep")
 			samples, err := st.ppk2.Measure(2, 10, csv)
@@ -659,7 +674,7 @@ func measureSleepNode(st *ppState) *station.TestNode {
 			r.Measured = int(samples.MeanUA)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
-			if samples.MeanUA >= 1500 && samples.MeanUA <= 10000 {
+			if samples.MeanUA >= 3009 && samples.MeanUA <= 3325 {
 				r.Verdict = "PASS"
 			} else {
 				r.Verdict = "FAIL"
@@ -690,8 +705,8 @@ func measureDeepSleepNode(st *ppState) *station.TestNode {
 			r := station.TestResult{
 				TestID:     "power_deep_sleep",
 				Group:      "Power Profile",
-				LowerLimit: 1,
-				UpperLimit: 500,
+				LowerLimit: 259,
+				UpperLimit: 287,
 				Comparator: "GELE",
 				Units:      "uA",
 			}
@@ -753,7 +768,7 @@ asyncio.run(main())`, powerControlUUID, powerCmdPowerOff)
 			r.Measured = int(samples.MeanUA)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
-			if samples.MeanUA >= 1 && samples.MeanUA <= 500 {
+			if samples.MeanUA >= 259 && samples.MeanUA <= 287 {
 				r.Verdict = "PASS"
 			} else {
 				r.Verdict = "FAIL"
@@ -783,8 +798,8 @@ func batteryLifeNode(st *ppState) *station.TestNode {
 			r := station.TestResult{
 				TestID:     "power_battery_life",
 				Group:      "Power Profile",
-				LowerLimit: 15,
-				UpperLimit: 100,
+				LowerLimit: 38,
+				UpperLimit: 42,
 				Comparator: "GELE",
 				Units:      "hours",
 			}
@@ -821,7 +836,7 @@ func batteryLifeNode(st *ppState) *station.TestNode {
 			r.Measured = int(hours)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
-			if hours >= 15 && hours <= 100 {
+			if hours >= 38 && hours <= 42 {
 				r.Verdict = "PASS"
 			} else {
 				r.Verdict = "FAIL"
