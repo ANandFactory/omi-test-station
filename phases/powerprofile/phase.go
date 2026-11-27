@@ -560,14 +560,53 @@ func measureDeepSleepNode(st *ppState) *station.TestNode {
 				TestID:     "power_deep_sleep",
 				Group:      "Power Profile",
 				LowerLimit: 1,
-				UpperLimit: 10000,
+				UpperLimit: 1000,
 				Comparator: "GELE",
 				Units:      "uA",
 			}
 
-			// Device enters SYSTEM_OFF after ~30s inactivity. Wait for it.
-			fmt.Println("  Waiting 35s for SYSTEM_OFF deep sleep...")
-			time.Sleep(35 * time.Second)
+			// Reset device first so it's in a clean advertising state
+			if st.ctx.JLink != "" {
+				fmt.Println("  Resetting device for deep sleep test...")
+				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+				time.Sleep(5 * time.Second)
+			}
+
+			// Connect via BLE and send POWER_OFF command — triggers firmware's
+			// proper shutdown: nRF7002 hibernate, T5838 disable, SYSTEM_OFF.
+			fmt.Println("  Sending BLE POWER_OFF for firmware-managed SYSTEM_OFF...")
+			powerOffScript := fmt.Sprintf(`import asyncio,sys
+from bleak import BleakScanner, BleakClient
+async def main():
+    t=None
+    def cb(d,a):
+        nonlocal t
+        if(a.local_name or'')in('Omi','Friend')and not t:t=d.address
+    s=BleakScanner(detection_callback=cb);await s.start()
+    for _ in range(30):
+        if t:break
+        await asyncio.sleep(0.5)
+    await s.stop()
+    if not t:print("NOTFOUND",flush=True);sys.exit(1)
+    async with BleakClient(t,timeout=15)as c:
+        await c.write_gatt_char('%s',bytes([%d]))
+        print("POWEROFF_SENT",flush=True)
+asyncio.run(main())`, powerControlUUID, powerCmdPowerOff)
+
+			out, err := exec.Command("python3", "-I", "-c", powerOffScript).CombinedOutput()
+			outStr := string(out)
+			if err != nil {
+				r.Verdict = "FAIL"
+				r.Detail = fmt.Sprintf("BLE power-off failed: %v — %s", err, outStr)
+				r.DurationMs = int(time.Since(t0).Milliseconds())
+				nc.AddResult(r)
+				return
+			}
+
+			// Release J-Link debug connection — SWD prevents true SYSTEM_OFF
+			exec.Command("pkill", "-9", "jlinkarm_nrf_worker").Run()
+			fmt.Println("  Device powered off, measuring deep sleep...")
+			time.Sleep(5 * time.Second)
 
 			csv := csvPath(st, 6, "power_deep_sleep")
 			samples, err := st.ppk2.Measure(2, 10, csv)
@@ -583,7 +622,7 @@ func measureDeepSleepNode(st *ppState) *station.TestNode {
 			r.Measured = int(samples.MedianUA)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
-			if samples.MedianUA >= 1 && samples.MedianUA <= 10000 {
+			if samples.MedianUA >= 1 && samples.MedianUA <= 1000 {
 				r.Verdict = "PASS"
 			} else {
 				r.Verdict = "FAIL"
@@ -591,8 +630,8 @@ func measureDeepSleepNode(st *ppState) *station.TestNode {
 
 			r.Detail = fmt.Sprintf("mean=%.0f uA median=%.0f p95=%.0f min=%.0f max=%.0f (%d samples)",
 				samples.MeanUA, samples.MedianUA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.Count)
-			fmt.Printf("  Mode 6: Deep Sleep: %.3f mA (mean), %.3f mA (median)\n",
-				samples.MeanUA/1000, samples.MedianUA/1000)
+			fmt.Printf("  Mode 6: Deep Sleep: %.1f uA (mean), %.1f uA (median)\n",
+				samples.MeanUA, samples.MedianUA)
 			if csv != "" {
 				fmt.Printf("    → %s\n", filepath.Base(csv))
 			}
