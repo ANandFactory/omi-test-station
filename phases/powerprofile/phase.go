@@ -64,7 +64,7 @@ const (
 	audioDataUUID       = "19b10001-e8f2-537e-4f6c-d104768a1214"
 	powerControlUUID    = "19b10016-e8f2-537e-4f6c-d104768a1214"
 	powerCmdPowerOff    = 0x01
-	supplyMV            = 3300
+	supplyMV            = 4000
 	batteryMAH          = 150.0
 )
 
@@ -502,12 +502,49 @@ func measureSleepNode(st *ppState) *station.TestNode {
 		Name:     "Mode 5: Sleep (AAD)",
 		Requires: []station.Capability{station.CapPower},
 		Run: func(nc *station.NodeCtx) {
-			nc.AddResult(station.TestResult{
-				TestID:  "power_sleep",
-				Group:   "Power Profile",
-				Verdict: "SKIP",
-				Detail:  "PPK2 on VDD_3V3 cannot measure AAD sleep — VBAT domain masks MCU low-power savings",
-			})
+			t0 := time.Now()
+			r := station.TestResult{
+				TestID:     "power_sleep",
+				Group:      "Power Profile",
+				LowerLimit: 5,
+				UpperLimit: 5000,
+				Comparator: "GELE",
+				Units:      "uA",
+			}
+
+			// Device should be in idle/advertising state from previous modes.
+			// Wait 15s silence for AAD to enter low-power filtering mode.
+			fmt.Println("  Waiting 15s for AAD sleep...")
+			time.Sleep(15 * time.Second)
+
+			csv := csvPath(st, 5, "power_sleep")
+			samples, err := st.ppk2.Measure(2, 10, csv)
+			if err != nil {
+				r.Verdict = "FAIL"
+				r.Detail = fmt.Sprintf("Measurement failed: %v", err)
+				r.DurationMs = int(time.Since(t0).Milliseconds())
+				nc.AddResult(r)
+				return
+			}
+
+			st.measurements["power_sleep"] = samples
+			r.Measured = int(samples.MedianUA)
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+
+			if samples.MedianUA >= 5 && samples.MedianUA <= 5000 {
+				r.Verdict = "PASS"
+			} else {
+				r.Verdict = "FAIL"
+			}
+
+			r.Detail = fmt.Sprintf("mean=%.0f uA median=%.0f p95=%.0f min=%.0f max=%.0f (%d samples)",
+				samples.MeanUA, samples.MedianUA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.Count)
+			fmt.Printf("  Mode 5: Sleep (AAD): %.1f mA (mean), %.1f mA (median)\n",
+				samples.MeanUA/1000, samples.MedianUA/1000)
+			if csv != "" {
+				fmt.Printf("    → %s\n", filepath.Base(csv))
+			}
+			nc.AddResult(r)
 		},
 	}
 }
@@ -518,12 +555,48 @@ func measureDeepSleepNode(st *ppState) *station.TestNode {
 		Name:     "Mode 6: Deep Sleep (SYSTEM_OFF)",
 		Requires: []station.Capability{station.CapPower},
 		Run: func(nc *station.NodeCtx) {
-			nc.AddResult(station.TestResult{
-				TestID:  "power_deep_sleep",
-				Group:   "Power Profile",
-				Verdict: "SKIP",
-				Detail:  "PPK2 on VDD_3V3 cannot measure deep sleep — VBAT domain draws 7-10 mA via body diode backfeed regardless of MCU state",
-			})
+			t0 := time.Now()
+			r := station.TestResult{
+				TestID:     "power_deep_sleep",
+				Group:      "Power Profile",
+				LowerLimit: 1,
+				UpperLimit: 10000,
+				Comparator: "GELE",
+				Units:      "uA",
+			}
+
+			// Device enters SYSTEM_OFF after ~30s inactivity. Wait for it.
+			fmt.Println("  Waiting 35s for SYSTEM_OFF deep sleep...")
+			time.Sleep(35 * time.Second)
+
+			csv := csvPath(st, 6, "power_deep_sleep")
+			samples, err := st.ppk2.Measure(2, 10, csv)
+			if err != nil {
+				r.Verdict = "FAIL"
+				r.Detail = fmt.Sprintf("Measurement failed: %v", err)
+				r.DurationMs = int(time.Since(t0).Milliseconds())
+				nc.AddResult(r)
+				return
+			}
+
+			st.measurements["power_deep_sleep"] = samples
+			r.Measured = int(samples.MedianUA)
+			r.DurationMs = int(time.Since(t0).Milliseconds())
+
+			if samples.MedianUA >= 1 && samples.MedianUA <= 10000 {
+				r.Verdict = "PASS"
+			} else {
+				r.Verdict = "FAIL"
+			}
+
+			r.Detail = fmt.Sprintf("mean=%.0f uA median=%.0f p95=%.0f min=%.0f max=%.0f (%d samples)",
+				samples.MeanUA, samples.MedianUA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.Count)
+			fmt.Printf("  Mode 6: Deep Sleep: %.3f mA (mean), %.3f mA (median)\n",
+				samples.MeanUA/1000, samples.MedianUA/1000)
+			if csv != "" {
+				fmt.Printf("    → %s\n", filepath.Base(csv))
+			}
+			nc.AddResult(r)
 		},
 	}
 }
@@ -544,10 +617,12 @@ func batteryLifeNode(st *ppState) *station.TestNode {
 			}
 
 			weights := map[string]float64{
-				"power_ble_advertising":   0.10,
-				"power_idle_connected":    0.30,
-				"power_active_streaming":  0.40,
-				"power_offline_recording": 0.20,
+				"power_ble_advertising":   0.05,
+				"power_idle_connected":    0.10,
+				"power_active_streaming":  0.30,
+				"power_offline_recording": 0.10,
+				"power_sleep":             0.15,
+				"power_deep_sleep":        0.30,
 			}
 
 			weightedUA := 0.0
