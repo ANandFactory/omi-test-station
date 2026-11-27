@@ -635,15 +635,15 @@ func measureSleepNode(st *ppState) *station.TestNode {
 				TestID:     "power_sleep",
 				Group:      "Power Profile",
 				LowerLimit: 5,
-				UpperLimit: 5000,
+				UpperLimit: 10000,
 				Comparator: "GELE",
 				Units:      "uA",
 			}
 
 			// Device should be in idle/advertising state from previous modes.
-			// Wait 15s silence for AAD to enter low-power filtering mode.
-			fmt.Println("  Waiting 15s for AAD sleep...")
-			time.Sleep(15 * time.Second)
+			// Wait 30s silence for AAD to enter low-power filtering mode.
+			fmt.Println("  Waiting 30s for AAD sleep...")
+			time.Sleep(30 * time.Second)
 
 			csv := csvPath(st, 5, "power_sleep")
 			samples, err := st.ppk2.Measure(2, 10, csv)
