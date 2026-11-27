@@ -492,18 +492,20 @@ func (f *InstrumentFlags) BuildInstrumentSet(baud int) (*InstrumentSet, error) {
 		return nil, fmt.Errorf("unknown camera backend: %q — use android:http", f.Camera.Backend)
 	}
 
-	// Power Profiler
+	// Power Profiler — ppk2:<host>:<port> or ppk2 (default 127.0.0.1:8587)
 	switch f.Power.Backend {
 	case "ppk2":
-		port := f.Power.Address
-		if port == "" {
-			port = f.Power.Transport
+		addr := ""
+		if f.Power.Transport != "" && f.Power.Address != "" {
+			addr = f.Power.Transport + ":" + f.Power.Address
+		} else if f.Power.Transport != "" {
+			addr = f.Power.Transport
 		}
-		set.Power = NewPPK2Profiler(port)
+		set.Power = NewPPK2Profiler(addr)
 	case "none", "":
 		// no power profiler
 	default:
-		return nil, fmt.Errorf("unknown power backend: %q — use ppk2 or ppk2:<serial>", f.Power.Backend)
+		return nil, fmt.Errorf("unknown power backend: %q — use ppk2 or ppk2:<host>:<port>", f.Power.Backend)
 	}
 
 	return set, nil
