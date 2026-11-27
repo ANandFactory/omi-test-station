@@ -228,10 +228,10 @@ func measureMode(st *ppState, modeNum int, testID, name string, settleSec, durat
 			}
 
 			st.measurements[testID] = samples
-			r.Measured = int(samples.MedianUA)
+			r.Measured = int(samples.MeanUA)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
-			if samples.MedianUA >= lowerUA && samples.MedianUA <= upperUA {
+			if samples.MeanUA >= lowerUA && samples.MeanUA <= upperUA {
 				r.Verdict = "PASS"
 			} else {
 				r.Verdict = "FAIL"
@@ -405,10 +405,10 @@ asyncio.run(main())`, audioDataUUID, 35, audioDataUUID)
 			}
 
 			st.measurements["power_active_streaming"] = samples
-			r.Measured = int(samples.MedianUA)
+			r.Measured = int(samples.MeanUA)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
-			if samples.MedianUA >= 2000 && samples.MedianUA <= 40000 {
+			if samples.MeanUA >= 2000 && samples.MeanUA <= 40000 {
 				r.Verdict = "PASS"
 			} else {
 				r.Verdict = "FAIL"
@@ -475,10 +475,10 @@ func measureOfflineNode(st *ppState) *station.TestNode {
 			}
 
 			st.measurements["power_offline_recording"] = samples
-			r.Measured = int(samples.MedianUA)
+			r.Measured = int(samples.MeanUA)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
-			if samples.MedianUA >= 1000 && samples.MedianUA <= 30000 {
+			if samples.MeanUA >= 1000 && samples.MeanUA <= 30000 {
 				r.Verdict = "PASS"
 			} else {
 				r.Verdict = "FAIL"
@@ -528,10 +528,10 @@ func measureSleepNode(st *ppState) *station.TestNode {
 			}
 
 			st.measurements["power_sleep"] = samples
-			r.Measured = int(samples.MedianUA)
+			r.Measured = int(samples.MeanUA)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
-			if samples.MedianUA >= 5 && samples.MedianUA <= 5000 {
+			if samples.MeanUA >= 5 && samples.MeanUA <= 5000 {
 				r.Verdict = "PASS"
 			} else {
 				r.Verdict = "FAIL"
@@ -619,10 +619,10 @@ asyncio.run(main())`, powerControlUUID, powerCmdPowerOff)
 			}
 
 			st.measurements["power_deep_sleep"] = samples
-			r.Measured = int(samples.MedianUA)
+			r.Measured = int(samples.MeanUA)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
-			if samples.MedianUA >= 1 && samples.MedianUA <= 1000 {
+			if samples.MeanUA >= 1 && samples.MeanUA <= 1000 {
 				r.Verdict = "PASS"
 			} else {
 				r.Verdict = "FAIL"
@@ -668,7 +668,7 @@ func batteryLifeNode(st *ppState) *station.TestNode {
 			measured := 0
 			for mode, weight := range weights {
 				if s, ok := st.measurements[mode]; ok {
-					weightedUA += s.MedianUA * weight
+					weightedUA += s.MeanUA * weight
 					measured++
 				}
 			}
