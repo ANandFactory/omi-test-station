@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"time"
 
 	"omi-test-station/station"
@@ -192,10 +193,18 @@ func ppk2SetupNode(st *ppState) *station.TestNode {
 	}
 }
 
-func measureMode(st *ppState, testID, name string, settleSec, durationSec float64, lowerUA, upperUA float64) *station.TestNode {
+func csvPath(st *ppState, modeNum int, testID string) string {
+	if st.ctx.RunDir == "" {
+		return ""
+	}
+	return filepath.Join(st.ctx.RunDir, fmt.Sprintf("mode%d_%s.csv", modeNum, testID))
+}
+
+func measureMode(st *ppState, modeNum int, testID, name string, settleSec, durationSec float64, lowerUA, upperUA float64) *station.TestNode {
+	label := fmt.Sprintf("Mode %d: %s", modeNum, name)
 	return &station.TestNode{
 		ID:       testID,
-		Name:     name,
+		Name:     label,
 		Requires: []station.Capability{station.CapPower},
 		Run: func(nc *station.NodeCtx) {
 			t0 := time.Now()
@@ -208,7 +217,8 @@ func measureMode(st *ppState, testID, name string, settleSec, durationSec float6
 				Units:      "uA",
 			}
 
-			samples, err := st.ppk2.Measure(settleSec, durationSec)
+			csv := csvPath(st, modeNum, testID)
+			samples, err := st.ppk2.Measure(settleSec, durationSec, csv)
 			if err != nil {
 				r.Verdict = "FAIL"
 				r.Detail = fmt.Sprintf("Measurement failed: %v", err)
@@ -231,14 +241,17 @@ func measureMode(st *ppState, testID, name string, settleSec, durationSec float6
 				samples.MeanUA, samples.MedianUA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.Count)
 
 			fmt.Printf("  %s: %.1f mA (mean), %.1f mA (median), %.1f mA (p95)\n",
-				name, samples.MeanUA/1000, samples.MedianUA/1000, samples.P95UA/1000)
+				label, samples.MeanUA/1000, samples.MedianUA/1000, samples.P95UA/1000)
+			if csv != "" {
+				fmt.Printf("    → %s\n", filepath.Base(csv))
+			}
 			nc.AddResult(r)
 		},
 	}
 }
 
 func measureAdvertisingNode(st *ppState) *station.TestNode {
-	return measureMode(st, "power_ble_advertising", "BLE Advertising", 2, 5, 500, 20000)
+	return measureMode(st, 1, "power_ble_advertising", "BLE Advertising", 2, 5, 500, 20000)
 }
 
 func bleConnectNode(st *ppState) *station.TestNode {
@@ -303,7 +316,7 @@ func bleConnectNode(st *ppState) *station.TestNode {
 }
 
 func measureIdleNode(st *ppState) *station.TestNode {
-	node := measureMode(st, "power_idle_connected", "Idle Connected", 2, 10, 500, 20000)
+	node := measureMode(st, 2, "power_idle_connected", "Idle Connected", 2, 10, 500, 20000)
 	node.Requires = []station.Capability{station.CapPower, station.CapBLE}
 	return node
 }
@@ -311,7 +324,7 @@ func measureIdleNode(st *ppState) *station.TestNode {
 func measureStreamingNode(st *ppState) *station.TestNode {
 	return &station.TestNode{
 		ID:       "power_active_streaming",
-		Name:     "Active Streaming",
+		Name:     "Mode 3: Active Streaming",
 		Requires: []station.Capability{station.CapPower, station.CapBLE, station.CapAudio},
 		Run: func(nc *station.NodeCtx) {
 			t0 := time.Now()
@@ -378,7 +391,8 @@ asyncio.run(main())`, audioDataUUID, 35, audioDataUUID)
 				st.audio.PlayFile(speechPath)
 			}
 
-			samples, err := st.ppk2.Measure(2, 10)
+			csv := csvPath(st, 3, "power_active_streaming")
+			samples, err := st.ppk2.Measure(2, 10, csv)
 			st.audio.Stop()
 			bleCmd.Wait()
 
@@ -402,8 +416,11 @@ asyncio.run(main())`, audioDataUUID, 35, audioDataUUID)
 
 			r.Detail = fmt.Sprintf("mean=%.0f uA median=%.0f p95=%.0f min=%.0f max=%.0f (%d samples)",
 				samples.MeanUA, samples.MedianUA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.Count)
-			fmt.Printf("  Active Streaming: %.1f mA (mean), %.1f mA (median)\n",
+			fmt.Printf("  Mode 3: Active Streaming: %.1f mA (mean), %.1f mA (median)\n",
 				samples.MeanUA/1000, samples.MedianUA/1000)
+			if csv != "" {
+				fmt.Printf("    → %s\n", filepath.Base(csv))
+			}
 			nc.AddResult(r)
 		},
 	}
@@ -412,7 +429,7 @@ asyncio.run(main())`, audioDataUUID, 35, audioDataUUID)
 func measureOfflineNode(st *ppState) *station.TestNode {
 	return &station.TestNode{
 		ID:       "power_offline_recording",
-		Name:     "Offline Recording",
+		Name:     "Mode 4: Offline Recording",
 		Requires: []station.Capability{station.CapPower, station.CapAudio},
 		Run: func(nc *station.NodeCtx) {
 			t0 := time.Now()
@@ -445,7 +462,8 @@ func measureOfflineNode(st *ppState) *station.TestNode {
 				st.audio.PlayFile(speechPath)
 			}
 
-			samples, err := st.ppk2.Measure(2, 10)
+			csv := csvPath(st, 4, "power_offline_recording")
+			samples, err := st.ppk2.Measure(2, 10, csv)
 			st.audio.Stop()
 
 			if err != nil {
@@ -468,8 +486,11 @@ func measureOfflineNode(st *ppState) *station.TestNode {
 
 			r.Detail = fmt.Sprintf("mean=%.0f uA median=%.0f p95=%.0f min=%.0f max=%.0f (%d samples)",
 				samples.MeanUA, samples.MedianUA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.Count)
-			fmt.Printf("  Offline Recording: %.1f mA (mean), %.1f mA (median)\n",
+			fmt.Printf("  Mode 4: Offline Recording: %.1f mA (mean), %.1f mA (median)\n",
 				samples.MeanUA/1000, samples.MedianUA/1000)
+			if csv != "" {
+				fmt.Printf("    → %s\n", filepath.Base(csv))
+			}
 			nc.AddResult(r)
 		},
 	}
@@ -478,7 +499,7 @@ func measureOfflineNode(st *ppState) *station.TestNode {
 func measureSleepNode(st *ppState) *station.TestNode {
 	return &station.TestNode{
 		ID:       "power_sleep",
-		Name:     "Sleep (AAD)",
+		Name:     "Mode 5: Sleep (AAD)",
 		Requires: []station.Capability{station.CapPower},
 		Run: func(nc *station.NodeCtx) {
 			nc.AddResult(station.TestResult{
@@ -494,7 +515,7 @@ func measureSleepNode(st *ppState) *station.TestNode {
 func measureDeepSleepNode(st *ppState) *station.TestNode {
 	return &station.TestNode{
 		ID:       "power_deep_sleep",
-		Name:     "Deep Sleep (SYSTEM_OFF)",
+		Name:     "Mode 6: Deep Sleep (SYSTEM_OFF)",
 		Requires: []station.Capability{station.CapPower},
 		Run: func(nc *station.NodeCtx) {
 			nc.AddResult(station.TestResult{

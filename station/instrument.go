@@ -127,7 +127,9 @@ type PowerProfiler interface {
 	SetVoltage(mV int) error
 	PowerOn() error
 	PowerOff() error
-	Measure(settleSec, sampleSec float64) (*PowerSamples, error)
+	// Measure captures current for sampleSec after settleSec settle time.
+	// If csvPath is non-empty, raw samples are written as CSV (Timestamp_us,Current_uA).
+	Measure(settleSec, sampleSec float64, csvPath string) (*PowerSamples, error)
 }
 
 // PowerSamples holds aggregated current measurement statistics.

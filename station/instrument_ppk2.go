@@ -85,7 +85,7 @@ func (p *PPK2Profiler) PowerOff() error {
 	return err
 }
 
-func (p *PPK2Profiler) Measure(settleSec, sampleSec float64) (*PowerSamples, error) {
+func (p *PPK2Profiler) Measure(settleSec, sampleSec float64, csvPath string) (*PowerSamples, error) {
 	if _, err := p.send(map[string]interface{}{"cmd": "start"}); err != nil {
 		return nil, fmt.Errorf("start: %w", err)
 	}
@@ -111,9 +111,9 @@ func (p *PPK2Profiler) Measure(settleSec, sampleSec float64) (*PowerSamples, err
 	if path == "" {
 		return nil, fmt.Errorf("dump returned no path")
 	}
+	defer os.Remove(path)
 
-	samples, err := computePowerStats(path)
-	os.Remove(path)
+	samples, err := computePowerStats(path, csvPath)
 	if err != nil {
 		return nil, err
 	}
@@ -155,8 +155,8 @@ type ppk2DumpFlag struct {
 	SampleIndex int    `json:"sample_index"`
 }
 
-func computePowerStats(path string) (*PowerSamples, error) {
-	data, err := os.ReadFile(path)
+func computePowerStats(dumpPath, csvPath string) (*PowerSamples, error) {
+	data, err := os.ReadFile(dumpPath)
 	if err != nil {
 		return nil, fmt.Errorf("read dump: %w", err)
 	}
@@ -179,8 +179,27 @@ func computePowerStats(path string) (*PowerSamples, error) {
 		}
 	}
 
+	region := dump.Samples[startIdx:endIdx]
+
+	// Write raw CSV if path provided
+	if csvPath != "" {
+		rate := dump.SampleRate
+		if rate <= 0 {
+			rate = 100000
+		}
+		f, err := os.Create(csvPath)
+		if err != nil {
+			return nil, fmt.Errorf("create csv: %w", err)
+		}
+		fmt.Fprintf(f, "Timestamp(us),Current(uA)\n")
+		for i, s := range region {
+			fmt.Fprintf(f, "%.2f,%.3f\n", float64(i)*1e6/float64(rate), s)
+		}
+		f.Close()
+	}
+
 	var pos []float64
-	for _, s := range dump.Samples[startIdx:endIdx] {
+	for _, s := range region {
 		if s > 0 && s <= 100000 {
 			pos = append(pos, s)
 		}
