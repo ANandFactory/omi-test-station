@@ -120,6 +120,28 @@ type AudioOutput interface {
 	Stop() error
 }
 
+// PowerProfiler measures current draw via an external power analyzer.
+type PowerProfiler interface {
+	Instrument
+
+	SetVoltage(mV int) error
+	PowerOn() error
+	PowerOff() error
+	Measure(settleSec, sampleSec float64) (*PowerSamples, error)
+}
+
+// PowerSamples holds aggregated current measurement statistics.
+type PowerSamples struct {
+	Count    int     `json:"count"`
+	MeanUA   float64 `json:"mean_ua"`
+	MedianUA float64 `json:"median_ua"`
+	MinUA    float64 `json:"min_ua"`
+	MaxUA    float64 `json:"max_ua"`
+	StdevUA  float64 `json:"stdev_ua"`
+	P95UA    float64 `json:"p95_ua"`
+	P99UA    float64 `json:"p99_ua"`
+}
+
 // InstrumentSet holds all instruments for a station configuration.
 type InstrumentSet struct {
 	Programmer    Programmer
@@ -128,6 +150,7 @@ type InstrumentSet struct {
 	BLE           BLEHost
 	Camera        Camera
 	Audio         AudioOutput
+	Power         PowerProfiler
 
 	CompanionPhone string // non-empty when companion app was started; used for teardown
 }
@@ -140,6 +163,7 @@ type Capabilities struct {
 	BLE           Requirement
 	Camera        Requirement
 	AudioOutput   Requirement
+	PowerProfiler Requirement
 }
 
 type Requirement int
@@ -154,7 +178,7 @@ func (s *InstrumentSet) allInstruments() []Instrument {
 	var out []Instrument
 	for _, inst := range []Instrument{
 		s.Programmer, s.DUTIdentifier, s.UART, s.BLE,
-		s.Camera, s.Audio,
+		s.Camera, s.Audio, s.Power,
 	} {
 		if inst != nil {
 			out = append(out, inst)
@@ -244,6 +268,7 @@ func (s *InstrumentSet) CheckCapabilities(caps Capabilities) error {
 		{"BLE", caps.BLE, s.BLE != nil},
 		{"Camera", caps.Camera, s.Camera != nil},
 		{"AudioOutput", caps.AudioOutput, s.Audio != nil},
+		{"PowerProfiler", caps.PowerProfiler, s.Power != nil},
 	}
 	var missing []string
 	for _, c := range checks {
@@ -266,6 +291,8 @@ func (s *InstrumentSet) HasCapability(name string) bool {
 		return s.Audio != nil
 	case "ble":
 		return s.BLE != nil
+	case "power":
+		return s.Power != nil
 	default:
 		return false
 	}
@@ -290,6 +317,7 @@ func (s *InstrumentSet) Describe() []InstrumentInfo {
 		{"ble_host", s.BLE},
 		{"camera", s.Camera},
 		{"audio_output", s.Audio},
+		{"power_profiler", s.Power},
 	}
 	var out []InstrumentInfo
 	for _, e := range entries {

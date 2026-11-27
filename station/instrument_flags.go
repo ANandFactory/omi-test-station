@@ -54,6 +54,7 @@ type InstrumentFlags struct {
 	BLE        InstrumentSpec
 	Speaker    InstrumentSpec
 	Camera     InstrumentSpec
+	Power      InstrumentSpec
 	Phone      bool // shorthand: --phone sets BLE+Speaker+Camera to android
 }
 
@@ -489,6 +490,20 @@ func (f *InstrumentFlags) BuildInstrumentSet(baud int) (*InstrumentSet, error) {
 		// no camera
 	default:
 		return nil, fmt.Errorf("unknown camera backend: %q — use android:http", f.Camera.Backend)
+	}
+
+	// Power Profiler
+	switch f.Power.Backend {
+	case "ppk2":
+		port := f.Power.Address
+		if port == "" {
+			port = f.Power.Transport
+		}
+		set.Power = NewPPK2Profiler(port)
+	case "none", "":
+		// no power profiler
+	default:
+		return nil, fmt.Errorf("unknown power backend: %q — use ppk2 or ppk2:<serial>", f.Power.Backend)
 	}
 
 	return set, nil

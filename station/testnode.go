@@ -18,6 +18,7 @@ const (
 	CapUART       Capability = "uart"
 	CapJLink      Capability = "jlink"
 	CapPhone      Capability = "phone"
+	CapPower      Capability = "power"
 )
 
 // NodeResult holds the outcome of walking a single TestNode.
@@ -80,6 +81,9 @@ func NewNodeCtx(rc *RunContext) *NodeCtx {
 		}
 		if rc.Instruments.CompanionPhone != "" {
 			caps[CapPhone] = true
+		}
+		if rc.Instruments.Power != nil {
+			caps[CapPower] = true
 		}
 	}
 	if rc.JLink != "" {

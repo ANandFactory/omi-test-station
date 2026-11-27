@@ -138,6 +138,7 @@ func CmdDescribe() {
 		printCap("BLE", info.Capabilities.BLE)
 		printCap("Speaker", info.Capabilities.AudioOutput)
 		printCap("Camera", info.Capabilities.Camera)
+		printCap("Power", info.Capabilities.PowerProfiler)
 	}
 
 	// Integrity
@@ -200,6 +201,7 @@ func mergedCapabilities() Capabilities {
 		merged.BLE = maxReq(merged.BLE, c.BLE)
 		merged.Camera = maxReq(merged.Camera, c.Camera)
 		merged.AudioOutput = maxReq(merged.AudioOutput, c.AudioOutput)
+		merged.PowerProfiler = maxReq(merged.PowerProfiler, c.PowerProfiler)
 	}
 	return merged
 }

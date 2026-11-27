@@ -115,7 +115,7 @@ ldflags_for = $(BASE_LDFLAGS) \
         companion-build companion-embed \
         local-build local-run local-build-all local-run-all local-doctor \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
-        build-mfg build-mfg-fast build-all \
+        build-power-profile build-mfg build-mfg-fast build-all \
         run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden run-all \
         embed-system-firmware update-golden-fw \
         platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
@@ -366,6 +366,12 @@ build-flash-golden:
 	  -o $(BUILDDIR)/omi-flash-golden$(HWREV_SUFFIX) ./cmd/omi-flash-golden/
 	@echo "Built: $(BUILDDIR)/omi-flash-golden$(HWREV_SUFFIX) (v$(call phase_ver,flash-golden))"
 
+build-power-profile:
+	@mkdir -p $(BUILDDIR)
+	go build $(GO_TAGS) -ldflags "$(call ldflags_for,power-profile)" \
+		-o $(BUILDDIR)/omi-power-profile$(HWREV_SUFFIX) ./cmd/omi-power-profile/
+	@echo "Built: $(BUILDDIR)/omi-power-profile$(HWREV_SUFFIX) (v$(call phase_ver,power-profile))"
+
 build-mfg:
 	@mkdir -p $(BUILDDIR)
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,mfg)" \
@@ -378,7 +384,7 @@ build-mfg-fast:
 		-o $(BUILDDIR)/omi-mfg-fast$(HWREV_SUFFIX) ./cmd/mfg-fast/
 	@echo "Built: $(BUILDDIR)/omi-mfg-fast$(HWREV_SUFFIX) (v$(call phase_ver,mfg-fast))"
 
-build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-mfg build-mfg-fast
+build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-power-profile build-mfg build-mfg-fast
 	@echo ""
 	@echo "All binaries:"
 	@ls -lh $(BUILDDIR)/omi-*

@@ -61,6 +61,7 @@ type InstrumentsSection struct {
 	Camera     string      `mapstructure:"camera"     yaml:"camera,omitempty"`
 	Speaker    string      `mapstructure:"speaker"    yaml:"speaker,omitempty"`
 	Phone      string      `mapstructure:"phone"      yaml:"phone,omitempty"`
+	Power      string      `mapstructure:"power"      yaml:"power,omitempty"`
 	UART       UARTSection `mapstructure:"uart"       yaml:"uart,omitempty"`
 }
 
@@ -282,6 +283,7 @@ func buildInstrumentsFromConfig(cfg StationYAML) (*InstrumentSet, *VisionCalibra
 		BLE:        ParseInstrumentSpec(cfg.Instruments.BLE),
 		Speaker:    ParseInstrumentSpec(cfg.Instruments.Speaker),
 		Camera:     ParseInstrumentSpec(cfg.Instruments.Camera),
+		Power:      ParseInstrumentSpec(cfg.Instruments.Power),
 	}
 
 	if cfg.Instruments.Phone != "" {

@@ -333,6 +333,7 @@ func parseRunFlags(args []string) *RunContext {
 	fs.String("ble", "", "BLE host — native, android:http, android:http:<port>")
 	fs.String("speaker", "", "Speaker — native, android:adb, android:adb:<serial>")
 	fs.String("camera", "", "Camera — android:http, android:http:<port>")
+	fs.String("power", "", "Power profiler — ppk2, ppk2:<serial>, none")
 
 	// Run options
 	fs.String("dut-id", "", "Device under test ID")
@@ -358,6 +359,7 @@ func parseRunFlags(args []string) *RunContext {
 	viper.BindPFlag("instruments.ble", fs.Lookup("ble"))
 	viper.BindPFlag("instruments.speaker", fs.Lookup("speaker"))
 	viper.BindPFlag("instruments.camera", fs.Lookup("camera"))
+	viper.BindPFlag("instruments.power", fs.Lookup("power"))
 	viper.BindPFlag("instruments.uart.baud", fs.Lookup("baud"))
 	viper.BindPFlag("run.dut_id", fs.Lookup("dut-id"))
 	viper.BindPFlag("run.board", fs.Lookup("board"))
@@ -625,11 +627,11 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			Baud: ctx.Baud, Timeout: ctx.Timeout,
 			DutID: ctx.DutID, Board: ctx.Board, OutputDir: ctx.OutputDir,
 			NoFlash: ctx.NoFlash, NoUpload: true, NoEncrypt: true,
-			PreserveUICR:    ctx.PreserveUICR,
+			PreserveUICR:     ctx.PreserveUICR,
 			PipelineChipUID:  ctx.PipelineChipUID,
 			PipelineSerial:   ctx.PipelineSerial,
 			PipelineBoardRev: ctx.PipelineBoardRev,
-			FWVersion:       ctx.FWVersion, ServerURL: ctx.ServerURL,
+			FWVersion:        ctx.FWVersion, ServerURL: ctx.ServerURL,
 			Pipeline: true, Verbose: ctx.Verbose,
 			Meta:        map[string]string{},
 			Instruments: ctx.Instruments,
