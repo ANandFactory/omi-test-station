@@ -140,6 +140,7 @@ type PowerSamples struct {
 	MinUA    float64 `json:"min_ua"`
 	MaxUA    float64 `json:"max_ua"`
 	StdevUA  float64 `json:"stdev_ua"`
+	P5UA     float64 `json:"p5_ua"`
 	P95UA    float64 `json:"p95_ua"`
 	P99UA    float64 `json:"p99_ua"`
 }

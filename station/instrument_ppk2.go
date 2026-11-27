@@ -232,6 +232,7 @@ func computePowerStats(dumpPath, csvPath string) (*PowerSamples, error) {
 		MinUA:    pos[0],
 		MaxUA:    pos[n-1],
 		StdevUA:  stdev,
+		P5UA:     pos[int(float64(n)*0.05)],
 		P95UA:    pos[int(float64(n)*0.95)],
 		P99UA:    pos[min(int(float64(n)*0.99), n-1)],
 	}, nil

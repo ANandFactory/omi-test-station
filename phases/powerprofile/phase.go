@@ -3,7 +3,9 @@ package powerprofile
 import (
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
@@ -61,12 +63,102 @@ var productionBLENames = map[string]bool{
 }
 
 const (
-	audioDataUUID       = "19b10001-e8f2-537e-4f6c-d104768a1214"
-	powerControlUUID    = "19b10016-e8f2-537e-4f6c-d104768a1214"
-	powerCmdPowerOff    = 0x01
-	supplyMV            = 4000
-	batteryMAH          = 150.0
+	audioDataUUID    = "19b10001-e8f2-537e-4f6c-d104768a1214"
+	powerControlUUID = "19b10016-e8f2-537e-4f6c-d104768a1214"
+	powerCmdPowerOff = 0x01
+	supplyMV         = 4000
+	batteryMAH       = 150.0
 )
+
+func generateGraph(csvPath, pngPath, title, color string, yUnit string) error {
+	script := fmt.Sprintf(`import matplotlib;matplotlib.use('Agg')
+import matplotlib.pyplot as plt, numpy as np, os
+data=np.loadtxt(%q,delimiter=',',skiprows=1)
+t_us=data[:,0];cur=data[:,1]
+step=max(1,len(t_us)//10000)
+t_s=t_us[::step]/1e6
+valid=cur[(cur>0)&(cur<=100000)]
+div=1 if %q=='uA' else 1000
+unit=%q
+cur_ds=cur[::step]/div
+mean_v=np.mean(valid)/div;median_v=np.median(valid)/div
+p5_v=np.percentile(valid,5)/div;p95_v=np.percentile(valid,95)/div
+fig,ax=plt.subplots(figsize=(12,5))
+ax.plot(t_s,cur_ds,color=%q,alpha=0.5,linewidth=0.3,rasterized=True)
+ax.axhline(y=mean_v,color='red',linestyle='--',linewidth=1.5,label=f'Mean: {mean_v:.1f} {unit}')
+ax.axhline(y=median_v,color='green',linestyle='-',linewidth=1.5,label=f'Median: {median_v:.1f} {unit}')
+ax.axhline(y=p95_v,color='orange',linestyle=':',linewidth=1,label=f'P95: {p95_v:.1f} {unit}')
+ax.set_title(%q+f'  ({len(valid):,} samples @ 100K/s)',fontsize=13,fontweight='bold')
+ax.set_xlabel('Time (s)',fontsize=11);ax.set_ylabel(f'Current ({unit})',fontsize=11)
+ax.legend(loc='upper right',fontsize=9,framealpha=0.9);ax.grid(True,alpha=0.3);ax.set_ylim(bottom=0)
+if unit=='uA':ax.set_ylim(0,max(500,p95_v*1.2))
+stats=f'Min: {np.min(valid)/div:.1f} {unit}\nMax: {np.max(valid)/div:.1f} {unit}\nStdev: {np.std(valid)/div:.1f} {unit}'
+ax.text(0.02,0.95,stats,transform=ax.transAxes,fontsize=8,verticalalignment='top',bbox=dict(boxstyle='round',facecolor='wheat',alpha=0.8))
+plt.tight_layout();plt.savefig(%q,dpi=150,bbox_inches='tight',facecolor='white');plt.close()
+`, csvPath, yUnit, yUnit, color, title, pngPath)
+	out, err := exec.Command("python3", "-I", "-c", script).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("graph: %v — %s", err, string(out))
+	}
+	return nil
+}
+
+func attachGraph(r *station.TestResult, pngPath string) {
+	data, err := os.ReadFile(pngPath)
+	if err != nil {
+		return
+	}
+	r.Attachments = append(r.Attachments, station.Attachment{
+		Type: "image/png",
+		Name: filepath.Base(pngPath),
+		Data: base64.StdEncoding.EncodeToString(data),
+	})
+}
+
+func attachCSVStats(r *station.TestResult, s *station.PowerSamples, csvPath string) {
+	summary := fmt.Sprintf("Mean: %.1f uA (%.3f mA)\nMedian: %.1f uA (%.3f mA)\nP5: %.1f uA\nP95: %.1f uA\nP99: %.1f uA\nMin: %.1f uA\nMax: %.1f uA\nStdev: %.1f uA\nSamples: %d\nCSV: %s",
+		s.MeanUA, s.MeanUA/1000, s.MedianUA, s.MedianUA/1000,
+		s.P5UA, s.P95UA, s.P99UA, s.MinUA, s.MaxUA, s.StdevUA, s.Count,
+		filepath.Base(csvPath))
+	r.Attachments = append(r.Attachments, station.Attachment{
+		Type: "text/plain",
+		Name: "power_stats.txt",
+		Data: summary,
+	})
+}
+
+func generateOverviewGraph(runDir, pngPath string) {
+	script := fmt.Sprintf(`import matplotlib;matplotlib.use('Agg')
+import matplotlib.pyplot as plt,numpy as np,os,glob
+run_dir=%q
+csvs=sorted(glob.glob(os.path.join(run_dir,'mode*.csv')))
+modes={'mode1':('Mode 1: BLE Advertising','#2196F3'),'mode2':('Mode 2: Idle Connected','#4CAF50'),
+'mode3':('Mode 3: Active Streaming','#FF9800'),'mode4':('Mode 4: Offline Recording','#9C27B0'),
+'mode5':('Mode 5: Sleep (AAD)','#00BCD4'),'mode6':('Mode 6: Deep Sleep','#607D8B')}
+fig,axes=plt.subplots(3,2,figsize=(16,14))
+fig.suptitle('Omi CV1 Power Profile — All Operation Modes',fontsize=16,fontweight='bold',y=0.98)
+for i,csv_path in enumerate(csvs):
+    bn=os.path.basename(csv_path).split('_')[0]
+    title,color=modes.get(bn,(bn,'#333'))
+    ax=axes[i//2][i%%2]
+    data=np.loadtxt(csv_path,delimiter=',',skiprows=1)
+    t_us=data[:,0];cur=data[:,1]
+    step=max(1,len(t_us)//5000);t_s=t_us[::step]/1e6
+    valid=cur[(cur>0)&(cur<=100000)]
+    is_deep=bn=='mode6';unit='uA' if is_deep else 'mA';div=1 if is_deep else 1000
+    mean_v=np.mean(valid)/div;median_v=np.median(valid)/div
+    ax.plot(t_s,cur[::step]/div,color=color,alpha=0.4,linewidth=0.3,rasterized=True)
+    ax.axhline(y=mean_v,color='red',linestyle='--',linewidth=1.2,label=f'Mean: {mean_v:.1f} {unit}')
+    ax.axhline(y=median_v,color='green',linestyle='-',linewidth=1.2,label=f'Median: {median_v:.1f} {unit}')
+    ax.set_title(title,fontsize=12,fontweight='bold')
+    ax.set_xlabel('Time (s)');ax.set_ylabel(f'Current ({unit})')
+    ax.legend(loc='upper right',fontsize=8);ax.grid(True,alpha=0.3);ax.set_ylim(bottom=0)
+    if is_deep:ax.set_ylim(0,500)
+plt.tight_layout(rect=[0,0,1,0.96])
+plt.savefig(%q,dpi=150,bbox_inches='tight',facecolor='white');plt.close()
+`, runDir, pngPath)
+	exec.Command("python3", "-I", "-c", script).Run()
+}
 
 func buildTree(st *ppState) *station.TestNode {
 	return &station.TestNode{
@@ -193,11 +285,39 @@ func ppk2SetupNode(st *ppState) *station.TestNode {
 	}
 }
 
+var modeColors = map[int]string{
+	1: "#2196F3", 2: "#4CAF50", 3: "#FF9800",
+	4: "#9C27B0", 5: "#00BCD4", 6: "#607D8B",
+}
+
 func csvPath(st *ppState, modeNum int, testID string) string {
 	if st.ctx.RunDir == "" {
 		return ""
 	}
 	return filepath.Join(st.ctx.RunDir, fmt.Sprintf("mode%d_%s.csv", modeNum, testID))
+}
+
+func graphPath(st *ppState, modeNum int) string {
+	if st.ctx.RunDir == "" {
+		return ""
+	}
+	return filepath.Join(st.ctx.RunDir, fmt.Sprintf("mode%d_graph.png", modeNum))
+}
+
+func measureAndAttach(st *ppState, r *station.TestResult, modeNum int, label string, settleSec, durationSec float64, samples *station.PowerSamples, csv string) {
+	yUnit := "mA"
+	if modeNum == 6 {
+		yUnit = "uA"
+	}
+	png := graphPath(st, modeNum)
+	if csv != "" && png != "" {
+		if err := generateGraph(csv, png, label, modeColors[modeNum], yUnit); err == nil {
+			attachGraph(r, png)
+		}
+	}
+	if samples != nil && csv != "" {
+		attachCSVStats(r, samples, csv)
+	}
 }
 
 func measureMode(st *ppState, modeNum int, testID, name string, settleSec, durationSec float64, lowerUA, upperUA float64) *station.TestNode {
@@ -237,8 +357,10 @@ func measureMode(st *ppState, modeNum int, testID, name string, settleSec, durat
 				r.Verdict = "FAIL"
 			}
 
-			r.Detail = fmt.Sprintf("mean=%.0f uA median=%.0f p95=%.0f min=%.0f max=%.0f (%d samples)",
-				samples.MeanUA, samples.MedianUA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.Count)
+			r.Detail = fmt.Sprintf("mean=%.0f median=%.0f p5=%.0f p95=%.0f min=%.0f max=%.0f stdev=%.0f uA (%d samples)",
+				samples.MeanUA, samples.MedianUA, samples.P5UA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.StdevUA, samples.Count)
+
+			measureAndAttach(st, &r, modeNum, label, settleSec, durationSec, samples, csv)
 
 			fmt.Printf("  %s: %.1f mA (mean), %.1f mA (median), %.1f mA (p95)\n",
 				label, samples.MeanUA/1000, samples.MedianUA/1000, samples.P95UA/1000)
@@ -414,8 +536,11 @@ asyncio.run(main())`, audioDataUUID, 35, audioDataUUID)
 				r.Verdict = "FAIL"
 			}
 
-			r.Detail = fmt.Sprintf("mean=%.0f uA median=%.0f p95=%.0f min=%.0f max=%.0f (%d samples)",
-				samples.MeanUA, samples.MedianUA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.Count)
+			r.Detail = fmt.Sprintf("mean=%.0f median=%.0f p5=%.0f p95=%.0f min=%.0f max=%.0f stdev=%.0f uA (%d samples)",
+				samples.MeanUA, samples.MedianUA, samples.P5UA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.StdevUA, samples.Count)
+
+			measureAndAttach(st, &r, 3, "Mode 3: Active Streaming", 2, 10, samples, csv)
+
 			fmt.Printf("  Mode 3: Active Streaming: %.1f mA (mean), %.1f mA (median)\n",
 				samples.MeanUA/1000, samples.MedianUA/1000)
 			if csv != "" {
@@ -484,8 +609,11 @@ func measureOfflineNode(st *ppState) *station.TestNode {
 				r.Verdict = "FAIL"
 			}
 
-			r.Detail = fmt.Sprintf("mean=%.0f uA median=%.0f p95=%.0f min=%.0f max=%.0f (%d samples)",
-				samples.MeanUA, samples.MedianUA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.Count)
+			r.Detail = fmt.Sprintf("mean=%.0f median=%.0f p5=%.0f p95=%.0f min=%.0f max=%.0f stdev=%.0f uA (%d samples)",
+				samples.MeanUA, samples.MedianUA, samples.P5UA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.StdevUA, samples.Count)
+
+			measureAndAttach(st, &r, 4, "Mode 4: Offline Recording", 2, 10, samples, csv)
+
 			fmt.Printf("  Mode 4: Offline Recording: %.1f mA (mean), %.1f mA (median)\n",
 				samples.MeanUA/1000, samples.MedianUA/1000)
 			if csv != "" {
@@ -537,8 +665,11 @@ func measureSleepNode(st *ppState) *station.TestNode {
 				r.Verdict = "FAIL"
 			}
 
-			r.Detail = fmt.Sprintf("mean=%.0f uA median=%.0f p95=%.0f min=%.0f max=%.0f (%d samples)",
-				samples.MeanUA, samples.MedianUA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.Count)
+			r.Detail = fmt.Sprintf("mean=%.0f median=%.0f p5=%.0f p95=%.0f min=%.0f max=%.0f stdev=%.0f uA (%d samples)",
+				samples.MeanUA, samples.MedianUA, samples.P5UA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.StdevUA, samples.Count)
+
+			measureAndAttach(st, &r, 5, "Mode 5: Sleep (AAD)", 2, 10, samples, csv)
+
 			fmt.Printf("  Mode 5: Sleep (AAD): %.1f mA (mean), %.1f mA (median)\n",
 				samples.MeanUA/1000, samples.MedianUA/1000)
 			if csv != "" {
@@ -628,8 +759,11 @@ asyncio.run(main())`, powerControlUUID, powerCmdPowerOff)
 				r.Verdict = "FAIL"
 			}
 
-			r.Detail = fmt.Sprintf("mean=%.0f uA median=%.0f p95=%.0f min=%.0f max=%.0f (%d samples)",
-				samples.MeanUA, samples.MedianUA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.Count)
+			r.Detail = fmt.Sprintf("mean=%.0f median=%.0f p5=%.0f p95=%.0f min=%.0f max=%.0f stdev=%.0f uA (%d samples)",
+				samples.MeanUA, samples.MedianUA, samples.P5UA, samples.P95UA, samples.MinUA, samples.MaxUA, samples.StdevUA, samples.Count)
+
+			measureAndAttach(st, &r, 6, "Mode 6: Deep Sleep (SYSTEM_OFF)", 2, 10, samples, csv)
+
 			fmt.Printf("  Mode 6: Deep Sleep: %.1f uA (mean), %.1f uA (median)\n",
 				samples.MeanUA, samples.MedianUA)
 			if csv != "" {
@@ -695,6 +829,35 @@ func batteryLifeNode(st *ppState) *station.TestNode {
 
 			r.Detail = fmt.Sprintf("%.1f hours (weighted avg %.3f mA, %d mAh battery, %d/%d modes)",
 				hours, weightedMA, int(batteryMAH), measured, len(weights))
+
+			// Battery life breakdown attachment
+			breakdown := fmt.Sprintf("Battery Life Estimate: %.1f hours\nCapacity: %d mAh\nWeighted Average: %.3f mA\n\n",
+				hours, int(batteryMAH), weightedMA)
+			modeNames := map[string]string{
+				"power_ble_advertising":   "Mode 1: BLE Advertising",
+				"power_idle_connected":    "Mode 2: Idle Connected",
+				"power_active_streaming":  "Mode 3: Active Streaming",
+				"power_offline_recording": "Mode 4: Offline Recording",
+				"power_sleep":             "Mode 5: Sleep (AAD)",
+				"power_deep_sleep":        "Mode 6: Deep Sleep (SYSTEM_OFF)",
+			}
+			for mode, weight := range weights {
+				if s, ok := st.measurements[mode]; ok {
+					breakdown += fmt.Sprintf("%-35s  weight=%.0f%%  mean=%.0f uA (%.3f mA)\n",
+						modeNames[mode], weight*100, s.MeanUA, s.MeanUA/1000)
+				}
+			}
+			r.Attachments = append(r.Attachments, station.Attachment{
+				Type: "text/plain", Name: "battery_life_breakdown.txt", Data: breakdown,
+			})
+
+			// Generate overview graph
+			if st.ctx.RunDir != "" {
+				overviewPng := filepath.Join(st.ctx.RunDir, "power_profile_overview.png")
+				generateOverviewGraph(st.ctx.RunDir, overviewPng)
+				attachGraph(&r, overviewPng)
+			}
+
 			fmt.Printf("  Battery Life: %.1f hours (weighted avg %.3f mA)\n", hours, weightedMA)
 			nc.AddResult(r)
 		},

@@ -120,7 +120,8 @@ ldflags_for = $(BASE_LDFLAGS) \
         embed-system-firmware update-golden-fw \
         platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
-        platform-anf-package-flash-golden platform-anf-package-mfg platform-anf-package-mfg-fast \
+        platform-anf-package-flash-golden platform-anf-package-power-profile \
+        platform-anf-package-mfg platform-anf-package-mfg-fast \
         firmware-build-fct firmware-build-rf firmware-build-acoustic firmware-build-slt firmware-build-all \
         _deploy-push _deploy-release _deploy-build _deploy-download _deploy-run
 
@@ -677,6 +678,9 @@ platform-anf-package-system:
 
 platform-anf-package-flash-golden:
 	$(call package_phase,./cmd/omi-flash-golden,omi-flash-golden$(HWREV_SUFFIX),flash-golden)
+
+platform-anf-package-power-profile:
+	$(call package_phase,./cmd/omi-power-profile,omi-power-profile$(HWREV_SUFFIX),power-profile)
 
 platform-anf-package-mfg:
 	$(call package_phase,./cmd/mfg,omi-mfg$(HWREV_SUFFIX),mfg)
