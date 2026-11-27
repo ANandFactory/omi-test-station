@@ -380,19 +380,25 @@ CMD_CUSTODY_ENABLE (0x14) sets `custody_granted_caps` (`storage.c:584`). This ON
 
 | Characteristic | UUID | Properties | Handler | Source |
 |---|---|---|---|---|
-| Dim Ratio | `19B10011` | READ, WRITE | settings_dim_ratio_{read,write}_handler | `transport.c:295-296` |
-| Mic Gain | `19B10012` | READ, WRITE | settings_mic_gain_{read,write}_handler | `transport.c:303-304` |
-| Charging Status | `19B10013` | READ, NOTIFY | settings_charging_status_read_handler | `transport.c:311-313` |
-| Device Name | `19B10014` | READ, WRITE | settings_device_name_{read,write}_handler | `transport.c:319-320` |
-| Mute (Capture) | `19B10015` | READ, WRITE | settings_mute_{read,write}_handler | `transport.c:327-328` |
-| Power Control | `19B10016` | READ, WRITE | settings_power_control_{read,write}_handler | `transport.c:335-336` |
+| Dim Ratio | `19B10011` | READ, WRITE | settings_dim_ratio_{read,write}_handler | `transport.c:295-299` |
+| Mic Gain | `19B10012` | READ, WRITE | settings_mic_gain_{read,write}_handler | `transport.c:301-305` |
+| Charging Status | `19B10013` | READ, NOTIFY | settings_charging_status_read_handler | `transport.c:307-313` |
+| Mute (Capture) | `19B10015` | READ, WRITE | settings_mute_{read,write}_handler | `transport.c:315-320` |
+| Power Control | `19B10016` | READ, WRITE | settings_power_control_{read,write}_handler | `transport.c:322-326` |
+| Device Name | `19B10014` | READ, WRITE | settings_device_name_{read,write}_handler | `transport.c:328-332` |
 
 ### Charging Status
-Notified on change. Single byte via CCC subscription (`transport.c:700-713`).
+Notified on change. Single byte via CCC subscription (`transport.c:307-313`).
 
 ### Power Control
-Write: `power_control_gatt_write()` → can trigger orderly device shutdown (`transport.c:177-183`).
-Read: returns `power_control_gatt_state(is_off)` — 1 byte.
+Write 1 byte (`power_control_gatt.h:19-43`):
+- `0x00` (`OMI_POWER_CMD_ACTIVE`) — resume normal operation
+- `0x01` (`OMI_POWER_CMD_POWER_OFF`) — orderly shutdown → `turnoff_all()` → `sys_poweroff()` (SYSTEM_OFF)
+- `0x02` (`OMI_POWER_CMD_PAUSE_CAPTURE`) — mute mic capture (BLE + SD), does not power off
+
+Shutdown runs on a dedicated thread (`transport.c:185-197`): 50 ms delay for ATT response, then `turnoff_all()` from `button.c:342`.
+
+Read: returns current state as 1 byte — `0x01` if off/pending, `0x02` if muted, `0x00` if active (`power_control_gatt.h:45-51`).
 
 ### Mute
 NVS-persisted (`capture_mute_gatt.c`). Feature bit 10 (`CAPTURE_MUTE`). When muted, frames are dropped from both BLE and SD (`transport.c:1781,1794`).
