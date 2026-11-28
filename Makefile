@@ -691,8 +691,8 @@ _deploy-release:
 	REF=$$(ssh vps "cd $(ANF_VPS_BARE) && git rev-parse refs/heads/main" 2>/dev/null); \
 	test -n "$$REF" || { echo "  ERROR: cannot resolve HEAD on VPS — push first"; exit 1; }; \
 	echo "  Commit: $$REF"; \
-	RID=$$($(ANF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" $(if $(NOTES),notes="$(NOTES)",) 2>&1 \
-		| sed -n '/^{/,/^}/p' | python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
+	RID=$$($(ANF_CLI) releases create "$$pid" "$(VERSION)" build_ref="$$REF" $(if $(NOTES),notes="$(NOTES)",) --output-json \
+		| python3 -Ic "import sys,json; print(json.load(sys.stdin)['id'])" 2>/dev/null); \
 	test -n "$$RID" || { echo "  ERROR: Create failed (exists?)"; exit 1; }; \
 	echo "  Release: $$RID (draft)"
 
