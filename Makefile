@@ -199,6 +199,14 @@ dev: $(_BUILD)
 
 # deploy: push → draft release → platform build → download → test on hardware
 # Release stays DRAFT until you explicitly run `make promote`.
+#
+# DO:  commit + add phase to config.yaml (platform.programs + build.phases) before deploy
+# DO:  use a NEW version string each deploy — platform rejects duplicates
+# DO:  delete stale local tags first if push fails: git tag -d <tag>
+# DO:  resume mid-chain if a step fails: make _deploy-build PHASE=x VERSION=y
+# DON'T: reuse a VERSION that already exists — bump or delete the draft first
+# DON'T: run promote before verifying the report from deploy
+# DON'T: use short git hashes — _deploy-release resolves the full 40-char hash from VPS
 deploy:
 	@test -n "$(PHASE)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
 	@test -n "$(VERSION)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
@@ -741,12 +749,16 @@ STATION       ?= hal
 ANF_STATION   := $(call station_id,$(STATION))
 ANF_ORG       := $(if $(filter hal,$(STATION)),andf,gettop)
 
+# Pushes code + all local tags. Fails if a local tag conflicts with remote.
+# Fix: git tag -d <stale-tag>  then re-run.
 _deploy-push:
 	@echo "=== Pushing to VPS ==="
 	@git push origin main --tags 2>&1 | sed 's/^/  /'
 
+# Creates a DRAFT release. Fails if VERSION already exists for this program.
+# To redo: bump VERSION, or delete the draft: anandfactory releases delete <id>
 _deploy-release:
-	@test -n "$(VERSION)" || { echo "Usage: make platform-anf-release PHASE=fct VERSION=v3.0.0"; exit 1; }
+	@test -n "$(VERSION)" || { echo "Usage: make _deploy-release PHASE=fct VERSION=v3.0.0"; exit 1; }
 	@pid=$(call program_id,$(PHASE)); \
 	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
 	echo "=== Releasing $(PHASE) $(VERSION) ==="; \
@@ -758,6 +770,7 @@ _deploy-release:
 	test -n "$$RID" || { echo "  ERROR: Create failed (exists?)"; exit 1; }; \
 	echo "  Release: $$RID (draft)"
 
+# Triggers cross-compile on triassic-4. Clones from VPS bare repo.
 _deploy-build:
 	@pid=$(call program_id,$(PHASE)); \
 	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
@@ -766,6 +779,7 @@ _deploy-build:
 		$(if $(VERSION),--version "$(VERSION)",) \
 		&& echo "  Done." || { echo "  FAILED"; exit 1; }
 
+# Downloads the built binary zip from platform.
 _deploy-download:
 	@mkdir -p $(ANF_DL_DIR)
 	@pid=$(call program_id,$(PHASE)); \
@@ -777,6 +791,7 @@ _deploy-download:
 	mv -f "$$DL" $(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip \
 		&& echo "  Saved: $(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"
 
+# Extracts binary and runs on hardware. OMI_CONFIG points to local config.yaml.
 _deploy-run:
 	@ZIP="$$(pwd)/$(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"; \
 	test -f "$$ZIP" || { echo "No build. Run: make platform-anf-download PHASE=$(PHASE)"; exit 1; }; \
