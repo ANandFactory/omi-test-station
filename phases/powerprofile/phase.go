@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -891,8 +892,9 @@ func batteryProfileNode(st *ppState, p usageProfile) *station.TestNode {
 
 			hours, weightedMA := computeProfileHours(p, st.measurements)
 			days := hours / float64(p.ActiveH)
+			daysRounded := math.Floor(days*10) / 10
 
-			r.Measured = int(days)
+			r.Measured = daysRounded
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
 			if days >= float64(p.MinDays) {
@@ -980,7 +982,7 @@ func shelfLifeNode(st *ppState) *station.TestNode {
 			shelfH := batteryMAH / (ds.MeanUA / 1000.0)
 			shelfDays := shelfH / 24.0
 
-			r.Measured = int(shelfDays)
+			r.Measured = math.Floor(shelfDays*10) / 10
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
 			if shelfDays >= 14 {
