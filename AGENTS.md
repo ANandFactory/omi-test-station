@@ -75,22 +75,18 @@ Two modes, baked at compile time via `BuildMode` ldflags:
 
 ```bash
 # Primary commands (see Three-Command Workflow above)
-make dev PHASE=fct                  # build + run + auto-report
+make dev PHASE=fct                    # build + run + auto-report
+make dev PHASE=fct NO_FLASH=1         # re-run without flashing
 make deploy PHASE=fct VERSION=v3.0.5  # full platform deploy
-make promote PHASE=fct              # publish draft to manufacturers
+make promote PHASE=fct                # publish draft to manufacturers
 
 # Building
-make local-build PHASE=fct          # build one phase
-make local-build-all                # build all 8 binaries
-make mode                           # show current build mode + vars
-
-# Running (lower-level than `make dev`)
-make local-run PHASE=fct            # build + run FCT
-make local-run PHASE=fct NO_FLASH=1 # skip flash
-make local-run-all                  # all phases sequentially
+make build-fct                        # build one phase
+make build-all                        # build all binaries
+make mode                             # show current build mode + vars
 
 # Diagnostics
-make local-doctor                   # check Go, Python, nrfjprog
+make doctor                           # check Go, Python, nrfjprog
 ```
 
 ## AnandFactory Platform
@@ -176,12 +172,12 @@ Builder runs on triassic-4, fetches from VPS bare repo (`ssh://vps/home/claude/g
 
 | Change | Edit | Rebuild |
 |--------|------|---------|
-| Test threshold (FCT) | `firmware/omi-fct-firmware/src/bom.h` | `make firmware-build-fct && make local-build PHASE=fct` |
-| UART test logic | `firmware/omi-<phase>-firmware/src/` | `make firmware-build-<phase> && make local-build PHASE=<phase>` |
-| BLE host tests (RF) | `phases/rf/embed/scripts/ble_mfg_suite.py` | `make local-build PHASE=rf` |
-| System test scripts | `phases/system/embed/scripts/` | `make local-build PHASE=system` |
-| Phase logic (Go) | `phases/<phase>/phase.go` | `make local-build PHASE=<phase>` |
-| Station library (Go) | `station/*.go` | `make local-build PHASE=<phase>` |
+| Test threshold (FCT) | `firmware/omi-fct-firmware/src/bom.h` | `make firmware-build-fct && make build-fct` |
+| UART test logic | `firmware/omi-<phase>-firmware/src/` | `make firmware-build-<phase> && make build-<phase>` |
+| BLE host tests (RF) | `phases/rf/embed/scripts/ble_mfg_suite.py` | `make build-rf` |
+| System test scripts | `phases/system/embed/scripts/` | `make build-system` |
+| Phase logic (Go) | `phases/<phase>/phase.go` | `make build-<phase>` |
+| Station library (Go) | `station/*.go` | `make build-<phase>` |
 | Golden firmware | `phases/flashgolden/embed/` | `make update-golden-fw VERSION=x.y.z` |
 
 ### Firmware Submodules
@@ -250,7 +246,7 @@ APPROTECT-safe nRF5340 flash:
 ## Testing
 
 ```bash
-make local-build-all        # compile all 8 binaries
+make build-all              # compile all binaries
 go vet ./...                # static analysis
 ./build/omi-fct describe    # verify embedded contents
 ```

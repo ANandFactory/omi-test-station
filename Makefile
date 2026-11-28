@@ -21,7 +21,7 @@ GOOS         ?=
 GOARCH       ?=
 
 # GoCV/OpenCV support (board detection, camera alignment)
-# Set GOCV=1 to build with OpenCV support: make local-build PHASE=fct GOCV=1
+# Set GOCV=1 to build with OpenCV support: make dev PHASE=fct GOCV=1
 OPENCV4_PREFIX := $(shell brew --prefix opencv@4 2>/dev/null)
 ifeq ($(GOCV),1)
   GO_TAGS       := -tags gocv
@@ -51,7 +51,7 @@ station_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONF
 
 # Station identity — injected at build time via -ldflags
 # Defaults enable zero-friction local dev: `make dev PHASE=fct` just works.
-# Override for production: make local-build PHASE=fct STATION_ID=FCT-SZ-01 ...
+# Override for production: make dev PHASE=fct STATION_ID=FCT-SZ-01 ...
 STATION_ID       ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('id','DEV'))" 2>/dev/null || echo "DEV")
 STATION_LOCATION ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('location','local'))" 2>/dev/null || echo "local")
 STATION_OPERATOR ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('operator','dev'))" 2>/dev/null || echo "dev")
@@ -113,10 +113,8 @@ ldflags_for = $(BASE_LDFLAGS) \
 
 .PHONY: help clean setup doctor mode dev deploy promote report-preview programs-sync \
         companion-build companion-embed \
-        local-build local-run local-build-all local-run-all local-doctor \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-power-profile build-mfg build-mfg-fast build-all \
-        run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden run-all \
         embed-system-firmware update-golden-fw \
         platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
@@ -185,6 +183,8 @@ help:
 
 _BIN = omi-$(PHASE)$(HWREV_SUFFIX)
 _BUILD = build-$(PHASE)
+NO_FLASH  ?=
+DEV_ARGS  ?=
 
 # dev: build locally + run on hardware + auto-generate WATS report
 dev: $(_BUILD)
@@ -275,16 +275,6 @@ mode:
 
 COMPANION_SRC := companion/android
 
-companion-version:
-	@echo "Companion app: v$(COMPANION_VERSION)"
-	@echo "APK: $(COMPANION_APK)"
-	@if [ -f "$(COMPANION_APK)" ]; then \
-		echo "Size: $$(du -h $(COMPANION_APK) | cut -f1)"; \
-		echo "Hash: $(COMPANION_HASH)"; \
-	else \
-		echo "APK not found — run 'make companion-build'"; \
-	fi
-
 companion-build:
 	@echo "Building companion APK on VPS..."
 	ssh vps 'rm -rf /tmp/companion-build && \
@@ -303,26 +293,10 @@ companion-embed:
 	@echo "  Version: $(COMPANION_VERSION)"
 	@echo "  Hash:    $$(shasum -a 256 $(COMPANION_APK) | cut -d' ' -f1)"
 
-# ============================================================================
-#  local-* — dev mode aliases (PHASE= parameter)
-# ============================================================================
-
 PHASE ?= fct
 
-local-doctor: doctor
-
-local-build:
-	$(MAKE) build-$(PHASE)
-
-local-run:
-	$(MAKE) run-$(PHASE)
-
-local-build-all: build-all
-
-local-run-all: run-all
-
 # ============================================================================
-#  Build (internal — use dev-build or dev-build-all)
+#  Build (internal — used by dev and deploy)
 # ============================================================================
 
 build-provision:
@@ -397,54 +371,6 @@ build-all: build-provision build-fct build-rf build-acoustic build-slt build-sys
 	@echo ""
 	@echo "All binaries:"
 	@ls -lh $(BUILDDIR)/omi-*
-
-build: build-all
-
-# ============================================================================
-#  Dev Run (build + run locally)
-# ============================================================================
-#
-# Local builds auto-skip encrypt + upload (no platform credentials).
-# To skip flash: make local-run PHASE=fct NO_FLASH=1
-
-NO_FLASH  ?=
-DEV_ARGS  ?=
-
-define dev_run
-	@echo ""
-	@echo "=== Dev run: $(1) ==="
-	$(MAKE) build-$(1)
-	$(BUILDDIR)/omi-$(1)$(HWREV_SUFFIX) run \
-		$(if $(NO_FLASH),--no-flash,) \
-		$(DEV_ARGS)
-endef
-
-run-provision: build-provision
-	@echo ""
-	@echo "=== Dev run: provision ==="
-	$(BUILDDIR)/omi-provision$(HWREV_SUFFIX) run $(DEV_ARGS)
-
-run-fct:
-	$(call dev_run,fct)
-
-run-rf:
-	$(call dev_run,rf)
-
-run-acoustic:
-	$(call dev_run,acoustic)
-
-run-slt:
-	$(call dev_run,slt)
-
-run-system:
-	$(call dev_run,system)
-
-run-flash-golden:
-	$(call dev_run,flash-golden)
-
-run-all: run-provision run-fct run-rf run-acoustic run-slt run-system run-flash-golden
-	@echo ""
-	@echo "=== All 7 phases complete ==="
 
 # ============================================================================
 #  Setup / Doctor / Clean
