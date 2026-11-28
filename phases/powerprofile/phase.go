@@ -444,7 +444,7 @@ func bleConnectNode(st *ppState) *station.TestNode {
 }
 
 func measureIdleNode(st *ppState) *station.TestNode {
-	node := measureMode(st, 2, "power_idle_connected", "Idle Connected", 2, 10, 2491, 3736)
+	node := measureMode(st, 2, "power_idle_connected", "Idle Connected", 5, 10, 2491, 3736)
 	node.Requires = []station.Capability{station.CapPower, station.CapBLE}
 	return node
 }
