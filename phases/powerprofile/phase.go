@@ -804,13 +804,15 @@ func batteryLifeNode(st *ppState) *station.TestNode {
 				Units:      "hours",
 			}
 
+			// Daily professional user, 8-10h wearing. AAD 10s silence trigger
+			// means constant micro-sleeps dominating active-day time.
 			weights := map[string]float64{
-				"power_ble_advertising":   0.05,
-				"power_idle_connected":    0.10,
-				"power_active_streaming":  0.30,
-				"power_offline_recording": 0.10,
-				"power_sleep":             0.15,
-				"power_deep_sleep":        0.30,
+				"power_ble_advertising":   0.03,
+				"power_idle_connected":    0.15,
+				"power_active_streaming":  0.27,
+				"power_offline_recording": 0.05,
+				"power_sleep":             0.30,
+				"power_deep_sleep":        0.20,
 			}
 
 			weightedUA := 0.0
