@@ -2,6 +2,7 @@ package station
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,9 @@ import (
 	"runtime"
 	"time"
 )
+
+//go:embed embed/ble_bridge.py
+var embeddedBLEBridge []byte
 
 const bleakBridgePort = 8586
 
@@ -105,6 +109,14 @@ func (b *BleakBridgeBLEHost) findBridgeScript() string {
 	for _, p := range candidates {
 		if _, err := os.Stat(p); err == nil {
 			return p
+		}
+	}
+
+	// Extract embedded script to temp file
+	if len(embeddedBLEBridge) > 0 {
+		tmp := filepath.Join(os.TempDir(), "omi-ble-bridge.py")
+		if err := os.WriteFile(tmp, embeddedBLEBridge, 0755); err == nil {
+			return tmp
 		}
 	}
 	return ""
