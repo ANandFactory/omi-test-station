@@ -792,14 +792,16 @@ asyncio.run(main())`, powerControlUUID, powerCmdPowerOff)
 
 type usageProfile struct {
 	Name       string
-	ActiveH    float64 // hours of active use per day (0 = pure standby)
-	DaysPerWk  int     // days per week device is used
+	Desc       string  // who this person is
+	ActiveH    float64 // hours of active use per day
+	DaysPerWk  int
 	Weights    map[string]float64
 }
 
 var customerProfiles = []usageProfile{
 	{
-		Name: "Heavy (founder, 16h/day)", ActiveH: 16, DaysPerWk: 7,
+		Name: "Power User", ActiveH: 16, DaysPerWk: 7,
+		Desc: "Founders, executives, salespeople. Wears Omi all day in back-to-back meetings, calls, and brainstorms. 16h/day, 7 days/week.",
 		Weights: map[string]float64{
 			"power_ble_advertising": 0.02, "power_idle_connected": 0.10,
 			"power_active_streaming": 0.35, "power_offline_recording": 0.08,
@@ -807,7 +809,8 @@ var customerProfiles = []usageProfile{
 		},
 	},
 	{
-		Name: "Regular (office, 8h/day)", ActiveH: 8, DaysPerWk: 5,
+		Name: "Daily Professional", ActiveH: 8, DaysPerWk: 5,
+		Desc: "Engineers, managers, knowledge workers. Wears Omi during work hours for meetings and desk conversations. 8h/day, 5 days/week.",
 		Weights: map[string]float64{
 			"power_ble_advertising": 0.03, "power_idle_connected": 0.15,
 			"power_active_streaming": 0.27, "power_offline_recording": 0.05,
@@ -815,7 +818,17 @@ var customerProfiles = []usageProfile{
 		},
 	},
 	{
-		Name: "Light (meetings, 2h 3x/week)", ActiveH: 2, DaysPerWk: 3,
+		Name: "Regular User", ActiveH: 4, DaysPerWk: 5,
+		Desc: "Students, researchers, journalists. Uses Omi for lectures, interviews, or note-taking sessions. 4h/day, 5 days/week.",
+		Weights: map[string]float64{
+			"power_ble_advertising": 0.02, "power_idle_connected": 0.10,
+			"power_active_streaming": 0.20, "power_offline_recording": 0.05,
+			"power_sleep": 0.18, "power_deep_sleep": 0.45,
+		},
+	},
+	{
+		Name: "Casual User", ActiveH: 2, DaysPerWk: 3,
+		Desc: "Hobbyists, personal journalers, occasional meeting-goers. Uses Omi a few times per week. 2h/day, 3 days/week.",
 		Weights: map[string]float64{
 			"power_ble_advertising": 0.02, "power_idle_connected": 0.05,
 			"power_active_streaming": 0.08, "power_offline_recording": 0.02,
@@ -904,11 +917,14 @@ func batteryLifeNode(st *ppState) *station.TestNode {
 					days = h / 24.0
 				}
 				breakdown += fmt.Sprintf("\n  %s\n", p.Name)
-				breakdown += fmt.Sprintf("    Battery life: %.1f hours (%.3f mA avg)\n", h, ma)
-				breakdown += fmt.Sprintf("    Days of usage: %.1f days\n", days)
+				breakdown += fmt.Sprintf("    %s\n", p.Desc)
+				breakdown += fmt.Sprintf("    Battery life: %.1f hours (%.3f mA avg) = %.1f days\n", h, ma, days)
+				breakdown += fmt.Sprintf("    %-33s %5s  %5s\n", "Mode", "Time", "Share")
+				breakdown += fmt.Sprintf("    %-33s %5s  %5s\n", "---", "---", "---")
 				for _, id := range []string{"power_ble_advertising", "power_idle_connected", "power_active_streaming", "power_offline_recording", "power_sleep", "power_deep_sleep"} {
 					if w, ok := p.Weights[id]; ok && w > 0 {
-						breakdown += fmt.Sprintf("      %-33s %2.0f%%\n", modeNames[id], w*100)
+						modeH := h * w
+						breakdown += fmt.Sprintf("    %-33s %4.1fh  %4.0f%%\n", modeNames[id], modeH, w*100)
 					}
 				}
 			}
@@ -939,7 +955,8 @@ func batteryLifeNode(st *ppState) *station.TestNode {
 			for _, p := range customerProfiles {
 				h, _ := computeProfileHours(p, st.measurements)
 				days := h / float64(p.ActiveH)
-				fmt.Printf("    %-35s %.1fh = %.1f days\n", p.Name, h, days)
+				fmt.Printf("    %-25s %5.1fh = %.1f days (%dh/day, %dd/wk)\n",
+					p.Name, h, days, int(p.ActiveH), p.DaysPerWk)
 			}
 			nc.AddResult(r)
 		},
