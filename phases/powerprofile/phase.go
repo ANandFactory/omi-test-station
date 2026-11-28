@@ -183,8 +183,12 @@ func buildTree(st *ppState) *station.TestNode {
 			measureOfflineNode(st),
 			measureSleepNode(st),
 			measureDeepSleepNode(st),
-			batteryLifeNode(st),
+			batteryProfileNode(st, customerProfiles[0]),
+			batteryProfileNode(st, customerProfiles[1]),
+			batteryProfileNode(st, customerProfiles[2]),
+			batteryProfileNode(st, customerProfiles[3]),
 			shelfLifeNode(st),
+			overviewNode(st),
 			ppk2TeardownNode(st),
 		},
 	}
@@ -791,16 +795,18 @@ asyncio.run(main())`, powerControlUUID, powerCmdPowerOff)
 }
 
 type usageProfile struct {
-	Name       string
-	Desc       string  // who this person is
-	ActiveH    float64 // hours of active use per day
-	DaysPerWk  int
-	Weights    map[string]float64
+	TestID    string
+	Name      string
+	Desc      string
+	ActiveH   float64
+	DaysPerWk int
+	MinDays   int // pass/fail threshold in days
+	Weights   map[string]float64
 }
 
 var customerProfiles = []usageProfile{
 	{
-		Name: "Power User", ActiveH: 16, DaysPerWk: 7,
+		TestID: "battery_power_user", Name: "Power User", ActiveH: 16, DaysPerWk: 7, MinDays: 2,
 		Desc: "Founders, executives, salespeople. Wears Omi all day in back-to-back meetings, calls, and brainstorms. 16h/day, 7 days/week.",
 		Weights: map[string]float64{
 			"power_ble_advertising": 0.02, "power_idle_connected": 0.10,
@@ -809,7 +815,7 @@ var customerProfiles = []usageProfile{
 		},
 	},
 	{
-		Name: "Daily Professional", ActiveH: 8, DaysPerWk: 5,
+		TestID: "battery_daily_professional", Name: "Daily Professional", ActiveH: 8, DaysPerWk: 5, MinDays: 3,
 		Desc: "Engineers, managers, knowledge workers. Wears Omi during work hours for meetings and desk conversations. 8h/day, 5 days/week.",
 		Weights: map[string]float64{
 			"power_ble_advertising": 0.03, "power_idle_connected": 0.15,
@@ -818,7 +824,7 @@ var customerProfiles = []usageProfile{
 		},
 	},
 	{
-		Name: "Regular User", ActiveH: 4, DaysPerWk: 5,
+		TestID: "battery_regular_user", Name: "Regular User", ActiveH: 4, DaysPerWk: 5, MinDays: 5,
 		Desc: "Students, researchers, journalists. Uses Omi for lectures, interviews, or note-taking sessions. 4h/day, 5 days/week.",
 		Weights: map[string]float64{
 			"power_ble_advertising": 0.02, "power_idle_connected": 0.10,
@@ -827,7 +833,7 @@ var customerProfiles = []usageProfile{
 		},
 	},
 	{
-		Name: "Casual User", ActiveH: 2, DaysPerWk: 3,
+		TestID: "battery_casual_user", Name: "Casual User", ActiveH: 2, DaysPerWk: 3, MinDays: 14,
 		Desc: "Hobbyists, personal journalers, occasional meeting-goers. Uses Omi a few times per week. 2h/day, 3 days/week.",
 		Weights: map[string]float64{
 			"power_ble_advertising": 0.02, "power_idle_connected": 0.05,
@@ -852,19 +858,27 @@ func computeProfileHours(profile usageProfile, measurements map[string]*station.
 	return hours, weightedMA
 }
 
-func batteryLifeNode(st *ppState) *station.TestNode {
+var profileModeNames = map[string]string{
+	"power_ble_advertising":   "BLE Advertising",
+	"power_idle_connected":    "Idle Connected",
+	"power_active_streaming":  "Active Streaming",
+	"power_offline_recording": "Offline Recording",
+	"power_sleep":             "Sleep (AAD)",
+	"power_deep_sleep":        "Deep Sleep",
+}
+
+func batteryProfileNode(st *ppState, p usageProfile) *station.TestNode {
 	return &station.TestNode{
-		ID:   "power_battery_life",
-		Name: "Battery Life Estimate",
+		ID:   p.TestID,
+		Name: fmt.Sprintf("Battery: %s", p.Name),
 		Run: func(nc *station.NodeCtx) {
 			t0 := time.Now()
 			r := station.TestResult{
-				TestID:     "power_battery_life",
-				Group:      "Power Profile",
-				LowerLimit: 28,
-				UpperLimit: 42,
-				Comparator: "GELE",
-				Units:      "hours",
+				TestID:     p.TestID,
+				Group:      "Battery Life",
+				LowerLimit: p.MinDays,
+				Comparator: "GE",
+				Units:      "days",
 			}
 
 			if len(st.measurements) == 0 {
@@ -875,90 +889,67 @@ func batteryLifeNode(st *ppState) *station.TestNode {
 				return
 			}
 
-			// Primary metric: Regular profile (office, 8h/day)
-			regularProfile := customerProfiles[1]
-			hours, weightedMA := computeProfileHours(regularProfile, st.measurements)
+			hours, weightedMA := computeProfileHours(p, st.measurements)
+			days := hours / float64(p.ActiveH)
 
-			r.Measured = int(hours)
+			r.Measured = int(days)
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 
-			if hours >= 28 && hours <= 42 {
+			if days >= float64(p.MinDays) {
 				r.Verdict = "PASS"
 			} else {
 				r.Verdict = "FAIL"
 			}
 
-			r.Detail = fmt.Sprintf("%.1f hours (weighted avg %.3f mA, %d mAh battery)",
-				hours, weightedMA, int(batteryMAH))
+			r.Detail = fmt.Sprintf("%.1f days (%.1f hours, %.3f mA avg, %dh/day %dd/wk)",
+				days, hours, weightedMA, int(p.ActiveH), p.DaysPerWk)
 
-			// Build breakdown with all customer profiles
-			modeNames := map[string]string{
-				"power_ble_advertising":   "Mode 1: BLE Advertising",
-				"power_idle_connected":    "Mode 2: Idle Connected",
-				"power_active_streaming":  "Mode 3: Active Streaming",
-				"power_offline_recording": "Mode 4: Offline Recording",
-				"power_sleep":             "Mode 5: Sleep (AAD)",
-				"power_deep_sleep":        "Mode 6: Deep Sleep (SYSTEM_OFF)",
-			}
-
-			breakdown := fmt.Sprintf("Battery: %d mAh\n\n", int(batteryMAH))
-			breakdown += "=== Measured Power Per Mode ===\n"
+			// Profile breakdown attachment
+			breakdown := fmt.Sprintf("%s\n%s\n\n", p.Name, p.Desc)
+			breakdown += fmt.Sprintf("Battery: %d mAh | Avg draw: %.3f mA | Life: %.1fh = %.1f days\n\n", int(batteryMAH), weightedMA, hours, days)
+			breakdown += fmt.Sprintf("%-25s %7s  %5s  %8s\n", "Mode", "h/day", "Share", "Current")
+			breakdown += fmt.Sprintf("%-25s %7s  %5s  %8s\n", "---", "---", "---", "---")
 			for _, id := range []string{"power_ble_advertising", "power_idle_connected", "power_active_streaming", "power_offline_recording", "power_sleep", "power_deep_sleep"} {
-				if s, ok := st.measurements[id]; ok {
-					breakdown += fmt.Sprintf("  %-35s %.0f uA (%.3f mA)\n", modeNames[id], s.MeanUA, s.MeanUA/1000)
-				}
-			}
-
-			breakdown += "\n=== Customer Usage Profiles ===\n"
-			for _, p := range customerProfiles {
-				h, ma := computeProfileHours(p, st.measurements)
-				days := h / float64(p.ActiveH)
-				if p.ActiveH == 0 {
-					days = h / 24.0
-				}
-				breakdown += fmt.Sprintf("\n  %s\n", p.Name)
-				breakdown += fmt.Sprintf("    %s\n", p.Desc)
-				breakdown += fmt.Sprintf("    Battery life: %.1f hours (%.3f mA avg) = %.1f days\n", h, ma, days)
-				breakdown += fmt.Sprintf("    %-33s %7s  %5s\n", "Mode", "h/day", "Share")
-				breakdown += fmt.Sprintf("    %-33s %7s  %5s\n", "---", "---", "---")
-				for _, id := range []string{"power_ble_advertising", "power_idle_connected", "power_active_streaming", "power_offline_recording", "power_sleep", "power_deep_sleep"} {
-					if w, ok := p.Weights[id]; ok && w > 0 {
-						hPerDay := 24.0 * w
-						breakdown += fmt.Sprintf("    %-33s %5.1fh  %4.0f%%\n", modeNames[id], hPerDay, w*100)
+				if w, ok := p.Weights[id]; ok && w > 0 {
+					hPerDay := 24.0 * w
+					currentStr := ""
+					if s, ok := st.measurements[id]; ok {
+						currentStr = fmt.Sprintf("%.0f uA", s.MeanUA)
 					}
+					breakdown += fmt.Sprintf("%-25s %5.1fh  %4.0f%%  %8s\n", profileModeNames[id], hPerDay, w*100, currentStr)
 				}
-			}
-
-			// Manufacturing shelf life
-			if ds, ok := st.measurements["power_deep_sleep"]; ok {
-				shelfH := batteryMAH / (ds.MeanUA / 1000.0)
-				shelfDays := shelfH / 24.0
-				breakdown += fmt.Sprintf("\n=== Manufacturing: Shipping Shelf Life ===\n")
-				breakdown += fmt.Sprintf("  Deep sleep current: %.0f uA (%.3f mA)\n", ds.MeanUA, ds.MeanUA/1000)
-				breakdown += fmt.Sprintf("  Shelf life: %.0f hours (%.1f days)\n", shelfH, shelfDays)
-				breakdown += fmt.Sprintf("  Minimum required: 14 days (2-week shipping)\n")
 			}
 
 			r.Attachments = append(r.Attachments, station.Attachment{
-				Type: "text/plain", Name: "battery_life_breakdown.txt", Data: breakdown,
+				Type: "text/plain", Name: fmt.Sprintf("%s_breakdown.txt", p.TestID), Data: breakdown,
 			})
 
-			// Generate overview graph
+			fmt.Printf("  %-25s %.1f days (%.1fh at %.3f mA, min %d days)\n",
+				p.Name+":", days, hours, weightedMA, p.MinDays)
+			nc.AddResult(r)
+		},
+	}
+}
+
+func overviewNode(st *ppState) *station.TestNode {
+	return &station.TestNode{
+		ID:   "power_overview",
+		Name: "Power Profile Overview",
+		Run: func(nc *station.NodeCtx) {
 			if st.ctx.RunDir != "" {
 				overviewPng := filepath.Join(st.ctx.RunDir, "power_profile_overview.png")
 				generateOverviewGraph(st.ctx.RunDir, overviewPng)
-				attachGraph(&r, overviewPng)
+				if _, err := os.Stat(overviewPng); err == nil {
+					r := station.TestResult{
+						TestID:  "power_overview",
+						Group:   "Battery Life",
+						Verdict: "PASS",
+						Detail:  "Overview graph generated",
+					}
+					attachGraph(&r, overviewPng)
+					nc.AddResult(r)
+				}
 			}
-
-			// Print summary with all profiles
-			fmt.Printf("  Battery Life: %.1f hours (weighted avg %.3f mA)\n", hours, weightedMA)
-			for _, p := range customerProfiles {
-				h, _ := computeProfileHours(p, st.measurements)
-				days := h / float64(p.ActiveH)
-				fmt.Printf("    %-25s %5.1fh = %.1f days (%dh/day, %dd/wk)\n",
-					p.Name, h, days, int(p.ActiveH), p.DaysPerWk)
-			}
-			nc.AddResult(r)
 		},
 	}
 }
@@ -971,7 +962,7 @@ func shelfLifeNode(st *ppState) *station.TestNode {
 			t0 := time.Now()
 			r := station.TestResult{
 				TestID:     "power_shelf_life",
-				Group:      "Power Profile",
+				Group:      "Battery Life",
 				LowerLimit: 14,
 				Comparator: "GE",
 				Units:      "days",
