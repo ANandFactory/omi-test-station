@@ -74,13 +74,23 @@ Two modes, baked at compile time via `BuildMode` ldflags:
 ## Dev Workflow
 
 ```bash
-make local-doctor                   # check Go, Python, nrfjprog
+# Primary commands (see Three-Command Workflow above)
+make dev PHASE=fct                  # build + run + auto-report
+make deploy PHASE=fct VERSION=v3.0.5  # full platform deploy
+make promote PHASE=fct              # publish draft to manufacturers
+
+# Building
 make local-build PHASE=fct          # build one phase
 make local-build-all                # build all 8 binaries
+make mode                           # show current build mode + vars
+
+# Running (lower-level than `make dev`)
 make local-run PHASE=fct            # build + run FCT
 make local-run PHASE=fct NO_FLASH=1 # skip flash
 make local-run-all                  # all phases sequentially
-make mode                           # show current build mode + vars
+
+# Diagnostics
+make local-doctor                   # check Go, Python, nrfjprog
 ```
 
 ## AnandFactory Platform
@@ -112,17 +122,52 @@ anandfactory configure --org gettop --token <token>
 | HAL | `8df6bf85-4bf0-46c5-83b0-c48d286022b9` | AN & FACTORY |
 | Gettop | `12321560-c45f-4da0-a9b2-ae534753b50b` | Gettop Electroacoustics |
 
-### Platform Operations
+### Three-Command Workflow
+
+The primary workflow for shipping firmware test binaries. Everything else is a building block.
 
 ```bash
-make platform-anf-status                              # show programs + releases
-make platform-anf-pipeline PHASE=fct VERSION=v3.0.0   # push → release → build → download → run
-make platform-anf-release-all VERSION=v3.0.0          # release all phases
-make platform-anf-build PHASE=fct                     # trigger build
-make platform-anf-download PHASE=fct                  # download binary
-make platform-anf-upload RUN_DIR=runs/...             # upload results
-make report-preview RUN_DIR=runs/...                  # preview ANF report locally
-make platform-anf-programs-sync                        # sync build configs to platform
+# 1. Develop locally — build + run on hardware + auto-generate WATS report
+make dev PHASE=fct
+make dev PHASE=fct NO_FLASH=1          # skip flash, test only
+
+# 2. Deploy to platform — push → draft release → build → download → run on hardware
+#    Release stays DRAFT (invisible to manufacturers) until you promote.
+make deploy PHASE=mfg VERSION=v3.0.30
+
+# 3. After verifying the report, publish to manufacturers
+make promote PHASE=mfg
+```
+
+### Deploy Details
+
+`make deploy` runs these steps in order. If any step fails, the chain stops.
+
+| Step | Target | What it does |
+|------|--------|--------------|
+| 1 | `_deploy-push` | `git push origin main --tags` to VPS bare repo |
+| 2 | `_deploy-release` | Create a DRAFT release on the platform (version must not exist yet) |
+| 3 | `_deploy-build` | Trigger platform build on triassic-4 (clones from VPS, cross-compiles) |
+| 4 | `_deploy-download` | Download built binary from platform |
+| 5 | `_deploy-run` | Run on hardware with `OMI_CONFIG` pointing to local `config.yaml` |
+
+**Before running `make deploy`:**
+- `config.yaml` must have the phase version and program_id — this is where `deploy` reads the program UUID from
+- Code must be committed and pushed to VPS. `_deploy-push` does this, but stale local tags can cause conflicts (fix: `git tag -d <stale-tag>` first)
+- The VERSION string must be new for that program. The platform rejects duplicate versions. To redo a deploy: bump the version, or delete the existing draft via `anandfactory releases delete <id>`
+
+**If deploy failed mid-chain** (e.g. release created but build didn't run), resume from where it stopped:
+```bash
+make _deploy-build PHASE=fct VERSION=v3.0.5
+make _deploy-download PHASE=fct
+make _deploy-run PHASE=fct
+```
+
+### Other Platform Operations
+
+```bash
+make programs-sync                     # sync build configs to platform
+make report-preview RUN_DIR=runs/...   # preview ANF report locally
 ```
 
 Builder runs on triassic-4, fetches from VPS bare repo (`ssh://vps/home/claude/git/omi-test-station.git`). Push to VPS is sufficient.
@@ -191,7 +236,7 @@ APPROTECT-safe nRF5340 flash:
 
 | File | Contents | Who edits |
 |------|----------|-----------|
-| `config.yaml` | Unified config: station, instruments, calibration, run, platform (programs, stations, AI), build (phases, companion) | Dev (bump versions on release), Platform ops (program IDs, stations) |
+| `config.yaml` | **Source of truth** for program IDs (`platform.programs.<phase>`), phase versions (`build.phases.<phase>`), station IDs, and instrument calibration. `make deploy` reads program UUID and version from here. When adding a new phase: add both a `platform.programs.<phase>` entry (UUID) and a `build.phases.<phase>` entry (version). | Dev (bump versions on release), Platform ops (program IDs, stations) |
 | `docs/ble-protocol.md` | Omi CV1 BLE protocol spec — all 12 services, online/offline audio paths, ring buffer sync, AAD, connection lifecycle. Line-by-line firmware source citations. Source of truth for system tests. | Dev (update on FW version bump) |
 | `docs/hardware-protocol.md` | Omi CV1 hardware protocol — schematics, BOM, FICR/UICR memory map, J-Link/SWD, UART autotest protocol, component test map, power architecture. Citations to `omi/hardware/consumer/` schematics, BOM, and nRF5340 datasheet. | Dev (update on HW revision) |
 
