@@ -919,12 +919,12 @@ func batteryLifeNode(st *ppState) *station.TestNode {
 				breakdown += fmt.Sprintf("\n  %s\n", p.Name)
 				breakdown += fmt.Sprintf("    %s\n", p.Desc)
 				breakdown += fmt.Sprintf("    Battery life: %.1f hours (%.3f mA avg) = %.1f days\n", h, ma, days)
-				breakdown += fmt.Sprintf("    %-33s %5s  %5s\n", "Mode", "Time", "Share")
-				breakdown += fmt.Sprintf("    %-33s %5s  %5s\n", "---", "---", "---")
+				breakdown += fmt.Sprintf("    %-33s %7s  %5s\n", "Mode", "h/day", "Share")
+				breakdown += fmt.Sprintf("    %-33s %7s  %5s\n", "---", "---", "---")
 				for _, id := range []string{"power_ble_advertising", "power_idle_connected", "power_active_streaming", "power_offline_recording", "power_sleep", "power_deep_sleep"} {
 					if w, ok := p.Weights[id]; ok && w > 0 {
-						modeH := h * w
-						breakdown += fmt.Sprintf("    %-33s %4.1fh  %4.0f%%\n", modeNames[id], modeH, w*100)
+						hPerDay := 24.0 * w
+						breakdown += fmt.Sprintf("    %-33s %5.1fh  %4.0f%%\n", modeNames[id], hPerDay, w*100)
 					}
 				}
 			}
