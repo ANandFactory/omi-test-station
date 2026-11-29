@@ -1818,7 +1818,7 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 func normalizeWAV(wavPath string) string {
 	normalized := strings.TrimSuffix(wavPath, ".wav") + "_normalized.wav"
 	cmd := exec.Command("ffmpeg", "-y", "-i", wavPath,
-		"-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+		"-af", "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-35dB,loudnorm=I=-16:TP=-1.5:LRA=11",
 		"-ar", "16000", "-ac", "1", "-acodec", "pcm_s16le",
 		normalized)
 	if err := cmd.Run(); err != nil {
@@ -2358,17 +2358,22 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 	time.Sleep(15 * time.Second)
 
 	// Step 6: Verify OTA via DIS version — this is the app-level check.
-	// Toggle Bluetooth first to clear GATT cache (macOS or Android).
+	// Toggle Bluetooth to clear GATT cache, then reconnect BLE host.
 	t0 = time.Now()
 	fmt.Println("  [OTA] Toggling Bluetooth to clear GATT cache...")
 	toggleBLEForGATTCacheClear()
-	// Read DIS via Go BLE instrument — no Python bleak.
-	var disVer string
 	ble := ctx.Instruments.BLE
+	if ble != nil {
+		fmt.Println("  [OTA] Reopening BLE host after toggle...")
+		ble.Close()
+		time.Sleep(2 * time.Second)
+		ble.Open(context.Background())
+	}
+	var disVer string
 	for attempt := 0; attempt < 3; attempt++ {
 		fmt.Printf("  [OTA] Reading DIS firmware revision (attempt %d/3)...\n", attempt+1)
 		if ble != nil {
-			disVer = readDISViaInstrument(ble, deviceAddr)
+			disVer = readDISViaInstrument(ble, "")
 		}
 		if disVer == cleanMock {
 			break
@@ -2376,6 +2381,11 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		if attempt < 2 {
 			fmt.Printf("  DIS reads %q, expected %q — retrying after BLE toggle...\n", disVer, cleanMock)
 			toggleBLEForGATTCacheClear()
+			if ble != nil {
+				ble.Close()
+				time.Sleep(2 * time.Second)
+				ble.Open(context.Background())
+			}
 		}
 	}
 	dur = int(time.Since(t0).Milliseconds())
