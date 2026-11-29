@@ -131,6 +131,12 @@ class BleManager(private val context: Context) {
 
             Thread.sleep(500)
 
+            conn.servicesLatch = CountDownLatch(1)
+            if (gatt.discoverServices()) {
+                conn.servicesLatch!!.await(10, TimeUnit.SECONDS)
+            }
+            Log.i(TAG, "Auto-discovered ${gatt.services.size} services")
+
             val handle = "conn_${++handleCounter}"
             connections[handle] = conn
             Log.i(TAG, "Connected $address on attempt $attempt → handle=$handle mtu=${conn.mtu}")
