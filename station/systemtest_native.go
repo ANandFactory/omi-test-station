@@ -1815,6 +1815,19 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 }
 
 // computeWER computes Word Error Rate using Levenshtein distance on word arrays.
+func normalizeWAV(wavPath string) string {
+	normalized := strings.TrimSuffix(wavPath, ".wav") + "_normalized.wav"
+	cmd := exec.Command("ffmpeg", "-y", "-i", wavPath,
+		"-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+		"-ar", "16000", "-ac", "1", "-acodec", "pcm_s16le",
+		normalized)
+	if err := cmd.Run(); err != nil {
+		fmt.Printf("  transcribe: normalization failed (%v), using original\n", err)
+		return wavPath
+	}
+	return normalized
+}
+
 func transcribeWAV(wavPath string) string {
 	c := Platform()
 	if c == nil {
@@ -1840,7 +1853,9 @@ func transcribeWAV(wavPath string) string {
 		return ""
 	}
 	sizeKB := float64(fi.Size()) / 1024
-	fmt.Printf("  transcribe: uploading %s (%.1f KB)...\n", filepath.Base(wavPath), sizeKB)
+
+	uploadPath := normalizeWAV(wavPath)
+	fmt.Printf("  transcribe: uploading %s (%.1f KB)...\n", filepath.Base(uploadPath), sizeKB)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
@@ -1850,7 +1865,7 @@ func transcribeWAV(wavPath string) string {
 		opts = append(opts, anf.WithStationID(ANFStationUUID))
 	}
 
-	result, err := c.Transcribe(ctx, provider, programID, wavPath, opts...)
+	result, err := c.Transcribe(ctx, provider, programID, uploadPath, opts...)
 	if err != nil {
 		fmt.Printf("  transcribe error: %v\n", err)
 		return ""
