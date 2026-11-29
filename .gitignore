@@ -56,3 +56,5 @@ build/
 /omi-slt
 /omi-system
 runs-stability/
+fct_results.json
+manifest.json
