@@ -81,38 +81,62 @@ class BleManager(private val context: Context) {
     fun connect(address: String): ConnectResult {
         val device = adapter.getRemoteDevice(address)
 
+        for (i in 1..20) {
+            if (adapter.isEnabled && adapter.bluetoothLeScanner != null) break
+            Log.w(TAG, "Waiting for BLE adapter ($i/20)")
+            Thread.sleep(500)
+        }
+
         try {
             device.javaClass.getMethod("removeBond").invoke(device)
             Thread.sleep(200)
         } catch (_: Exception) {}
 
-        val conn = GattConnection()
-        val gatt = device.connectGatt(context, false, conn.callback, BluetoothDevice.TRANSPORT_LE)
-        conn.gatt = gatt
+        for (attempt in 1..3) {
+            val conn = GattConnection()
+            val autoConnect = attempt > 1
+            val timeout = if (autoConnect) 15L else 10L
+            Log.i(TAG, "Connect $address attempt $attempt/3 (autoConnect=$autoConnect, timeout=${timeout}s)")
 
-        try {
-            gatt.javaClass.getMethod("refresh").invoke(gatt)
-        } catch (_: Exception) {}
+            val gatt = device.connectGatt(context, autoConnect, conn.callback, BluetoothDevice.TRANSPORT_LE)
+            conn.gatt = gatt
 
-        if (!conn.connectLatch.await(15, TimeUnit.SECONDS)) {
-            gatt.close()
-            throw RuntimeException("Connection timeout to $address")
+            try {
+                gatt.javaClass.getMethod("refresh").invoke(gatt)
+            } catch (_: Exception) {}
+
+            if (!conn.connectLatch.await(timeout, TimeUnit.SECONDS)) {
+                Log.w(TAG, "Connection timeout (attempt $attempt/3)")
+                gatt.close()
+                if (attempt < 3) {
+                    Thread.sleep(2000)
+                    continue
+                }
+                throw RuntimeException("Connection timeout to $address")
+            }
+            if (conn.connectionState != BluetoothGatt.STATE_CONNECTED) {
+                Log.w(TAG, "Connection failed state=${conn.connectionState} (attempt $attempt/3)")
+                gatt.close()
+                if (attempt < 3) {
+                    Thread.sleep(2000)
+                    continue
+                }
+                throw RuntimeException("Connection failed to $address (state=${conn.connectionState})")
+            }
+
+            gatt.requestMtu(247)
+            conn.mtuLatch.await(5, TimeUnit.SECONDS)
+
+            gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+
+            Thread.sleep(500)
+
+            val handle = "conn_${++handleCounter}"
+            connections[handle] = conn
+            Log.i(TAG, "Connected $address on attempt $attempt → handle=$handle mtu=${conn.mtu}")
+            return ConnectResult(handle, conn.mtu)
         }
-        if (conn.connectionState != BluetoothGatt.STATE_CONNECTED) {
-            gatt.close()
-            throw RuntimeException("Connection failed to $address (state=${conn.connectionState})")
-        }
-
-        gatt.requestMtu(247)
-        conn.mtuLatch.await(5, TimeUnit.SECONDS)
-
-        gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
-
-        Thread.sleep(500)
-
-        val handle = "conn_${++handleCounter}"
-        connections[handle] = conn
-        return ConnectResult(handle, conn.mtu)
+        throw RuntimeException("Connection failed to $address after retries")
     }
 
     fun disconnect(handle: String) {

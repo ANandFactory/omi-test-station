@@ -1818,7 +1818,7 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 func normalizeWAV(wavPath string) string {
 	normalized := strings.TrimSuffix(wavPath, ".wav") + "_normalized.wav"
 	cmd := exec.Command("ffmpeg", "-y", "-i", wavPath,
-		"-af", "silenceremove=start_periods=1:start_silence=0.3:start_threshold=-35dB,loudnorm=I=-16:TP=-1.5:LRA=11",
+		"-af", "silenceremove=start_periods=1:start_silence=0.5:start_threshold=-45dB,loudnorm=I=-16:TP=-1.5:LRA=11",
 		"-ar", "16000", "-ac", "1", "-acodec", "pcm_s16le",
 		normalized)
 	if err := cmd.Run(); err != nil {
@@ -2517,30 +2517,34 @@ func parseMcumgrSlotHash(output string, slot int) string {
 	return ""
 }
 
-// readDISViaInstrument scans for Omi device, connects, reads DIS firmware revision.
+// readDISViaInstrument scans to verify device is advertising, then connects and reads DIS firmware revision.
 func readDISViaInstrument(ble BLEHost, knownAddr string) string {
-	var addr string
-	if knownAddr != "" {
-		addr = knownAddr
+	devices, err := ble.Scan(context.Background(), 5)
+	if err != nil {
+		fmt.Printf("  BLE scan error: %v\n", err)
 	} else {
-		devices, err := ble.Scan(context.Background(), 10)
-		if err != nil {
-			fmt.Printf("  BLE scan error: %v\n", err)
-			return ""
-		}
+		found := false
 		for _, d := range devices {
-			if strings.Contains(d.Name, "Omi") || strings.Contains(d.Name, "Friend") {
-				addr = d.Address
+			if d.Address == knownAddr || strings.Contains(d.Name, "Omi") || strings.Contains(d.Name, "Friend") {
+				found = true
+				fmt.Printf("  BLE scan: found %s (%s) RSSI=%d\n", d.Address, d.Name, d.RSSI)
+				if knownAddr == "" {
+					knownAddr = d.Address
+				}
 				break
 			}
 		}
-		if addr == "" {
-			fmt.Println("  No Omi device found in BLE scan")
-			return ""
+		if !found {
+			fmt.Printf("  BLE scan: device not found in %d results\n", len(devices))
 		}
 	}
 
-	conn, err := ble.Connect(context.Background(), addr)
+	if knownAddr == "" {
+		fmt.Println("  No device address to connect")
+		return ""
+	}
+
+	conn, err := ble.Connect(context.Background(), knownAddr)
 	if err != nil {
 		fmt.Printf("  BLE connect error: %v\n", err)
 		return ""
@@ -2565,9 +2569,9 @@ func toggleBLEForGATTCacheClear() {
 	}
 	if adbPath, err := exec.LookPath("adb"); err == nil {
 		exec.Command(adbPath, "shell", "cmd", "bluetooth_manager", "disable").Run()
-		time.Sleep(2 * time.Second)
+		time.Sleep(3 * time.Second)
 		exec.Command(adbPath, "shell", "cmd", "bluetooth_manager", "enable").Run()
-		time.Sleep(5 * time.Second)
+		time.Sleep(8 * time.Second)
 	}
 }
 
