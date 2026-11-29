@@ -313,3 +313,33 @@ func (c *wsBLEConnection) Disconnect() error {
 	_, err := c.client.request(ctx, WSMsgDisconnect, WSHandleReq{Handle: c.handle})
 	return err
 }
+
+// --- Audio operations (via same WebSocket) ---
+
+func (c *bleWSClient) AudioPlay(path string, loop bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := c.request(ctx, WSMsgAudioPlay, WSAudioPlayReq{Path: path, Loop: loop})
+	return err
+}
+
+func (c *bleWSClient) AudioStop() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := c.request(ctx, WSMsgAudioStop, struct{}{})
+	return err
+}
+
+func (c *bleWSClient) AudioStatus() (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	resp, err := c.request(ctx, WSMsgAudioStatus, struct{}{})
+	if err != nil {
+		return false, err
+	}
+	var result WSAudioStatusResult
+	if err := json.Unmarshal(resp.Data, &result); err != nil {
+		return false, err
+	}
+	return result.Playing, nil
+}

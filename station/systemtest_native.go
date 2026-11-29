@@ -85,7 +85,6 @@ type NativeSystemTest struct {
 	fwVersion    string
 	bleakPlayer        *AudioPlayer
 	offlinePlayer      *AudioPlayer
-	offlineStagedPath  string
 	offlineReady       bool
 	offlinePreWriteSeq uint64
 	refText            string // transcribed reference speech for WER comparison
@@ -1279,25 +1278,15 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		fmt.Println("  Waiting for SD flush (4s)...")
 		time.Sleep(4 * time.Second)
 
-		if st.ctx.Instruments.CompanionPhone != "" {
-			fmt.Println("  Starting companion app...")
-			if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
+		if !st.ble.IsOpen() {
+			fmt.Println("  Reopening BLE host...")
+			if err := st.ble.Open(context.Background()); err != nil {
 				r.Verdict = "FAIL"
-				r.Detail = fmt.Sprintf("Companion start failed: %v", err)
+				r.Detail = fmt.Sprintf("BLE host reopen failed: %v", err)
 				r.DurationMs = int(time.Since(t0).Milliseconds())
 				st.addResult(r)
 				return
 			}
-			time.Sleep(2 * time.Second)
-		}
-
-		fmt.Println("  Reopening BLE host...")
-		if err := st.ble.Open(context.Background()); err != nil {
-			r.Verdict = "FAIL"
-			r.Detail = fmt.Sprintf("BLE host reopen failed: %v", err)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
-			st.addResult(r)
-			return
 		}
 	}
 

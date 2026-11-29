@@ -457,11 +457,13 @@ func (f *InstrumentFlags) BuildInstrumentSet(baud int) (*InstrumentSet, error) {
 	}
 
 	// BLE
+	var androidBLEHost *AndroidBLEHost
 	switch f.BLE.Backend {
 	case "native":
 		set.BLE = NewMacBLEHost()
 	case "android":
-		set.BLE = NewAndroidBLEHost(phoneSerial)
+		androidBLEHost = NewAndroidBLEHost(phoneSerial)
+		set.BLE = androidBLEHost
 	case "none", "":
 		// no BLE
 	default:
@@ -473,7 +475,7 @@ func (f *InstrumentFlags) BuildInstrumentSet(baud int) (*InstrumentSet, error) {
 	case "native":
 		set.Audio = NewMacAudioOutput()
 	case "android":
-		set.Audio = NewAndroidAudioOutput(phoneSerial)
+		set.Audio = NewAndroidAudioOutput(phoneSerial, androidBLEHost)
 	case "none", "":
 		// no audio
 	default:

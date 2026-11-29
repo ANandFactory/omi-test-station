@@ -6,6 +6,7 @@ import android.util.Log
 import com.anandfactory.instrument.core.Instrument
 import com.anandfactory.instrument.core.InstrumentStatus
 import com.anandfactory.instrument.core.WsHandler
+import com.anandfactory.instrument.instruments.audio.AudioPlayer
 import com.anandfactory.instrument.server.Route
 import com.anandfactory.instrument.server.WebSocketSession
 import java.io.InputStream
@@ -13,7 +14,7 @@ import java.util.concurrent.LinkedBlockingQueue
 
 class BleInstrument : Instrument {
     override val id = "ble"
-    override val displayName = "BLE Scanner"
+    override val displayName = "BLE + Audio"
 
     @Volatile
     private var _status = InstrumentStatus(InstrumentStatus.State.IDLE)
@@ -26,20 +27,24 @@ class BleInstrument : Instrument {
     )
 
     private var bleManager: BleManager? = null
+    private var audioPlayer: AudioPlayer? = null
 
     override fun start(context: Context) {
         if (_status.state == InstrumentStatus.State.ACTIVE) return
         _status = InstrumentStatus(InstrumentStatus.State.STARTING)
         bleManager = BleManager(context)
+        audioPlayer = AudioPlayer()
         _status = InstrumentStatus(InstrumentStatus.State.ACTIVE)
-        Log.i(TAG, "BLE instrument started")
+        Log.i(TAG, "BLE + Audio instrument started")
     }
 
     override fun stop() {
+        audioPlayer?.stop()
+        audioPlayer = null
         bleManager?.closeAll()
         bleManager = null
         _status = InstrumentStatus(InstrumentStatus.State.IDLE)
-        Log.i(TAG, "BLE instrument stopped")
+        Log.i(TAG, "BLE + Audio instrument stopped")
     }
 
     override fun httpRoutes(): List<Route> = emptyList()
@@ -54,7 +59,7 @@ class BleInstrument : Instrument {
     }
 
     override fun describe(): Map<String, Any> = mapOf(
-        "type" to "ble",
+        "type" to "ble+audio",
         "protocol" to "websocket",
         "path" to "/ws"
     )
@@ -209,6 +214,21 @@ class BleInstrument : Instrument {
 
         is BleRequest.Pair -> {
             BleResponse.WriteResult()
+        }
+
+        is BleRequest.AudioPlay -> {
+            val player = audioPlayer ?: throw IllegalStateException("Audio not started")
+            player.play(req.path, req.loop)
+            BleResponse.AudioPlayResult(req.path)
+        }
+
+        is BleRequest.AudioStop -> {
+            audioPlayer?.stop()
+            BleResponse.AudioStopResult()
+        }
+
+        is BleRequest.AudioStatus -> {
+            BleResponse.AudioStatusResult(audioPlayer?.isPlaying() == true)
         }
     }
 

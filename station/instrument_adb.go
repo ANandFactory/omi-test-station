@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
 const (
@@ -17,14 +16,17 @@ const (
 	androidBLEAPIPort = 8585
 )
 
-// AndroidAudioOutput plays audio through an Android phone speaker via ADB.
+// AndroidAudioOutput plays audio through an Android phone speaker via the
+// shared WebSocket connection managed by AndroidBLEHost. Files are pre-staged
+// on the phone via ADB push, then playback is triggered over WebSocket.
 type AndroidAudioOutput struct {
 	serial string
+	host   *AndroidBLEHost
 	open   bool
 }
 
-func NewAndroidAudioOutput(serial string) *AndroidAudioOutput {
-	return &AndroidAudioOutput{serial: serial}
+func NewAndroidAudioOutput(serial string, host *AndroidBLEHost) *AndroidAudioOutput {
+	return &AndroidAudioOutput{serial: serial, host: host}
 }
 
 func (a *AndroidAudioOutput) Name() string { return "android-audio:" + a.adbTarget() }
@@ -64,7 +66,7 @@ func (a *AndroidAudioOutput) Close() error {
 
 func (a *AndroidAudioOutput) IsOpen() bool { return a.open }
 
-// StageFile pre-pushes a WAV to the phone so PlayStaged can start instantly.
+// StageFile pre-pushes a WAV to the phone so PlayFile/PlayStaged can start instantly.
 func (a *AndroidAudioOutput) StageFile(path string) (string, error) {
 	name := filepath.Base(path)
 	tmpPath := "/data/local/tmp/" + name
@@ -82,25 +84,11 @@ func (a *AndroidAudioOutput) StageFile(path string) (string, error) {
 // PlayStaged triggers playback of a file already on the phone via StageFile.
 func (a *AndroidAudioOutput) PlayStaged(remotePath string, loop bool) error {
 	a.Stop()
-	// Re-establish ADB port forward (may have been removed by BLE host close)
-	a.adb("forward", fmt.Sprintf("tcp:%d", androidBLEAPIPort), fmt.Sprintf("tcp:%d", androidBLEAPIPort)).Run()
 	a.adb("shell", "cmd", "media_session", "volume", "--set", "15").Run()
-
-	body := fmt.Sprintf(`{"path":"%s","loop":%v}`, remotePath, loop)
-	resp, err := http.Post(
-		fmt.Sprintf("http://localhost:%d/audio/play", androidBLEAPIPort),
-		"application/json",
-		strings.NewReader(body),
-	)
-	if err != nil {
-		return fmt.Errorf("companion audio play: %w", err)
+	if a.host == nil || a.host.client == nil {
+		return fmt.Errorf("BLE host not connected — cannot play audio")
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("companion audio play HTTP %d: %s", resp.StatusCode, respBody)
-	}
-	return nil
+	return a.host.client.AudioPlay(remotePath, loop)
 }
 
 func (a *AndroidAudioOutput) PlayFile(path string) error {
@@ -127,15 +115,10 @@ func (a *AndroidAudioOutput) PlayTone(freqHz int, durationMs int) error {
 }
 
 func (a *AndroidAudioOutput) Stop() error {
-	resp, err := http.Post(
-		fmt.Sprintf("http://localhost:%d/audio/stop", androidBLEAPIPort),
-		"application/json",
-		strings.NewReader("{}"),
-	)
-	if err == nil {
-		resp.Body.Close()
+	if a.host == nil || a.host.client == nil {
+		return nil
 	}
-	return nil
+	return a.host.client.AudioStop()
 }
 
 func generateWAV(path string, freqHz, durationMs int) error {
@@ -269,9 +252,9 @@ func (c *AndroidCamera) CaptureToFile(path string) error {
 	return nil
 }
 
-// AndroidBLEHost provides BLE operations via a companion app on the phone.
-// The companion app runs a WebSocket server on port 8585, port-forwarded via ADB.
-// Same strongly-typed protocol as the macOS bleak bridge (ble_ws_types.go).
+// AndroidBLEHost provides BLE and audio operations via a companion app on the phone.
+// The companion app runs a single WebSocket server on port 8585, port-forwarded via ADB.
+// Both BLE and audio commands flow through the same WebSocket connection.
 type AndroidBLEHost struct {
 	serial  string
 	apiPort int
@@ -313,20 +296,21 @@ func (b *AndroidBLEHost) Open(ctx context.Context) error {
 
 	c := newBLEWSClient(b.apiPort)
 	if err := c.Connect(); err != nil {
-		return fmt.Errorf("BLE companion app not reachable on port %d — is the app running? %w", b.apiPort, err)
+		return fmt.Errorf("companion app not reachable on port %d — is the app running? %w", b.apiPort, err)
 	}
 	b.client = c
 	b.open = true
 	return nil
 }
 
+// Close tears down the WebSocket connection but keeps the ADB port forward alive.
+// The port forward is shared with audio and camera — removing it would break them.
+// Full teardown (including port forward) happens in InstrumentSet.CloseAll via
+// StopCompanionApp which force-stops the app and removes the forward.
 func (b *AndroidBLEHost) Close() error {
 	if b.client != nil {
 		b.client.Close()
 		b.client = nil
-	}
-	if b.open {
-		b.adb("forward", "--remove", fmt.Sprintf("tcp:%d", b.apiPort)).Run()
 	}
 	b.open = false
 	return nil
@@ -349,10 +333,12 @@ func (b *AndroidBLEHost) Connect(ctx context.Context, addr string) (BLEConnectio
 }
 
 // NewAndroidInstrumentSet creates an instrument set for Config B (J-Link + Android phone).
+// BLE and audio share one WebSocket connection through the companion app.
 func NewAndroidInstrumentSet(jlinkSerial string, baud int, phoneSerial string) *InstrumentSet {
 	set := NewJLinkInstrumentSet(jlinkSerial, baud)
-	set.BLE = NewAndroidBLEHost(phoneSerial)
-	set.Audio = NewAndroidAudioOutput(phoneSerial)
+	bleHost := NewAndroidBLEHost(phoneSerial)
+	set.BLE = bleHost
+	set.Audio = NewAndroidAudioOutput(phoneSerial, bleHost)
 	set.Camera = NewAndroidCamera(phoneSerial)
 	return set
 }

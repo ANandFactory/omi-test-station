@@ -18,6 +18,9 @@ const (
 	WSMsgNotifyStart = "notify_start"
 	WSMsgNotifyStop  = "notify_stop"
 	WSMsgPair        = "pair"
+	WSMsgAudioPlay   = "audio_play"
+	WSMsgAudioStop   = "audio_stop"
+	WSMsgAudioStatus = "audio_status"
 )
 
 // Response types (Bridge → Go)
@@ -30,8 +33,11 @@ const (
 	WSMsgWriteResult    = "write_result"
 	WSMsgNotifyStarted  = "notify_started"
 	WSMsgNotifyStopped  = "notify_stopped"
-	WSMsgNotification   = "notification"
-	WSMsgError          = "error"
+	WSMsgNotification       = "notification"
+	WSMsgAudioPlayResult    = "audio_play_result"
+	WSMsgAudioStopResult    = "audio_stop_result"
+	WSMsgAudioStatusResult  = "audio_status_result"
+	WSMsgError              = "error"
 )
 
 // WSEnvelope is the wire format for all WebSocket messages.
@@ -116,6 +122,15 @@ type WSNotificationData struct {
 	Handle string `json:"handle"`
 	UUID   string `json:"uuid"`
 	Data   string `json:"data"` // base64
+}
+
+type WSAudioPlayReq struct {
+	Path string `json:"path"`
+	Loop bool   `json:"loop"`
+}
+
+type WSAudioStatusResult struct {
+	Playing bool `json:"playing"`
 }
 
 type WSErrorData struct {

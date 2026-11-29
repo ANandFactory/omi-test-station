@@ -11,7 +11,6 @@ import android.os.IBinder
 import android.util.Log
 
 import com.anandfactory.instrument.core.InstrumentRegistry
-import com.anandfactory.instrument.instruments.audio.AudioInstrument
 import com.anandfactory.instrument.instruments.ble.BleInstrument
 import com.anandfactory.instrument.instruments.camera.CameraInstrument
 import com.anandfactory.instrument.server.HttpServer
@@ -27,7 +26,6 @@ class InstrumentService : Service() {
         val reg = InstrumentRegistry(this)
         reg.register(BleInstrument())
         reg.register(CameraInstrument())
-        reg.register(AudioInstrument())
         reg.activateAll()
         registry = reg
 

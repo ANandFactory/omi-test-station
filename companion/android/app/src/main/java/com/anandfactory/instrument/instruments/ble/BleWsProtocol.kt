@@ -23,6 +23,10 @@ enum class MsgType(val wire: String) {
     NOTIFY_START("notify_start"),
     NOTIFY_STOP("notify_stop"),
     PAIR("pair"),
+    // Audio requests (Go → Companion)
+    AUDIO_PLAY("audio_play"),
+    AUDIO_STOP("audio_stop"),
+    AUDIO_STATUS("audio_status"),
     // Responses (Companion → Go)
     SCAN_RESULT("scan_result"),
     CONNECTED("connected"),
@@ -33,6 +37,9 @@ enum class MsgType(val wire: String) {
     NOTIFY_STARTED("notify_started"),
     NOTIFY_STOPPED("notify_stopped"),
     NOTIFICATION("notification"),
+    AUDIO_PLAY_RESULT("audio_play_result"),
+    AUDIO_STOP_RESULT("audio_stop_result"),
+    AUDIO_STATUS_RESULT("audio_status_result"),
     ERROR("error");
 
     companion object {
@@ -102,6 +109,18 @@ sealed class BleRequest {
         override val msgType = MsgType.PAIR
     }
 
+    data class AudioPlay(val path: String, val loop: Boolean) : BleRequest() {
+        override val msgType = MsgType.AUDIO_PLAY
+    }
+
+    class AudioStop : BleRequest() {
+        override val msgType = MsgType.AUDIO_STOP
+    }
+
+    class AudioStatus : BleRequest() {
+        override val msgType = MsgType.AUDIO_STATUS
+    }
+
     companion object {
         fun parse(type: MsgType, data: JSONObject): BleRequest = when (type) {
             MsgType.SCAN -> Scan(timeout = data.optInt("timeout", 5))
@@ -124,6 +143,12 @@ sealed class BleRequest {
                 uuid = data.optString("uuid", "")
             )
             MsgType.PAIR -> Pair(handle = data.optString("handle", ""))
+            MsgType.AUDIO_PLAY -> AudioPlay(
+                path = data.optString("path", ""),
+                loop = data.optBoolean("loop", false)
+            )
+            MsgType.AUDIO_STOP -> AudioStop()
+            MsgType.AUDIO_STATUS -> AudioStatus()
             else -> throw IllegalArgumentException("Not a request type: $type")
         }
     }
@@ -189,6 +214,21 @@ sealed class BleResponse {
             .put("handle", handle)
             .put("uuid", uuid)
             .put("data", data)
+    }
+
+    data class AudioPlayResult(val path: String) : BleResponse() {
+        override val msgType = MsgType.AUDIO_PLAY_RESULT
+        override fun toJSON() = JSONObject().put("ok", true).put("path", path)
+    }
+
+    class AudioStopResult : BleResponse() {
+        override val msgType = MsgType.AUDIO_STOP_RESULT
+        override fun toJSON() = JSONObject().put("ok", true)
+    }
+
+    data class AudioStatusResult(val playing: Boolean) : BleResponse() {
+        override val msgType = MsgType.AUDIO_STATUS_RESULT
+        override fun toJSON() = JSONObject().put("playing", playing)
     }
 
     data class Error(val error: String) : BleResponse() {

@@ -18,7 +18,13 @@ func CmdPlayAudio(args []string) error {
 		return fmt.Errorf("audio file not found: %s", wavPath)
 	}
 
-	audio := NewAndroidAudioOutput("")
+	host := NewAndroidBLEHost("")
+	if err := host.Open(context.Background()); err != nil {
+		return fmt.Errorf("companion app not available: %w", err)
+	}
+	defer host.Close()
+
+	audio := NewAndroidAudioOutput("", host)
 	if err := audio.Open(context.Background()); err != nil {
 		return fmt.Errorf("android audio not available: %w", err)
 	}
@@ -28,7 +34,6 @@ func CmdPlayAudio(args []string) error {
 		return fmt.Errorf("play failed: %w", err)
 	}
 
-	// Block until killed — caller terminates the process to stop playback
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 	<-sig
@@ -38,10 +43,11 @@ func CmdPlayAudio(args []string) error {
 }
 
 func CmdStopAudio() error {
-	audio := NewAndroidAudioOutput("")
-	if err := audio.Open(context.Background()); err != nil {
-		return fmt.Errorf("android audio not available: %w", err)
+	host := NewAndroidBLEHost("")
+	if err := host.Open(context.Background()); err != nil {
+		return fmt.Errorf("companion app not available: %w", err)
 	}
-	defer audio.Close()
-	return audio.Stop()
+	defer host.Close()
+
+	return host.client.AudioStop()
 }
