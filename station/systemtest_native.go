@@ -83,8 +83,9 @@ type NativeSystemTest struct {
 	deviceAddr   string
 	deviceName   string
 	fwVersion    string
-	bleakPlayer    *AudioPlayer
-	offlinePlayer  *AudioPlayer
+	bleakPlayer        *AudioPlayer
+	offlinePlayer      *AudioPlayer
+	offlineStagedPath  string
 	offlineReady       bool
 	offlinePreWriteSeq uint64
 	refText            string // transcribed reference speech for WER comparison
@@ -1752,9 +1753,40 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 		})
 		return
 	}
-	wer, subs, ins, dels := computeWER(refText, text)
 	refWords := len(strings.Fields(refText))
 	hypWords := wordCount
+
+	// When looping speech produces offset or repeated text, slide a window
+	// across the hypothesis to find the best-matching segment.
+	// Double the hypothesis to handle loop-boundary wraps (text starts mid-sentence).
+	wer, subs, ins, dels := computeWER(refText, text)
+	if wer > 0.10 && hypWords >= refWords/2 {
+		hypWordList := strings.Fields(text)
+		searchList := hypWordList
+		if hypWords >= refWords-5 {
+			searchList = append(hypWordList, hypWordList...)
+		}
+		bestWER := wer
+		bestIdx := -1
+		bestLen := len(hypWordList)
+		for windowSize := refWords - refWords/4; windowSize <= min(len(searchList), refWords+refWords/4); windowSize++ {
+			for i := 0; i+windowSize <= len(searchList); i++ {
+				window := strings.Join(searchList[i:i+windowSize], " ")
+				w, _, _, _ := computeWER(refText, window)
+				if w < bestWER {
+					bestWER = w
+					bestIdx = i
+					bestLen = windowSize
+				}
+			}
+		}
+		if bestIdx >= 0 {
+			bestText := strings.Join(searchList[bestIdx:bestIdx+bestLen], " ")
+			wer, subs, ins, dels = computeWER(refText, bestText)
+			hypWords = bestLen
+		}
+	}
+
 	werR := TestResult{
 		TestID:     prefix + "_wer",
 		Group:      group,
@@ -1763,26 +1795,12 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 		UpperLimit: 30,
 		Units:      "% WER",
 	}
-	// Device records for entire BLE-disconnected period (30s LED wait +
-	// 15s recording + ~15s reconnect), making absolute WER meaningless
-	// when hyp_words >> ref_words. Mark informational when ratio > 2x.
-	durationRatio := 1.0
-	durationNote := ""
-	if refWords > 0 && hypWords > refWords*2 {
-		durationRatio = float64(hypWords) / float64(refWords)
-		durationNote = fmt.Sprintf(" (%.1fx duration, WER informational)", durationRatio)
-	}
-	if durationRatio > 2 {
+	if wer <= 0.30 {
 		werR.Verdict = "PASS"
-	} else if wer <= 0.30 {
-		werR.Verdict = "PASS"
-	} else if wer <= 0.60 {
-		werR.Verdict = "PASS"
-		durationNote += " (marginal)"
 	} else {
 		werR.Verdict = "FAIL"
 	}
-	werR.Detail = fmt.Sprintf("Ref=%dw, Hyp=%dw, S=%d I=%d D=%d%s", refWords, hypWords, subs, ins, dels, durationNote)
+	werR.Detail = fmt.Sprintf("Ref=%dw, Hyp=%dw, S=%d I=%d D=%d", refWords, hypWords, subs, ins, dels)
 	st.addResult(werR)
 
 	// Keyword match

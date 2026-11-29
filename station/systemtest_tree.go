@@ -224,6 +224,24 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						Name: "AAD Wake + Radio Disconnect",
 						Run: func(nc *NodeCtx) {
 							SetSystemVolume(100)
+							// Pre-stage speech WAV on Android while AAD tone plays
+							if android, ok := st.audio.(*AndroidAudioOutput); ok {
+								speechWAV := findSpeechWAV()
+								if speechWAV != "" {
+									tmpDir, _ := os.MkdirTemp("", "omi-speech-*")
+									wavPath := filepath.Join(tmpDir, "speech.wav")
+									wavData, _ := os.ReadFile(speechWAV)
+									if len(wavData) > 0 {
+										os.WriteFile(wavPath, wavData, 0644)
+										if remotePath, err := android.StageFile(wavPath); err == nil {
+											st.offlineStagedPath = remotePath
+											fmt.Printf("  Pre-staged speech on phone: %s\n", remotePath)
+										}
+									}
+									os.RemoveAll(tmpDir)
+								}
+							}
+
 							if st.audio != nil {
 								toneWAV := findAADWakeTone()
 								if toneWAV != "" {
@@ -238,24 +256,6 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 									}
 								}
 							}
-							// Start speech BEFORE disconnect so mic captures audio immediately
-							if st.audio != nil {
-								speechWAV := findSpeechWAV()
-								if speechWAV != "" {
-									wavData, _ := os.ReadFile(speechWAV)
-									if len(wavData) > 0 {
-										fmt.Printf("  Starting speech before disconnect (%s)...\n", filepath.Base(speechWAV))
-										p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
-										if err == nil {
-											st.offlinePlayer = p
-											if _, ok := st.audio.(*AndroidAudioOutput); ok {
-												time.Sleep(2 * time.Second)
-											}
-										}
-									}
-								}
-							}
-
 							fmt.Println("\n  Full BLE disconnect...")
 							if st.conn != nil {
 								st.conn.Disconnect()
@@ -269,6 +269,27 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						ID:   "offline_recording",
 						Name: "Offline Recording",
 						Run: func(nc *NodeCtx) {
+							SetSystemVolume(100)
+							// Use pre-staged file for instant playback on Android
+							if android, ok := st.audio.(*AndroidAudioOutput); ok && st.offlineStagedPath != "" {
+								fmt.Printf("  Playing pre-staged speech (instant)...\n")
+								if err := android.PlayStaged(st.offlineStagedPath, true); err == nil {
+									st.offlinePlayer = &AudioPlayer{instrument: st.audio}
+								}
+							} else if st.audio != nil {
+								speechWAV := findSpeechWAV()
+								if speechWAV != "" {
+									wavData, _ := os.ReadFile(speechWAV)
+									if len(wavData) > 0 {
+										fmt.Printf("  Playing %s (full 10s → SD)...\n", filepath.Base(speechWAV))
+										p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+										if err == nil {
+											st.offlinePlayer = p
+										}
+									}
+								}
+							}
+
 							fmt.Println("\n[11/13] Offline Recording")
 							st.testOfflineRecording()
 							if st.offlinePlayer != nil {

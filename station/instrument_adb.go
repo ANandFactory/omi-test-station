@@ -64,23 +64,29 @@ func (a *AndroidAudioOutput) Close() error {
 
 func (a *AndroidAudioOutput) IsOpen() bool { return a.open }
 
-func (a *AndroidAudioOutput) PlayFile(path string) error {
-	a.Stop()
-
+// StageFile pre-pushes a WAV to the phone so PlayStaged can start instantly.
+func (a *AndroidAudioOutput) StageFile(path string) (string, error) {
 	name := filepath.Base(path)
 	tmpPath := "/data/local/tmp/" + name
 	appAudioDir := "/data/data/com.anandfactory.omimfg/files/audio"
 	remotePath := appAudioDir + "/" + name
 
 	if out, err := a.adb("push", path, tmpPath).CombinedOutput(); err != nil {
-		return fmt.Errorf("adb push %s: %w\n%s", name, err, out)
+		return "", fmt.Errorf("adb push %s: %w\n%s", name, err, out)
 	}
 	a.adb("shell", "run-as", "com.anandfactory.omimfg", "mkdir", "-p", appAudioDir).Run()
 	a.adb("shell", "run-as", "com.anandfactory.omimfg", "cp", tmpPath, remotePath).Run()
+	return remotePath, nil
+}
 
+// PlayStaged triggers playback of a file already on the phone via StageFile.
+func (a *AndroidAudioOutput) PlayStaged(remotePath string, loop bool) error {
+	a.Stop()
+	// Re-establish ADB port forward (may have been removed by BLE host close)
+	a.adb("forward", fmt.Sprintf("tcp:%d", androidBLEAPIPort), fmt.Sprintf("tcp:%d", androidBLEAPIPort)).Run()
 	a.adb("shell", "cmd", "media_session", "volume", "--set", "15").Run()
 
-	body := fmt.Sprintf(`{"path":"%s","loop":true}`, remotePath)
+	body := fmt.Sprintf(`{"path":"%s","loop":%v}`, remotePath, loop)
 	resp, err := http.Post(
 		fmt.Sprintf("http://localhost:%d/audio/play", androidBLEAPIPort),
 		"application/json",
@@ -95,6 +101,14 @@ func (a *AndroidAudioOutput) PlayFile(path string) error {
 		return fmt.Errorf("companion audio play HTTP %d: %s", resp.StatusCode, respBody)
 	}
 	return nil
+}
+
+func (a *AndroidAudioOutput) PlayFile(path string) error {
+	remotePath, err := a.StageFile(path)
+	if err != nil {
+		return err
+	}
+	return a.PlayStaged(remotePath, true)
 }
 
 func (a *AndroidAudioOutput) PlayTone(freqHz int, durationMs int) error {
