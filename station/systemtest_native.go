@@ -2358,15 +2358,10 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 	time.Sleep(15 * time.Second)
 
 	// Step 6: Verify OTA via DIS version — this is the app-level check.
-	// Toggle Bluetooth first to clear CoreBluetooth GATT cache.
+	// Toggle Bluetooth first to clear GATT cache (macOS or Android).
 	t0 = time.Now()
 	fmt.Println("  [OTA] Toggling Bluetooth to clear GATT cache...")
-	if blueutil, err := exec.LookPath("blueutil"); err == nil {
-		exec.Command(blueutil, "--power", "0").Run()
-		time.Sleep(2 * time.Second)
-		exec.Command(blueutil, "--power", "1").Run()
-		time.Sleep(3 * time.Second)
-	}
+	toggleBLEForGATTCacheClear()
 	// Read DIS via Go BLE instrument — no Python bleak.
 	var disVer string
 	ble := ctx.Instruments.BLE
@@ -2380,12 +2375,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		}
 		if attempt < 2 {
 			fmt.Printf("  DIS reads %q, expected %q — retrying after BLE toggle...\n", disVer, cleanMock)
-			if blueutil, err := exec.LookPath("blueutil"); err == nil {
-				exec.Command(blueutil, "--power", "0").Run()
-				time.Sleep(2 * time.Second)
-				exec.Command(blueutil, "--power", "1").Run()
-				time.Sleep(3 * time.Second)
-			}
+			toggleBLEForGATTCacheClear()
 		}
 	}
 	dur = int(time.Since(t0).Milliseconds())
@@ -2544,6 +2534,22 @@ func readDISViaInstrument(ble BLEHost, knownAddr string) string {
 	}
 	ver := strings.TrimRight(string(data), "\x00")
 	return strings.TrimSpace(ver)
+}
+
+func toggleBLEForGATTCacheClear() {
+	if blueutil, err := exec.LookPath("blueutil"); err == nil {
+		exec.Command(blueutil, "--power", "0").Run()
+		time.Sleep(2 * time.Second)
+		exec.Command(blueutil, "--power", "1").Run()
+		time.Sleep(3 * time.Second)
+		return
+	}
+	if adbPath, err := exec.LookPath("adb"); err == nil {
+		exec.Command(adbPath, "shell", "cmd", "bluetooth_manager", "disable").Run()
+		time.Sleep(2 * time.Second)
+		exec.Command(adbPath, "shell", "cmd", "bluetooth_manager", "enable").Run()
+		time.Sleep(5 * time.Second)
+	}
 }
 
 // bleakCaptureAudio uses bleak/CoreBluetooth to capture BLE audio notifications
