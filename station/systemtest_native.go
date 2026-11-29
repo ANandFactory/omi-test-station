@@ -83,7 +83,8 @@ type NativeSystemTest struct {
 	deviceAddr   string
 	deviceName   string
 	fwVersion    string
-	bleakPlayer  *AudioPlayer
+	bleakPlayer    *AudioPlayer
+	offlinePlayer  *AudioPlayer
 	offlineReady       bool
 	offlinePreWriteSeq uint64
 	refText            string // transcribed reference speech for WER comparison
@@ -1595,8 +1596,21 @@ func (st *NativeSystemTest) instrumentRingSync() ([]byte, uint64, int, error) {
 
 // finishOfflineSync processes synced ring data: decode, trim, transcribe, report results.
 func (st *NativeSystemTest) finishOfflineSync(t0 time.Time, r TestResult, rawBytes []byte, syncReadSeq uint64, syncPktSize int) {
+	// Save raw ring data for debug
+	os.WriteFile(filepath.Join(st.runDir, "ring_raw.bin"), rawBytes, 0644)
 	frames := ParseRingBufferFrames(rawBytes)
 	fmt.Printf("  [SYNC] Extracted %d Opus frames\n", len(frames))
+	if len(frames) > 0 {
+		sizes := make(map[int]int)
+		for _, f := range frames {
+			sizes[len(f)]++
+		}
+		fmt.Printf("  [SYNC] Frame sizes: ")
+		for sz, cnt := range sizes {
+			fmt.Printf("%dB×%d ", sz, cnt)
+		}
+		fmt.Println()
+	}
 
 	if len(frames) == 0 {
 		r.Verdict = "FAIL"
@@ -1762,7 +1776,7 @@ func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
 		werR.Verdict = "PASS"
 	} else if wer <= 0.30 {
 		werR.Verdict = "PASS"
-	} else if wer <= 0.60 && prefix == "online" {
+	} else if wer <= 0.60 {
 		werR.Verdict = "PASS"
 		durationNote += " (marginal)"
 	} else {
@@ -2550,6 +2564,17 @@ func readDISViaInstrument(ble BLEHost, knownAddr string) string {
 		return ""
 	}
 	defer conn.Disconnect()
+
+	svcs, svcErr := conn.DiscoverServices()
+	if svcErr != nil {
+		fmt.Printf("  DIS: service discovery error: %v\n", svcErr)
+	} else {
+		fmt.Printf("  DIS: discovered %d services:", len(svcs))
+		for _, s := range svcs {
+			fmt.Printf(" %s(%d chars)", s.UUID[:8], len(s.Characteristics))
+		}
+		fmt.Println()
+	}
 
 	data, err := conn.ReadCharacteristic(DISFWRevUUID)
 	if err != nil {

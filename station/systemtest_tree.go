@@ -238,15 +238,30 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 									}
 								}
 							}
+							// Start speech BEFORE disconnect so mic captures audio immediately
+							if st.audio != nil {
+								speechWAV := findSpeechWAV()
+								if speechWAV != "" {
+									wavData, _ := os.ReadFile(speechWAV)
+									if len(wavData) > 0 {
+										fmt.Printf("  Starting speech before disconnect (%s)...\n", filepath.Base(speechWAV))
+										p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+										if err == nil {
+											st.offlinePlayer = p
+											if _, ok := st.audio.(*AndroidAudioOutput); ok {
+												time.Sleep(2 * time.Second)
+											}
+										}
+									}
+								}
+							}
+
 							fmt.Println("\n  Full BLE disconnect...")
 							if st.conn != nil {
 								st.conn.Disconnect()
 								st.conn = nil
 							}
 							st.ble.Close()
-							if !st.isNativeBLE() && st.ctx.Instruments.CompanionPhone != "" {
-								StopCompanionApp(st.ctx.Instruments.CompanionPhone)
-							}
 							fmt.Println("  BLE disconnected — device now in offline recording mode")
 						},
 					},
@@ -254,26 +269,11 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						ID:   "offline_recording",
 						Name: "Offline Recording",
 						Run: func(nc *NodeCtx) {
-							SetSystemVolume(100)
-							var offlinePlayer *AudioPlayer
-							if st.audio != nil {
-								speechWAV := findSpeechWAV()
-								if speechWAV != "" {
-									wavData, _ := os.ReadFile(speechWAV)
-									if len(wavData) > 0 {
-										fmt.Printf("  Playing %s (full 10s → SD)...\n", filepath.Base(speechWAV))
-										p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
-										if err == nil {
-											offlinePlayer = p
-										}
-									}
-								}
-							}
-
 							fmt.Println("\n[11/13] Offline Recording")
 							st.testOfflineRecording()
-							if offlinePlayer != nil {
-								offlinePlayer.Stop()
+							if st.offlinePlayer != nil {
+								st.offlinePlayer.Stop()
+								st.offlinePlayer = nil
 							}
 						},
 					},
