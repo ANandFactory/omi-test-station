@@ -2542,7 +2542,6 @@ func toggleBLEForGATTCacheClear() {
 		time.Sleep(2 * time.Second)
 		exec.Command(blueutil, "--power", "1").Run()
 		time.Sleep(3 * time.Second)
-		return
 	}
 	if adbPath, err := exec.LookPath("adb"); err == nil {
 		exec.Command(adbPath, "shell", "cmd", "bluetooth_manager", "disable").Run()
