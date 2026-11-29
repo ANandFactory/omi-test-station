@@ -78,7 +78,7 @@ func (a *AndroidAudioOutput) PlayFile(path string) error {
 	a.adb("shell", "run-as", "com.anandfactory.omimfg", "mkdir", "-p", appAudioDir).Run()
 	a.adb("shell", "run-as", "com.anandfactory.omimfg", "cp", tmpPath, remotePath).Run()
 
-	a.adb("shell", "settings", "put", "system", "volume_music_speaker", "15").Run()
+	a.adb("shell", "cmd", "media_session", "volume", "--set", "15").Run()
 
 	body := fmt.Sprintf(`{"path":"%s","loop":true}`, remotePath)
 	resp, err := http.Post(
