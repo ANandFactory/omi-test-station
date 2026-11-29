@@ -1847,14 +1847,18 @@ func transcribeWAV(wavPath string) string {
 		return ""
 	}
 
-	fi, err := os.Stat(wavPath)
-	if err != nil {
+	if _, err := os.Stat(wavPath); err != nil {
 		fmt.Printf("  transcribe: file not found: %s\n", wavPath)
 		return ""
 	}
-	sizeKB := float64(fi.Size()) / 1024
 
 	uploadPath := normalizeWAV(wavPath)
+	fi, err := os.Stat(uploadPath)
+	if err != nil {
+		fmt.Printf("  transcribe: normalized file not found: %s\n", uploadPath)
+		return ""
+	}
+	sizeKB := float64(fi.Size()) / 1024
 	fmt.Printf("  transcribe: uploading %s (%.1f KB)...\n", filepath.Base(uploadPath), sizeKB)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
@@ -2358,32 +2362,38 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 	time.Sleep(15 * time.Second)
 
 	// Step 6: Verify OTA via DIS version — this is the app-level check.
-	// Toggle Bluetooth to clear GATT cache, then reconnect BLE host.
+	// Close BLE, toggle Bluetooth to clear GATT cache, then reopen fresh.
 	t0 = time.Now()
-	fmt.Println("  [OTA] Toggling Bluetooth to clear GATT cache...")
-	toggleBLEForGATTCacheClear()
 	ble := ctx.Instruments.BLE
 	if ble != nil {
-		fmt.Println("  [OTA] Reopening BLE host after toggle...")
+		fmt.Println("  [OTA] Closing BLE before GATT cache clear...")
 		ble.Close()
-		time.Sleep(2 * time.Second)
+	}
+	fmt.Println("  [OTA] Toggling Bluetooth to clear GATT cache...")
+	toggleBLEForGATTCacheClear()
+	fmt.Println("  [OTA] Waiting 5s for device to settle after OTA swap...")
+	time.Sleep(5 * time.Second)
+	if ble != nil {
+		fmt.Println("  [OTA] Reopening BLE host...")
 		ble.Open(context.Background())
 	}
 	var disVer string
 	for attempt := 0; attempt < 3; attempt++ {
 		fmt.Printf("  [OTA] Reading DIS firmware revision (attempt %d/3)...\n", attempt+1)
 		if ble != nil {
-			disVer = readDISViaInstrument(ble, "")
+			disVer = readDISViaInstrument(ble, deviceAddr)
 		}
 		if disVer == cleanMock {
 			break
 		}
 		if attempt < 2 {
-			fmt.Printf("  DIS reads %q, expected %q — retrying after BLE toggle...\n", disVer, cleanMock)
-			toggleBLEForGATTCacheClear()
+			fmt.Printf("  DIS reads %q, expected %q — retrying...\n", disVer, cleanMock)
 			if ble != nil {
 				ble.Close()
-				time.Sleep(2 * time.Second)
+			}
+			toggleBLEForGATTCacheClear()
+			time.Sleep(5 * time.Second)
+			if ble != nil {
 				ble.Open(context.Background())
 			}
 		}
