@@ -80,7 +80,7 @@ func (st *rfState) buildTree() *station.TestNode {
 		ID:   "rf",
 		Name: "RF",
 		Setup: func(nc *station.NodeCtx) error {
-			st.ctx.DetectJLinkIfNeeded()
+			st.ctx.DetectProbeIfNeeded()
 			return nil
 		},
 		Children: []*station.TestNode{

@@ -37,7 +37,7 @@ func (p *provisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult, err
 		GroupOrder: []string{"Tests"},
 	}
 
-	ctx.DetectJLinkIfNeeded()
+	ctx.DetectProbeIfNeeded()
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
 		return result, fmt.Errorf("create run dir: %w", err)
@@ -95,9 +95,9 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			fmt.Printf("  Station: %s\n", station.StationVersionString())
 			fmt.Println()
 
-			st.jlink = st.ctx.JLink
+			st.jlink = st.ctx.ProbeSerial
 			if st.jlink == "" {
-				st.jlink, _ = station.DetectJLink()
+				st.jlink, _ = station.DetectProbe()
 			}
 			if st.jlink == "" {
 				return fmt.Errorf("no J-Link probe detected")
@@ -224,13 +224,13 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 						st.ficrInfo.Serial = st.existingSerial
 					}
 					ficrFields := 0
-					if st.ficrInfo.FICRPart != "" {
+					if st.ficrInfo.ChipFamily != "" {
 						ficrFields++
 					}
-					if st.ficrInfo.FICRVariant != "" {
+					if st.ficrInfo.ChipVariant != "" {
 						ficrFields++
 					}
-					if st.ficrInfo.FICRPackage != "" {
+					if st.ficrInfo.ChipPackage != "" {
 						ficrFields++
 					}
 					if st.ficrInfo.BTAddr != "" {
@@ -279,14 +279,14 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 					hwIDs := map[string]string{
 						"chip_uid": st.chipUID,
 					}
-					if st.ficrInfo.FICRPart != "" {
-						hwIDs["ficr_part"] = st.ficrInfo.FICRPart
+					if st.ficrInfo.ChipFamily != "" {
+						hwIDs["ficr_part"] = st.ficrInfo.ChipFamily
 					}
-					if st.ficrInfo.FICRVariant != "" {
-						hwIDs["ficr_variant"] = st.ficrInfo.FICRVariant
+					if st.ficrInfo.ChipVariant != "" {
+						hwIDs["ficr_variant"] = st.ficrInfo.ChipVariant
 					}
-					if st.ficrInfo.FICRPackage != "" {
-						hwIDs["ficr_package"] = st.ficrInfo.FICRPackage
+					if st.ficrInfo.ChipPackage != "" {
+						hwIDs["ficr_package"] = st.ficrInfo.ChipPackage
 					}
 					if st.ficrInfo.BTAddr != "" {
 						hwIDs["bt_addr"] = st.ficrInfo.BTAddr

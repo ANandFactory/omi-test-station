@@ -67,15 +67,16 @@ type FCTSummary struct {
 }
 
 type HardwareIDs struct {
-	ChipUID     string `json:"chip_uid,omitempty"`
-	Serial      string `json:"serial,omitempty"`
-	BoardRev    string `json:"board_rev,omitempty"`
-	FICRPart    string `json:"ficr_part,omitempty"`
-	FICRVariant string `json:"ficr_variant,omitempty"`
-	FICRPackage string `json:"ficr_package,omitempty"`
-	FlashKB     int    `json:"flash_kb,omitempty"`
-	RAMKB       int    `json:"ram_kb,omitempty"`
-	BTAddr      string `json:"bt_addr,omitempty"`
+	ChipUID     string            `json:"chip_uid,omitempty"`
+	Serial      string            `json:"serial,omitempty"`
+	BoardRev    string            `json:"board_rev,omitempty"`
+	ChipFamily  string            `json:"chip_family,omitempty"`
+	ChipVariant string            `json:"chip_variant,omitempty"`
+	ChipPackage string            `json:"chip_package,omitempty"`
+	FlashKB     int               `json:"flash_kb,omitempty"`
+	RAMKB       int               `json:"ram_kb,omitempty"`
+	BTAddr      string            `json:"bt_addr,omitempty"`
+	Extra       map[string]string `json:"extra,omitempty"`
 }
 
 type RunManifest struct {

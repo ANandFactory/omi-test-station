@@ -29,7 +29,7 @@ func (j *JLinkProgrammer) Open(ctx context.Context) error {
 		return err
 	}
 	if j.serial == "" {
-		detected, err := DetectJLink()
+		detected, err := DetectProbe()
 		if err != nil {
 			return fmt.Errorf("no J-Link specified and auto-detect failed: %w", err)
 		}
@@ -134,7 +134,7 @@ func (d *JLinkDUTIdentifier) Open(ctx context.Context) error {
 		return nil
 	}
 	if d.serial == "" {
-		detected, err := DetectJLink()
+		detected, err := DetectProbe()
 		if err != nil {
 			return fmt.Errorf("no J-Link for DUT identification: %w", err)
 		}
@@ -196,7 +196,7 @@ func (u *JLinkUART) Open(ctx context.Context) error {
 		return nil
 	}
 	if u.port == "" {
-		resolved, err := ResolveJLinkUART(u.jlinkSerial)
+		resolved, err := ResolveProbeUART(u.jlinkSerial)
 		if err != nil {
 			return fmt.Errorf("resolve UART for J-Link %s: %w", u.jlinkSerial, err)
 		}

@@ -16,7 +16,7 @@ const (
 	CapAudio      Capability = "audio"
 	CapProgrammer Capability = "programmer"
 	CapUART       Capability = "uart"
-	CapJLink      Capability = "jlink"
+	CapProbeSerial     Capability = "jlink"
 	CapPhone      Capability = "phone"
 	CapPower      Capability = "power"
 )
@@ -86,8 +86,8 @@ func NewNodeCtx(rc *RunContext) *NodeCtx {
 			caps[CapPower] = true
 		}
 	}
-	if rc.JLink != "" {
-		caps[CapJLink] = true
+	if rc.ProbeSerial != "" {
+		caps[CapProgrammer] = true
 	}
 
 	return &NodeCtx{

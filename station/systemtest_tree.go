@@ -70,8 +70,8 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						}
 					}
 
-					if ctx.JLink != "" {
-						RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+					if ctx.ProbeSerial != "" {
+						RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 						KillJLink()
 					}
 					time.Sleep(2 * time.Second)
@@ -108,9 +108,9 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 							}
 						}
 
-						if ctx.JLink != "" {
+						if ctx.ProbeSerial != "" {
 							fmt.Println("  Resetting device before BLE scan...")
-							RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+							RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 							KillJLink()
 							time.Sleep(3 * time.Second)
 						}

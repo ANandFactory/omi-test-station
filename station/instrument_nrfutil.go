@@ -32,7 +32,7 @@ func (n *NrfutilProgrammer) Open(ctx context.Context) error {
 		return err
 	}
 	if n.serial == "" {
-		detected, err := DetectJLink()
+		detected, err := DetectProbe()
 		if err != nil {
 			return fmt.Errorf("no J-Link specified and auto-detect failed: %w", err)
 		}
@@ -66,7 +66,7 @@ func (n *NrfutilProgrammer) Flash(appHex, netHex string, opts FlashOpts) error {
 	KillJLink()
 
 	// Rule 2: recover before flash when APPROTECT is active (see docs/flash-erase-rules.md)
-	if opts.RecoverAPPROTECT {
+	if opts.RecoverDebug {
 		fmt.Println("  Recovering device (unlocking APPROTECT)...")
 		if err := n.Recover("CP_APPLICATION"); err != nil {
 			return fmt.Errorf("recover APPROTECT: %w", err)
@@ -81,7 +81,7 @@ func (n *NrfutilProgrammer) Flash(appHex, netHex string, opts FlashOpts) error {
 
 	// Rule 1: always use ERASE_ALL (per-core erase). Never ERASE_CTRL_AP.
 	eraseMode := "ERASE_ALL"
-	if opts.PreserveUICR {
+	if opts.PreserveState {
 		eraseMode = "ERASE_RANGES_TOUCHED_BY_FIRMWARE"
 		fmt.Println("  Using ERASE_RANGES_TOUCHED_BY_FIRMWARE (preserving UICR)")
 	} else {

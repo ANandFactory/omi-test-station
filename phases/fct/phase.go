@@ -83,7 +83,7 @@ func (st *fctState) buildTree() *station.TestNode {
 		ID:   "fct",
 		Name: "FCT",
 		Setup: func(nc *station.NodeCtx) error {
-			st.ctx.DetectJLinkIfNeeded()
+			st.ctx.DetectProbeIfNeeded()
 			return nil
 		},
 		Children: []*station.TestNode{
@@ -202,7 +202,7 @@ func (st *fctState) buildTree() *station.TestNode {
 					hwIDs := st.ctx.ReadHWIDs()
 					if hwIDs.ChipUID != "" || hwIDs.Serial != "" {
 						idFields := 0
-						for _, v := range []string{hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant} {
+						for _, v := range []string{hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.ChipFamily, hwIDs.ChipVariant} {
 							if v != "" {
 								idFields++
 							}
@@ -210,7 +210,7 @@ func (st *fctState) buildTree() *station.TestNode {
 						nc.AddResult(station.TeardownMeasured("hw_identity", "PASS",
 							idFields, 1, 5, "fields",
 							fmt.Sprintf("chip_uid=%s serial=%s bt=%s part=%s variant=%s",
-								hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.FICRPart, hwIDs.FICRVariant), 0))
+								hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.ChipFamily, hwIDs.ChipVariant), 0))
 					}
 				},
 			},

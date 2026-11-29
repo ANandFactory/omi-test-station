@@ -54,7 +54,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 		ID:   "flash_golden",
 		Name: "Flash Golden",
 		Setup: func(nc *station.NodeCtx) error {
-			st.ctx.DetectJLinkIfNeeded()
+			st.ctx.DetectProbeIfNeeded()
 			return nil
 		},
 		Children: []*station.TestNode{
@@ -95,15 +95,15 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 
 					if st.ctx.Instruments.Programmer != nil {
 						// Rule 2: recover before flash when APPROTECT may be active
-						opts := station.FlashOpts{RecoverAPPROTECT: st.ctx.Pipeline}
-						if !st.ctx.Pipeline && st.ctx.PreserveUICR {
-							opts = station.FlashOpts{PreserveUICR: true}
+						opts := station.FlashOpts{RecoverDebug: st.ctx.Pipeline}
+						if !st.ctx.Pipeline && st.ctx.PreserveState {
+							opts = station.FlashOpts{PreserveState: true}
 						}
 						flashErr = station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex, st.info.NetHex, opts)
 					} else {
 						flashArgs := []string{"--preserve-uicr", "--no-recover"}
-						if st.ctx.JLink != "" {
-							flashArgs = append(flashArgs, "--jlink", st.ctx.JLink)
+						if st.ctx.ProbeSerial != "" {
+							flashArgs = append(flashArgs, "--jlink", st.ctx.ProbeSerial)
 						}
 						flashErr = station.CmdFlash(flashArgs)
 					}

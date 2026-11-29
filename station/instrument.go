@@ -30,9 +30,10 @@ type Programmer interface {
 }
 
 type FlashOpts struct {
-	Recover          bool
-	PreserveUICR     bool
-	RecoverAPPROTECT bool // recover device before flash (APPROTECT active — see docs/flash-erase-rules.md)
+	FullErase     bool
+	RecoverDebug  bool
+	PreserveState bool
+	Extra         map[string]bool
 }
 
 // DUTIdentifier reads device identity from hardware.

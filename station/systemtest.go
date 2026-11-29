@@ -85,8 +85,8 @@ func CleanBLEState(ctx *RunContext) {
 		EnsureCompanionApp(phone)
 	}
 
-	if ctx.JLink != "" {
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+	if ctx.ProbeSerial != "" {
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 		KillJLink()
 		time.Sleep(3 * time.Second)
 	}
@@ -166,9 +166,9 @@ func FlashGoldenBase(workspace, runDir string, ctx *RunContext) error {
 	prog := ctx.Instruments.Programmer
 	fmt.Printf("Flashing golden-base %s via %s...\n", ver, prog.Name())
 	t0 := time.Now()
-	opts := FlashOpts{Recover: true}
-	if ctx.PreserveUICR {
-		opts = FlashOpts{Recover: false, PreserveUICR: true}
+	opts := FlashOpts{FullErase: true}
+	if ctx.PreserveState {
+		opts = FlashOpts{FullErase: false, PreserveState: true}
 	}
 	if err := prog.Flash(appHexPath, netHexPath, opts); err != nil {
 		dur := int(time.Since(t0).Milliseconds())

@@ -166,7 +166,7 @@ func buildTree(st *ppState) *station.TestNode {
 		ID:   "power_profile",
 		Name: "Power Profile",
 		Setup: func(nc *station.NodeCtx) error {
-			st.ctx.DetectJLinkIfNeeded()
+			st.ctx.DetectProbeIfNeeded()
 			st.ppk2 = st.ctx.Instruments.Power
 			st.ble = st.ctx.Instruments.BLE
 			st.audio = st.ctx.Instruments.Audio
@@ -277,9 +277,9 @@ func ppk2SetupNode(st *ppState) *station.TestNode {
 			r := station.TestResult{TestID: "ppk2_setup", Group: "Setup"}
 
 			// PPK2 is already powered on from Open() — just reset for clean state
-			if st.ctx.JLink != "" {
+			if st.ctx.ProbeSerial != "" {
 				fmt.Println("  Resetting device for clean start...")
-				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 				time.Sleep(3 * time.Second)
 			}
 
@@ -471,8 +471,8 @@ func measureStreamingNode(st *ppState) *station.TestNode {
 			time.Sleep(2 * time.Second)
 
 			// Reset device for clean BLE state
-			if st.ctx.JLink != "" {
-				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink)
+			if st.ctx.ProbeSerial != "" {
+				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial)
 				time.Sleep(5 * time.Second)
 			}
 
@@ -574,9 +574,9 @@ func measureOfflineNode(st *ppState) *station.TestNode {
 			}
 
 			// Reset device so it boots with no BLE connection — this is offline mode
-			if st.ctx.JLink != "" {
+			if st.ctx.ProbeSerial != "" {
 				fmt.Println("  Resetting device for offline mode (no BLE)...")
-				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink)
+				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial)
 				time.Sleep(5 * time.Second)
 			}
 
@@ -718,9 +718,9 @@ func measureDeepSleepNode(st *ppState) *station.TestNode {
 			}
 
 			// Reset device first so it's in a clean advertising state
-			if st.ctx.JLink != "" {
+			if st.ctx.ProbeSerial != "" {
 				fmt.Println("  Resetting device for deep sleep test...")
-				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 				time.Sleep(5 * time.Second)
 			}
 

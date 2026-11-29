@@ -87,7 +87,7 @@ type RunSection struct {
 	NoFlash        bool   `mapstructure:"no_flash"         yaml:"no_flash,omitempty"`
 	NoUpload       bool   `mapstructure:"no_upload"        yaml:"no_upload,omitempty"`
 	NoEncrypt      bool   `mapstructure:"no_encrypt"       yaml:"no_encrypt,omitempty"`
-	PreserveUICR   bool   `mapstructure:"preserve_uicr"    yaml:"preserve_uicr,omitempty"`
+	PreserveState   bool   `mapstructure:"preserve_uicr"    yaml:"preserve_uicr,omitempty"`
 	ContinueOnFail bool   `mapstructure:"continue_on_fail" yaml:"continue_on_fail,omitempty"`
 	Verbose        bool   `mapstructure:"verbose"          yaml:"verbose,omitempty"`
 	ServerURL      string `mapstructure:"server"           yaml:"server,omitempty"`
@@ -257,7 +257,7 @@ func ConfigToRunContext(fs *pflag.FlagSet) *RunContext {
 		NoFlash:        cfg.Run.NoFlash,
 		NoUpload:       cfg.Run.NoUpload,
 		NoEncrypt:      cfg.Run.NoEncrypt,
-		PreserveUICR:   cfg.Run.PreserveUICR,
+		PreserveState:   cfg.Run.PreserveState,
 		ContinueOnFail: cfg.Run.ContinueOnFail,
 		FWVersion:      cfg.Run.FWVersion,
 		ServerURL:      cfg.Run.ServerURL,

@@ -1,0 +1,68 @@
+{
+  "timestamp": "2026-11-27T02:32:07Z",
+  "station": {
+    "id": "ACE-MAC",
+    "location": "mac-mini",
+    "operator": "ace",
+    "software": "omi-test-station v3.0.40",
+    "instruments": [
+      {
+        "role": "programmer",
+        "name": "nrfutil:69730329"
+      },
+      {
+        "role": "dut_identifier",
+        "name": "jlink-id:69730329"
+      },
+      {
+        "role": "uart",
+        "name": "jlink-uart:/dev/cu.usbmodem0000697303291"
+      },
+      {
+        "role": "ble_host",
+        "name": "bleak-bridge"
+      },
+      {
+        "role": "camera",
+        "name": "android-camera:device"
+      },
+      {
+        "role": "audio_output",
+        "name": "mac-audio"
+      }
+    ]
+  },
+  "results": [
+    {
+      "test_id": "setup_preflight",
+      "verdict": "FAIL",
+      "measured": 1514,
+      "lower_limit": 0,
+      "upper_limit": 300000,
+      "comparator": "GELE",
+      "units": "ms",
+      "duration_ms": 1514,
+      "detail": "device not provisioned (chip_uid: 60f885284770d11b)\n\n  No serial found in UICR cache or local cache.\n  Run provisioning first:  ./omi-provision run",
+      "group": "Setup"
+    }
+  ],
+  "summary": {
+    "pass": 0,
+    "fail": 1,
+    "skip": 0,
+    "total": 1,
+    "verdict": "FAIL"
+  },
+  "group_order": [
+    "Setup",
+    "SPI NOR Flash",
+    "SD Card",
+    "IMU Sensor",
+    "Microphone",
+    "Battery",
+    "BLE Radio",
+    "WiFi Radio",
+    "Peripherals",
+    "Teardown"
+  ]
+}

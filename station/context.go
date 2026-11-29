@@ -13,7 +13,7 @@ import (
 )
 
 type RunContext struct {
-	JLink          string
+	ProbeSerial         string
 	UARTPort       string
 	Baud           int
 	Timeout        int
@@ -23,7 +23,7 @@ type RunContext struct {
 	NoFlash        bool
 	NoUpload       bool
 	NoEncrypt      bool
-	PreserveUICR   bool
+	PreserveState   bool
 	ContinueOnFail bool
 	FWVersion      string
 	Pipeline       bool
@@ -50,18 +50,18 @@ type RunContext struct {
 	SkipGroups []string
 }
 
-func (ctx *RunContext) DetectJLinkIfNeeded() {
-	if ctx.JLink != "" {
+func (ctx *RunContext) DetectProbeIfNeeded() {
+	if ctx.ProbeSerial != "" {
 		return
 	}
 	if ctx.Instruments.Programmer != nil {
 		if s := ctx.Instruments.Programmer.ProbeSerial(); s != "" {
-			ctx.JLink = s
+			ctx.ProbeSerial = s
 			return
 		}
 	}
-	if detected, err := DetectJLink(); err == nil && detected != "" {
-		ctx.JLink = detected
+	if detected, err := DetectProbe(); err == nil && detected != "" {
+		ctx.ProbeSerial = detected
 	}
 }
 
@@ -88,7 +88,7 @@ func (ctx *RunContext) Preflight() (TestResult, error) {
 	ms := int(time.Since(t0).Milliseconds())
 	return SetupMeasured("preflight", "PASS",
 		ms, 0, 10000, "ms",
-		fmt.Sprintf("Device %s — %s (via %s, J-Link: %s)", identity.ChipUID, identity.Serial, identity.Source, ctx.JLink),
+		fmt.Sprintf("Device %s — %s (via %s, J-Link: %s)", identity.ChipUID, identity.Serial, identity.Source, ctx.ProbeSerial),
 		ms), nil
 }
 
@@ -104,8 +104,8 @@ func (ctx *RunContext) flashWithInstruments(app, net []byte) (TestResult, error)
 	fmt.Printf("Flashing firmware via %s...\n", ctx.Instruments.Programmer.Name())
 
 	opts := FlashOpts{
-		Recover:      !ctx.PreserveUICR,
-		PreserveUICR: ctx.PreserveUICR,
+		FullErase:      !ctx.PreserveState,
+		PreserveState: ctx.PreserveState,
 	}
 
 	t0 := time.Now()
@@ -147,13 +147,13 @@ func (ctx *RunContext) ResolveUART() (TestResult, error) {
 			ms), nil
 	}
 
-	if ctx.JLink != "" {
-		resolved, err := ResolveJLinkUART(ctx.JLink)
+	if ctx.ProbeSerial != "" {
+		resolved, err := ResolveProbeUART(ctx.ProbeSerial)
 		if err != nil {
-			return TestResult{}, fmt.Errorf("J-Link %s UART resolution failed: %w", ctx.JLink, err)
+			return TestResult{}, fmt.Errorf("J-Link %s UART resolution failed: %w", ctx.ProbeSerial, err)
 		}
 		ctx.UARTPort = resolved
-		fmt.Printf("J-Link %s → UART: %s\n", ctx.JLink, ctx.UARTPort)
+		fmt.Printf("J-Link %s → UART: %s\n", ctx.ProbeSerial, ctx.UARTPort)
 	}
 	if ctx.UARTPort == "" {
 		detected, err := AutoDetectUART()

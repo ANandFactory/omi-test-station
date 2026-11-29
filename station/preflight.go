@@ -7,7 +7,7 @@ import (
 
 func PreflightProvisioningFor(jlinkSerial string) error {
 	if jlinkSerial == "" {
-		detected, err := DetectJLink()
+		detected, err := DetectProbe()
 		if err != nil || detected == "" {
 			return fmt.Errorf("cannot verify provisioning — no J-Link probe found\n\n" +
 				"Connect J-Link to the device, or run with --jlink <serial>")

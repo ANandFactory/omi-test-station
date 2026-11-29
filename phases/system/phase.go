@@ -56,7 +56,7 @@ func (p *systemPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error)
 		GroupOrder: []string{"Setup", "Firmware Flash", "Boot", "BLE Connectivity", "LED Visual", "Audio Path — Online", "Audio Path — Offline", "System Services", "OTA Update", "Teardown"},
 	}
 
-	ctx.DetectJLinkIfNeeded()
+	ctx.DetectProbeIfNeeded()
 
 	preflight, err := ctx.Preflight()
 	result.Results = append(result.Results, preflight)

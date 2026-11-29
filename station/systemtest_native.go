@@ -239,9 +239,9 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 			if !st.isNativeBLE() {
 				disconnectCompanionBLE()
 			}
-			if st.ctx.JLink != "" && attempt >= 2 {
+			if st.ctx.ProbeSerial != "" && attempt >= 2 {
 				fmt.Println("  Resetting device to restart advertising...")
-				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 				KillJLink()
 				time.Sleep(5 * time.Second)
 			} else {
@@ -276,7 +276,7 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 	// to get the Android MAC address (bleak returns macOS UUID, unusable by companion).
 	if found == nil {
 		fmt.Println("  Companion scan found 0 Omi — falling back to bleak bridge scan...")
-		bleakDev := bleakFallbackScan(st.ctx.JLink)
+		bleakDev := bleakFallbackScan(st.ctx.ProbeSerial)
 		if bleakDev != nil {
 			fmt.Println("  Device confirmed advertising — restarting companion for Android scan...")
 			// Close stale BLE WebSocket (bleakFallbackScan killed companion)
@@ -361,8 +361,8 @@ func (st *NativeSystemTest) testBLEConnect() {
 				conn = nil
 			}
 			if st.isNativeBLE() {
-				if st.ctx.JLink != "" {
-					RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+				if st.ctx.ProbeSerial != "" {
+					RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 					KillJLink()
 					time.Sleep(3 * time.Second)
 				}
@@ -379,8 +379,8 @@ func (st *NativeSystemTest) testBLEConnect() {
 				exec.Command("adb", "shell", "am", "force-stop", companionPackage).Run()
 				st.ble.Close()
 				time.Sleep(1 * time.Second)
-				if st.ctx.JLink != "" {
-					RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+				if st.ctx.ProbeSerial != "" {
+					RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 					KillJLink()
 					time.Sleep(3 * time.Second)
 				}
@@ -444,8 +444,8 @@ func (st *NativeSystemTest) testGATTDiscovery() {
 		st.conn = nil
 		time.Sleep(1 * time.Second)
 
-		if st.ctx.JLink != "" {
-			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		if st.ctx.ProbeSerial != "" {
+			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 			KillJLink()
 			time.Sleep(3 * time.Second)
 		}
@@ -1069,8 +1069,8 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 			st.ble.Close()
 			time.Sleep(1 * time.Second)
 		}
-		if st.ctx.JLink != "" {
-			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+		if st.ctx.ProbeSerial != "" {
+			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 			KillJLink()
 			time.Sleep(3 * time.Second)
 		}
@@ -1333,9 +1333,9 @@ func (st *NativeSystemTest) testBLEReconnect() {
 				break
 			}
 		}
-		if addr == "" && st.ctx.JLink != "" {
+		if addr == "" && st.ctx.ProbeSerial != "" {
 			fmt.Println("  Device not found — resetting via J-Link for fresh advertising...")
-			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.JLink, "--coprocessor", "CP_APPLICATION")
+			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 			KillJLink()
 			time.Sleep(3 * time.Second)
 			devices, scanErr = st.ble.Scan(context.Background(), scanTimeout)
@@ -2180,8 +2180,8 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		StopCompanionApp(ctx.Instruments.CompanionPhone)
 	}
 	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "disable").Run()
-	if ctx.JLink != "" {
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.JLink, "--coprocessor", "CP_APPLICATION")
+	if ctx.ProbeSerial != "" {
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 		KillJLink()
 	}
 	time.Sleep(1 * time.Second)

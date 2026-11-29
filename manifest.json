@@ -1,0 +1,73 @@
+{
+  "run_id": "",
+  "timestamp": "2026-11-27T02:32:07Z",
+  "program_id": "8b2b4615-a514-49a0-9913-8035af1ce623",
+  "stage": "fct",
+  "purpose": "FCT — Functional Component Tests",
+  "device_id": "DUT001",
+  "board_revision": "5.0",
+  "hardware_ids": {
+    "chip_uid": "60f885284770d11b",
+    "board_rev": "5.0",
+    "ficr_part": "0x5340",
+    "ficr_variant": "CLAA",
+    "ficr_package": "0x2000",
+    "flash_kb": 1024,
+    "ram_kb": 512
+  },
+  "board": "Omi CV1",
+  "firmware": "omi-fct v3.0.40",
+  "host": "ACE-MAC",
+  "operator": "ace",
+  "location": "mac-mini",
+  "instruments": [
+    {
+      "role": "programmer",
+      "name": "nrfutil:69730329"
+    },
+    {
+      "role": "dut_identifier",
+      "name": "jlink-id:69730329"
+    },
+    {
+      "role": "uart",
+      "name": "jlink-uart:/dev/cu.usbmodem0000697303291"
+    },
+    {
+      "role": "ble_host",
+      "name": "bleak-bridge"
+    },
+    {
+      "role": "camera",
+      "name": "android-camera:device"
+    },
+    {
+      "role": "audio_output",
+      "name": "mac-audio"
+    }
+  ],
+  "part_number": "OMI-CV1-NRF5340",
+  "product_name": "Omi CV1 Wearable",
+  "release_version": "v3.0.40",
+  "program_version": "omi-fct v3.0.40",
+  "station_version": "omi-test-station v3.0.40",
+  "overall": "FAIL",
+  "passed": 0,
+  "failed": 1,
+  "skipped": 0,
+  "total": 1,
+  "elapsed_s": 1.514,
+  "gates": {
+    "fct": {
+      "verdict": "FAIL"
+    }
+  },
+  "results_file": "fct_results.json",
+  "subunits": [
+    {
+      "type": "nRF5340",
+      "part_number": "OMI-CV1-NRF5340",
+      "revision": "5.0"
+    }
+  ]
+}

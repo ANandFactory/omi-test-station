@@ -572,7 +572,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 
 	ctx := parseRunFlags(args)
 	ctx.Pipeline = true
-	ctx.DetectJLinkIfNeeded()
+	ctx.DetectProbeIfNeeded()
 
 	if err := ctx.Instruments.OpenAll(bgCtx()); err != nil {
 		fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
@@ -623,11 +623,11 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		fmt.Println(strings.Repeat("-", 40))
 
 		pctx := &RunContext{
-			JLink: ctx.JLink, UARTPort: ctx.UARTPort,
+			ProbeSerial: ctx.ProbeSerial, UARTPort: ctx.UARTPort,
 			Baud: ctx.Baud, Timeout: ctx.Timeout,
 			DutID: ctx.DutID, Board: ctx.Board, OutputDir: ctx.OutputDir,
 			NoFlash: ctx.NoFlash, NoUpload: true, NoEncrypt: true,
-			PreserveUICR:     ctx.PreserveUICR,
+			PreserveState:     ctx.PreserveState,
 			PipelineChipUID:  ctx.PipelineChipUID,
 			PipelineSerial:   ctx.PipelineSerial,
 			PipelineBoardRev: ctx.PipelineBoardRev,

@@ -20,7 +20,7 @@ func CmdFlash(args []string) error {
 
 	serial := *jlink
 	if serial == "" {
-		detected, err := DetectJLink()
+		detected, err := DetectProbe()
 		if err != nil {
 			return fmt.Errorf("no J-Link specified and auto-detect failed: %w", err)
 		}
@@ -42,8 +42,8 @@ func CmdFlash(args []string) error {
 	netHexPath := filepath.Join(tmpDir, "merged_CPUNET.hex")
 
 	return FlashDevice(serial, appHexPath, netHexPath, FlashOpts{
-		Recover:      !*noRecover,
-		PreserveUICR: *preserveUICR,
+		FullErase:      !*noRecover,
+		PreserveState: *preserveUICR,
 	})
 }
 
@@ -58,7 +58,7 @@ func CheckNrfjprog() error {
 	return nil
 }
 
-func DetectJLink() (string, error) {
+func DetectProbe() (string, error) {
 	probes, err := ListJLinksWithPorts()
 	if err != nil {
 		return "", err
@@ -120,8 +120,8 @@ func FlashDevice(serial, appHexPath, netHexPath string, opts FlashOpts) error {
 		hasNetHex = true
 	}
 
-	doRecover := opts.Recover || opts.RecoverAPPROTECT
-	preserve := opts.PreserveUICR
+	doRecover := opts.FullErase || opts.RecoverDebug
+	preserve := opts.PreserveState
 	if !preserve && !doRecover {
 		if provisioned := hasUICRCache(serial); provisioned {
 			fmt.Println("  Device has provisioned serial in UICR — auto-switching to --sectorerase")
@@ -331,10 +331,10 @@ func ReadFICRInfo(jlinkSerial string) HardwareIDs {
 			ramKB := uint32(raw[24]) | uint32(raw[25])<<8 | uint32(raw[26])<<16 | uint32(raw[27])<<24
 			flashKB := uint32(raw[28]) | uint32(raw[29])<<8 | uint32(raw[30])<<16 | uint32(raw[31])<<24
 
-			result.FICRPart = fmt.Sprintf("0x%04X", part)
+			result.ChipFamily = fmt.Sprintf("0x%04X", part)
 			vBytes := []byte{byte(variantRaw >> 24), byte(variantRaw >> 16), byte(variantRaw >> 8), byte(variantRaw)}
-			result.FICRVariant = strings.TrimRight(string(vBytes), "\x00")
-			result.FICRPackage = fmt.Sprintf("0x%04X", pkg)
+			result.ChipVariant = strings.TrimRight(string(vBytes), "\x00")
+			result.ChipPackage = fmt.Sprintf("0x%04X", pkg)
 			result.RAMKB = int(ramKB)
 			result.FlashKB = int(flashKB)
 		}
@@ -527,10 +527,10 @@ func ReadFICRInfoViaInstrument(prog Programmer) HardwareIDs {
 		pkg := uint32(raw[20]) | uint32(raw[21])<<8 | uint32(raw[22])<<16 | uint32(raw[23])<<24
 		ramKB := uint32(raw[24]) | uint32(raw[25])<<8 | uint32(raw[26])<<16 | uint32(raw[27])<<24
 		flashKB := uint32(raw[28]) | uint32(raw[29])<<8 | uint32(raw[30])<<16 | uint32(raw[31])<<24
-		result.FICRPart = fmt.Sprintf("0x%04X", part)
+		result.ChipFamily = fmt.Sprintf("0x%04X", part)
 		vBytes := []byte{byte(variantRaw >> 24), byte(variantRaw >> 16), byte(variantRaw >> 8), byte(variantRaw)}
-		result.FICRVariant = strings.TrimRight(string(vBytes), "\x00")
-		result.FICRPackage = fmt.Sprintf("0x%04X", pkg)
+		result.ChipVariant = strings.TrimRight(string(vBytes), "\x00")
+		result.ChipPackage = fmt.Sprintf("0x%04X", pkg)
 		result.RAMKB = int(ramKB)
 		result.FlashKB = int(flashKB)
 	}

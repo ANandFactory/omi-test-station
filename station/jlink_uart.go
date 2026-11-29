@@ -14,7 +14,7 @@ type JLinkInfo struct {
 	UARTPort string
 }
 
-func ResolveJLinkUART(serial string) (string, error) {
+func ResolveProbeUART(serial string) (string, error) {
 	switch runtime.GOOS {
 	case "linux":
 		return resolveJLinkUARTLinux(serial)
@@ -200,7 +200,7 @@ func ListJLinksWithPorts() ([]JLinkInfo, error) {
 		if serial == "" {
 			continue
 		}
-		port, err := ResolveJLinkUART(serial)
+		port, err := ResolveProbeUART(serial)
 		if err != nil {
 			port = "(no UART)"
 		}

@@ -85,7 +85,7 @@ func (st *sltState) buildTree() *station.TestNode {
 		ID:   "slt",
 		Name: "SLT",
 		Setup: func(nc *station.NodeCtx) error {
-			st.ctx.DetectJLinkIfNeeded()
+			st.ctx.DetectProbeIfNeeded()
 			return nil
 		},
 		Children: []*station.TestNode{
