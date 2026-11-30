@@ -1,0 +1,96 @@
+package station
+
+func BuildSubunits(hwIDs HardwareIDs) []Subunit {
+	p := GetProduct()
+	chipFamily := hwIDs.ChipFamily
+	if chipFamily == "" {
+		chipFamily = "SoC"
+	}
+	return []Subunit{{
+		Type:       chipFamily,
+		PartNumber: p.PartNumber,
+		Serial:     hwIDs.Serial,
+		Revision:   hwIDs.BoardRev,
+	}}
+}
+
+func BuildFirmwareHashes() map[string]string {
+	hashes := map[string]string{}
+	if AppHash != "" {
+		hashes["APP (merged.hex)"] = AppHash
+	}
+	if NetHash != "" {
+		hashes["NET (merged_CPUNET.hex)"] = NetHash
+	}
+	if len(hashes) == 0 {
+		return nil
+	}
+	return hashes
+}
+
+type HardwareIDs struct {
+	ChipUID     string            `json:"chip_uid,omitempty"`
+	Serial      string            `json:"serial,omitempty"`
+	BoardRev    string            `json:"board_rev,omitempty"`
+	ChipFamily  string            `json:"chip_family,omitempty"`
+	ChipVariant string            `json:"chip_variant,omitempty"`
+	ChipPackage string            `json:"chip_package,omitempty"`
+	FlashKB     int               `json:"flash_kb,omitempty"`
+	RAMKB       int               `json:"ram_kb,omitempty"`
+	BTAddr      string            `json:"bt_addr,omitempty"`
+	Extra       map[string]string `json:"extra,omitempty"`
+}
+
+type Subunit struct {
+	Type       string `json:"type"`
+	PartNumber string `json:"part_number"`
+	Serial     string `json:"serial,omitempty"`
+	Revision   string `json:"revision,omitempty"`
+}
+
+type Gate struct {
+	Verdict string `json:"verdict"`
+}
+
+type DeviceIdentity struct {
+	ChipUID string
+	Serial  string
+	Source  string // "cache", "platform", "pipeline", "efuse"
+}
+
+type RunManifest struct {
+	RunID          string            `json:"run_id"`
+	Timestamp      string            `json:"timestamp"`
+	ProgramID      string            `json:"program_id"`
+	Stage          string            `json:"stage"`
+	Purpose        string            `json:"purpose"`
+	DeviceID       string            `json:"device_id"`
+	SerialNumber   string            `json:"serial_number,omitempty"`
+	BoardRevision  string            `json:"board_revision,omitempty"`
+	HWIDs          HardwareIDs       `json:"hardware_ids,omitempty"`
+	Board          string            `json:"board"`
+	Firmware       string            `json:"firmware"`
+	FWHash         string            `json:"fw_hash,omitempty"`
+	Host           string            `json:"host"`
+	Operator       string            `json:"operator"`
+	Location       string            `json:"location"`
+	Instruments    []InstrumentInfo  `json:"instruments,omitempty"`
+	PartNumber     string            `json:"part_number"`
+	ProductName    string            `json:"product_name"`
+	ReleaseVersion string            `json:"release_version,omitempty"`
+	ProgramVer     string            `json:"program_version"`
+	StationVer     string            `json:"station_version"`
+	Overall        string            `json:"overall"`
+	ErrorDetail    string            `json:"error_detail,omitempty"`
+	Passed         int               `json:"passed"`
+	Failed         int               `json:"failed"`
+	Skipped        int               `json:"skipped"`
+	Total          int               `json:"total"`
+	ElapsedS       float64           `json:"elapsed_s"`
+	Gates          map[string]Gate   `json:"gates"`
+	ResultsFile    string            `json:"results_file,omitempty"`
+	FirmwareHashes map[string]string `json:"firmware_hashes,omitempty"`
+	Subunits       []Subunit         `json:"subunits,omitempty"`
+	Meta           map[string]string `json:"meta,omitempty"`
+	StationID      string            `json:"station_id,omitempty"`
+}

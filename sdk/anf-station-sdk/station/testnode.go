@@ -1,0 +1,274 @@
+package station
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Capability represents an instrument or resource a TestNode needs.
+type Capability string
+
+const (
+	CapBLE         Capability = "ble"
+	CapBLEConn     Capability = "ble.conn"
+	CapCamera      Capability = "camera"
+	CapAudio       Capability = "audio"
+	CapProgrammer  Capability = "programmer"
+	CapUART        Capability = "uart"
+	CapProbeSerial Capability = "jlink"
+	CapPhone       Capability = "phone"
+	CapPower       Capability = "power"
+)
+
+// NodeResult holds the outcome of walking a single TestNode.
+type NodeResult struct {
+	NodeID   string
+	Verdict  string // PASS, FAIL, SKIP
+	Detail   string
+	Duration time.Duration
+	Results  []TestResult
+}
+
+// TestNode is the universal building block for test structure.
+// A Phase is a TestNode. A Group is a TestNode. A Step is a TestNode.
+// Leaf nodes have Run set; branch nodes have Children.
+type TestNode struct {
+	ID   string
+	Name string
+	Tag  string // for --only/--skip filtering (e.g. "ble", "led", "ota")
+
+	Requires []Capability
+
+	Setup    func(*NodeCtx) error
+	Run      func(*NodeCtx) // leaf execution — adds results to NodeCtx
+	Teardown func(*NodeCtx) // always runs, even after failure
+	Children []*TestNode
+}
+
+// NodeCtx is the execution context passed through the tree walk.
+type NodeCtx struct {
+	RunCtx       *RunContext
+	Caps         map[Capability]bool
+	Results      []TestResult
+	Meta         map[string]string
+	Artifacts    []string
+	RunDir       string
+	StopOnFail   bool
+	failed       bool
+	currentGroup string
+}
+
+// NewNodeCtx creates a NodeCtx from a RunContext with auto-detected capabilities.
+func NewNodeCtx(rc *RunContext) *NodeCtx {
+	caps := map[Capability]bool{}
+
+	if rc.Instruments != nil {
+		if rc.Instruments.BLE != nil {
+			caps[CapBLE] = true
+		}
+		if rc.Instruments.Camera != nil {
+			caps[CapCamera] = true
+		}
+		if rc.Instruments.Audio != nil {
+			caps[CapAudio] = true
+		}
+		if rc.Instruments.Programmer != nil {
+			caps[CapProgrammer] = true
+		}
+		if rc.Instruments.UART != nil {
+			caps[CapUART] = true
+		}
+		if rc.Instruments.CompanionPhone != "" {
+			caps[CapPhone] = true
+		}
+		if rc.Instruments.Power != nil {
+			caps[CapPower] = true
+		}
+	}
+	if rc.ProbeSerial != "" {
+		caps[CapProgrammer] = true
+	}
+
+	return &NodeCtx{
+		RunCtx:     rc,
+		Caps:       caps,
+		Results:    nil,
+		Meta:       map[string]string{},
+		RunDir:     rc.RunDir,
+		StopOnFail: !rc.ContinueOnFail,
+	}
+}
+
+// AddResult appends a test result to the context.
+func (nc *NodeCtx) AddResult(r TestResult) {
+	nc.Results = append(nc.Results, r)
+	if r.Verdict == "FAIL" || (r.Verdict == "SKIP" && !r.Optional) {
+		nc.failed = true
+	}
+}
+
+// AddSkip adds a SKIP result for a node.
+func (nc *NodeCtx) AddSkip(testID, detail string) {
+	nc.AddResult(TestResult{
+		TestID:  testID,
+		Verdict: "SKIP",
+		Detail:  detail,
+		Group:   nc.currentGroup,
+	})
+}
+
+// Walk executes a TestNode tree with the uniform lifecycle:
+//  1. Check CanRun (capabilities + tag filter)
+//  2. Setup (if present)
+//  3. Run children (branch) or Run (leaf)
+//  4. Teardown (always, even after failure)
+func Walk(node *TestNode, nc *NodeCtx) NodeResult {
+	t0 := time.Now()
+	nr := NodeResult{NodeID: node.ID}
+
+	if !canRun(node, nc) {
+		nr.Verdict = "SKIP"
+		nr.Detail = skipReason(node, nc)
+		nr.Duration = time.Since(t0)
+		return nr
+	}
+
+	prevGroup := nc.currentGroup
+	if node.Tag != "" {
+		nc.currentGroup = node.Name
+	}
+
+	var setupErr error
+	if node.Setup != nil {
+		setupErr = node.Setup(nc)
+	}
+
+	if setupErr != nil {
+		nr.Verdict = "FAIL"
+		nr.Detail = fmt.Sprintf("setup failed: %v", setupErr)
+	} else if node.Run != nil {
+		node.Run(nc)
+		nr.Verdict = "PASS"
+	} else if len(node.Children) > 0 {
+		allSkipped := true
+		for _, child := range node.Children {
+			cr := Walk(child, nc)
+			if cr.Verdict == "FAIL" {
+				nr.Verdict = "FAIL"
+			}
+			if cr.Verdict != "SKIP" {
+				allSkipped = false
+			}
+			if nc.StopOnFail && nc.failed {
+				break
+			}
+		}
+		if nr.Verdict == "" {
+			if allSkipped {
+				nr.Verdict = "SKIP"
+			} else {
+				nr.Verdict = "PASS"
+			}
+		}
+	} else {
+		nr.Verdict = "PASS"
+	}
+
+	if node.Teardown != nil {
+		node.Teardown(nc)
+	}
+
+	nc.currentGroup = prevGroup
+	nr.Duration = time.Since(t0)
+	nr.Results = nc.Results
+	return nr
+}
+
+func canRun(node *TestNode, nc *NodeCtx) bool {
+	for _, cap := range node.Requires {
+		if !nc.Caps[cap] {
+			return false
+		}
+	}
+	if node.Tag != "" {
+		return ShouldRunGroup(nc.RunCtx, node.Tag)
+	}
+	return true
+}
+
+func skipReason(node *TestNode, nc *NodeCtx) string {
+	for _, cap := range node.Requires {
+		if !nc.Caps[cap] {
+			return fmt.Sprintf("requires %s", cap)
+		}
+	}
+	if node.Tag != "" {
+		if len(nc.RunCtx.OnlyGroups) > 0 {
+			return fmt.Sprintf("excluded by --only (tag=%s)", node.Tag)
+		}
+		return fmt.Sprintf("excluded by --skip (tag=%s)", node.Tag)
+	}
+	return "unknown"
+}
+
+// ShouldRunGroup checks whether a test group should run based on --only/--skip filters.
+func ShouldRunGroup(ctx *RunContext, group string) bool {
+	if len(ctx.OnlyGroups) > 0 {
+		for _, g := range ctx.OnlyGroups {
+			if g == group {
+				return true
+			}
+		}
+		return false
+	}
+	for _, g := range ctx.SkipGroups {
+		if g == group {
+			return false
+		}
+	}
+	return true
+}
+
+// PrintTree prints the node tree with indentation for debugging.
+func PrintTree(node *TestNode, indent int) {
+	prefix := strings.Repeat("  ", indent)
+	tag := ""
+	if node.Tag != "" {
+		tag = fmt.Sprintf(" [%s]", node.Tag)
+	}
+	caps := ""
+	if len(node.Requires) > 0 {
+		var cs []string
+		for _, c := range node.Requires {
+			cs = append(cs, string(c))
+		}
+		caps = fmt.Sprintf(" (needs: %s)", strings.Join(cs, ","))
+	}
+	kind := "group"
+	if node.Run != nil {
+		kind = "step"
+	}
+	if len(node.Children) == 0 && node.Run == nil {
+		kind = "noop"
+	}
+	fmt.Printf("%s%s %s — %s%s%s\n", prefix, kind, node.ID, node.Name, tag, caps)
+	for _, child := range node.Children {
+		PrintTree(child, indent+1)
+	}
+}
+
+// Summarize returns pass/fail/skip counts from results.
+func Summarize(results []TestResult) (passed, failed, skipped int) {
+	for _, r := range results {
+		switch r.Verdict {
+		case "PASS":
+			passed++
+		case "FAIL":
+			failed++
+		default:
+			skipped++
+		}
+	}
+	return
+}

@@ -1,0 +1,343 @@
+package station
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+const (
+	androidTestDir    = "/sdcard/omi-test"
+	androidBLEAPIPort = 8585
+)
+
+// AndroidAudioOutput plays audio through an Android phone speaker via ADB.
+type AndroidAudioOutput struct {
+	serial string
+	open   bool
+}
+
+func NewAndroidAudioOutput(serial string) *AndroidAudioOutput {
+	return &AndroidAudioOutput{serial: serial}
+}
+
+func (a *AndroidAudioOutput) Name() string { return "android-audio:" + a.adbTarget() }
+
+func (a *AndroidAudioOutput) adbTarget() string {
+	if a.serial != "" {
+		return a.serial
+	}
+	return "device"
+}
+
+func (a *AndroidAudioOutput) adb(args ...string) *exec.Cmd {
+	if a.serial != "" {
+		return exec.Command("adb", append([]string{"-s", a.serial}, args...)...)
+	}
+	return exec.Command("adb", args...)
+}
+
+func (a *AndroidAudioOutput) Open(ctx context.Context) error {
+	if a.open {
+		return nil
+	}
+	out, err := a.adb("shell", "echo", "ok").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ADB not reachable: %w\n%s", err, out)
+	}
+	a.adb("shell", "mkdir", "-p", androidTestDir).Run()
+	a.open = true
+	return nil
+}
+
+func (a *AndroidAudioOutput) Close() error {
+	a.Stop()
+	a.open = false
+	return nil
+}
+
+func (a *AndroidAudioOutput) IsOpen() bool { return a.open }
+
+func (a *AndroidAudioOutput) PlayFile(path string) error {
+	a.Stop()
+
+	name := filepath.Base(path)
+	tmpPath := "/data/local/tmp/" + name
+	appAudioDir := "/data/data/com.anandfactory.omimfg/files/audio"
+	remotePath := appAudioDir + "/" + name
+
+	if out, err := a.adb("push", path, tmpPath).CombinedOutput(); err != nil {
+		return fmt.Errorf("adb push %s: %w\n%s", name, err, out)
+	}
+	a.adb("shell", "run-as", "com.anandfactory.omimfg", "mkdir", "-p", appAudioDir).Run()
+	a.adb("shell", "run-as", "com.anandfactory.omimfg", "cp", tmpPath, remotePath).Run()
+
+	a.adb("shell", "settings", "put", "system", "volume_music_speaker", "15").Run()
+
+	body := fmt.Sprintf(`{"path":"%s","loop":true}`, remotePath)
+	resp, err := http.Post(
+		fmt.Sprintf("http://localhost:%d/audio/play", androidBLEAPIPort),
+		"application/json",
+		strings.NewReader(body),
+	)
+	if err != nil {
+		return fmt.Errorf("companion audio play: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		respBody, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("companion audio play HTTP %d: %s", resp.StatusCode, respBody)
+	}
+	return nil
+}
+
+func (a *AndroidAudioOutput) PlayTone(freqHz int, durationMs int) error {
+	tmpDir, err := os.MkdirTemp("", "omi-tone-*")
+	if err != nil {
+		return err
+	}
+	wavPath := filepath.Join(tmpDir, fmt.Sprintf("tone_%dhz.wav", freqHz))
+	if err := generateWAV(wavPath, freqHz, durationMs); err != nil {
+		os.RemoveAll(tmpDir)
+		return err
+	}
+	err = a.PlayFile(wavPath)
+	os.RemoveAll(tmpDir)
+	return err
+}
+
+func (a *AndroidAudioOutput) Stop() error {
+	resp, err := http.Post(
+		fmt.Sprintf("http://localhost:%d/audio/stop", androidBLEAPIPort),
+		"application/json",
+		strings.NewReader("{}"),
+	)
+	if err == nil {
+		resp.Body.Close()
+	}
+	return nil
+}
+
+func generateWAV(path string, freqHz, durationMs int) error {
+	sampleRate := 44100
+	numSamples := sampleRate * durationMs / 1000
+	dataSize := numSamples * 2
+
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	writeStr := func(s string) { f.Write([]byte(s)) }
+	writeU32 := func(v uint32) { f.Write([]byte{byte(v), byte(v >> 8), byte(v >> 16), byte(v >> 24)}) }
+	writeU16 := func(v uint16) { f.Write([]byte{byte(v), byte(v >> 8)}) }
+	writeI16 := func(v int16) { writeU16(uint16(v)) }
+
+	writeStr("RIFF")
+	writeU32(uint32(36 + dataSize))
+	writeStr("WAVE")
+	writeStr("fmt ")
+	writeU32(16)
+	writeU16(1) // PCM
+	writeU16(1) // mono
+	writeU32(uint32(sampleRate))
+	writeU32(uint32(sampleRate * 2))
+	writeU16(2)  // block align
+	writeU16(16) // bits per sample
+	writeStr("data")
+	writeU32(uint32(dataSize))
+
+	for i := 0; i < numSamples; i++ {
+		sample := int16(16383 * math.Sin(2*math.Pi*float64(freqHz)*float64(i)/float64(sampleRate)))
+		writeI16(sample)
+	}
+
+	return nil
+}
+
+// AndroidCamera captures images using the Android phone camera via ADB.
+type AndroidCamera struct {
+	serial      string
+	apiPort     int
+	open        bool
+	CropPercent int // center crop percentage (0=full frame, 50=center 50%)
+}
+
+func NewAndroidCamera(serial string) *AndroidCamera {
+	return &AndroidCamera{serial: serial, apiPort: androidBLEAPIPort, CropPercent: 30}
+}
+
+func (c *AndroidCamera) Name() string { return "android-camera:" + c.adbTarget() }
+
+func (c *AndroidCamera) adbTarget() string {
+	if c.serial != "" {
+		return c.serial
+	}
+	return "device"
+}
+
+func (c *AndroidCamera) adb(args ...string) *exec.Cmd {
+	if c.serial != "" {
+		return exec.Command("adb", append([]string{"-s", c.serial}, args...)...)
+	}
+	return exec.Command("adb", args...)
+}
+
+func (c *AndroidCamera) Open(ctx context.Context) error {
+	if c.open {
+		return nil
+	}
+	out, err := c.adb("shell", "echo", "ok").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ADB not reachable: %w\n%s", err, out)
+	}
+	c.adb("shell", "mkdir", "-p", androidTestDir).Run()
+	c.open = true
+	return nil
+}
+
+func (c *AndroidCamera) Close() error {
+	c.open = false
+	return nil
+}
+
+func (c *AndroidCamera) IsOpen() bool { return c.open }
+
+func (c *AndroidCamera) Capture() (ImageFrame, error) {
+	tmp, err := os.CreateTemp("", "omi-capture-*.jpg")
+	if err != nil {
+		return ImageFrame{}, err
+	}
+	tmp.Close()
+	defer os.Remove(tmp.Name())
+
+	if err := c.CaptureToFile(tmp.Name()); err != nil {
+		return ImageFrame{}, err
+	}
+	data, err := os.ReadFile(tmp.Name())
+	if err != nil {
+		return ImageFrame{}, err
+	}
+	return ImageFrame{Format: "jpeg", Data: data}, nil
+}
+
+func (c *AndroidCamera) CaptureToFile(path string) error {
+	url := fmt.Sprintf("http://localhost:%d/camera/capture", c.apiPort)
+	if c.CropPercent > 0 {
+		url += fmt.Sprintf("?crop=%d", c.CropPercent)
+	}
+	resp, err := http.Get(url)
+	if err != nil {
+		return fmt.Errorf("companion app not reachable on port %d — camera capture requires the companion app running on the phone: %w", c.apiPort, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("camera capture HTTP %d: %s", resp.StatusCode, body)
+	}
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("read capture response: %w", err)
+	}
+
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		return fmt.Errorf("write capture file: %w", err)
+	}
+	return nil
+}
+
+// AndroidBLEHost provides BLE operations via a companion app on the phone.
+// The companion app runs a WebSocket server on port 8585, port-forwarded via ADB.
+// Same strongly-typed protocol as the macOS bleak bridge (ble_ws_types.go).
+type AndroidBLEHost struct {
+	serial  string
+	apiPort int
+	open    bool
+	client  *bleWSClient
+}
+
+func NewAndroidBLEHost(serial string) *AndroidBLEHost {
+	return &AndroidBLEHost{serial: serial, apiPort: androidBLEAPIPort}
+}
+
+func (b *AndroidBLEHost) Name() string { return "android-ble:" + b.adbTarget() }
+
+func (b *AndroidBLEHost) adbTarget() string {
+	if b.serial != "" {
+		return b.serial
+	}
+	return "device"
+}
+
+func (b *AndroidBLEHost) adb(args ...string) *exec.Cmd {
+	if b.serial != "" {
+		return exec.Command("adb", append([]string{"-s", b.serial}, args...)...)
+	}
+	return exec.Command("adb", args...)
+}
+
+func (b *AndroidBLEHost) Open(ctx context.Context) error {
+	if b.open {
+		return nil
+	}
+
+	out, err := b.adb("shell", "echo", "ok").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ADB not reachable: %w\n%s", err, out)
+	}
+
+	b.adb("forward", fmt.Sprintf("tcp:%d", b.apiPort), fmt.Sprintf("tcp:%d", b.apiPort)).Run()
+
+	c := newBLEWSClient(b.apiPort)
+	if err := c.Connect(); err != nil {
+		return fmt.Errorf("BLE companion app not reachable on port %d — is the app running? %w", b.apiPort, err)
+	}
+	b.client = c
+	b.open = true
+	return nil
+}
+
+func (b *AndroidBLEHost) Close() error {
+	if b.client != nil {
+		b.client.Close()
+		b.client = nil
+	}
+	if b.open {
+		b.adb("forward", "--remove", fmt.Sprintf("tcp:%d", b.apiPort)).Run()
+	}
+	b.open = false
+	return nil
+}
+
+func (b *AndroidBLEHost) IsOpen() bool { return b.open }
+
+func (b *AndroidBLEHost) Scan(ctx context.Context, timeout int) ([]BLEDevice, error) {
+	if b.client == nil {
+		return nil, fmt.Errorf("BLE companion not open")
+	}
+	return b.client.Scan(ctx, timeout)
+}
+
+func (b *AndroidBLEHost) Connect(ctx context.Context, addr string) (BLEConnection, error) {
+	if b.client == nil {
+		return nil, fmt.Errorf("BLE companion not open")
+	}
+	return b.client.BLEConnect(ctx, addr)
+}
+
+// WithAndroidPeripherals adds Android phone instruments (BLE, audio, camera) to an existing set.
+func WithAndroidPeripherals(set *InstrumentSet, phoneSerial string) *InstrumentSet {
+	set.BLE = NewAndroidBLEHost(phoneSerial)
+	set.Audio = NewAndroidAudioOutput(phoneSerial)
+	set.Camera = NewAndroidCamera(phoneSerial)
+	return set
+}

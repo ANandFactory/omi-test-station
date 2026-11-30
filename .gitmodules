@@ -13,9 +13,3 @@
 [submodule "firmware/omi-slt-firmware"]
 	path = firmware/omi-slt-firmware
 	url = ssh://vps/home/claude/git/omi-slt-firmware.git
-[submodule "sdk/anf-station-sdk"]
-	path = sdk/anf-station-sdk
-	url = ssh://vps/home/claude/git/anf-station-sdk.git
-[submodule "sdk/anandfactory-sdk"]
-	path = sdk/anandfactory-sdk
-	url = ssh://vps/home/claude/git/anandfactory-sdk.git
