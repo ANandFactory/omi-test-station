@@ -252,6 +252,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						Name: "Offline Recording",
 						Run: func(nc *NodeCtx) {
 							SetSystemVolume(100)
+							var offlinePlayer *AudioPlayer
 							if st.audio != nil {
 								speechWAV := findSpeechWAV()
 								if speechWAV != "" {
@@ -260,7 +261,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 										fmt.Printf("  Playing %s (full 10s → SD)...\n", filepath.Base(speechWAV))
 										p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
 										if err == nil {
-											st.offlinePlayer = p
+											offlinePlayer = p
 										}
 									}
 								}
@@ -268,9 +269,8 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 
 							fmt.Println("\n[11/13] Offline Recording")
 							st.testOfflineRecording()
-							if st.offlinePlayer != nil {
-								st.offlinePlayer.Stop()
-								st.offlinePlayer = nil
+							if offlinePlayer != nil {
+								offlinePlayer.Stop()
 							}
 						},
 					},
