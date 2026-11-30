@@ -194,7 +194,10 @@ func runSequentialTest(ser serial.Port, cfg UARTConfig, timeoutSecs int, audio A
 	meta := map[string]string{}
 
 	reader := bufio.NewReader(ser)
-	perCmdTimeout := timeoutSecs / len(cfg.Commands)
+	perCmdTimeout := timeoutSecs
+	if len(cfg.Commands) > 0 {
+		perCmdTimeout = timeoutSecs / len(cfg.Commands)
+	}
 	if perCmdTimeout < 30 {
 		perCmdTimeout = 30
 	}
