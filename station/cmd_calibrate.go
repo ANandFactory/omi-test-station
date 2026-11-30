@@ -1,6 +1,7 @@
 package station
 
 import (
+	anf "anandfactory/sdk"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -219,7 +220,7 @@ func detectBoardViaAPI(imagePath string) (*BoardDetection, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	result, err := c.Calibrate(ctx, providerID, programID, stationID, imagePath)
+	result, err := c.Calibrate(ctx, providerID, programID, imagePath, &anf.CalibrateOptions{StationID: stationID})
 	if err != nil {
 		return nil, err
 	}

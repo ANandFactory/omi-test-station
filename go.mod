@@ -32,6 +32,6 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 )
 
-replace anandfactory/sdk => ./sdk/anandfactory
+replace anandfactory/sdk => ./sdk/anandfactory-platform/sdk/go
 
-replace github.com/basedhardware/anf-station-sdk => /Users/beastoinagents/anf-station-sdk
+replace github.com/basedhardware/anf-station-sdk => ./sdk/anf-station-sdk

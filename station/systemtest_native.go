@@ -1835,12 +1835,12 @@ func transcribeWAV(wavPath string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	var opts []anf.TranscribeOption
+	var opts *anf.TranscribeOptions
 	if ANFStationUUID != "" {
-		opts = append(opts, anf.WithStationID(ANFStationUUID))
+		opts = &anf.TranscribeOptions{StationID: ANFStationUUID}
 	}
 
-	result, err := c.Transcribe(ctx, provider, programID, wavPath, opts...)
+	result, err := c.Transcribe(ctx, provider, programID, wavPath, opts)
 	if err != nil {
 		fmt.Printf("  transcribe error: %v\n", err)
 		return ""

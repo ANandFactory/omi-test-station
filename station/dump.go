@@ -335,7 +335,7 @@ func CmdReleases(args []string) error {
 
 	// Use SDK if available
 	if c := Platform(); c != nil && ANFProgramID != "" && *server == "" {
-		releases, err := c.ListReleases(context.Background(), ANFProgramID)
+		releases, err := c.ListReleases(context.Background(), ANFProgramID, nil)
 		if err != nil {
 			return fmt.Errorf("SDK list releases: %w", err)
 		}
