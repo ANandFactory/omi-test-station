@@ -25,6 +25,7 @@ instruments:
   phone: "33041JEHN18287"
   power: "ppk2:127.0.0.1:8587"
   uart:
+    port: "/dev/tty.usbserial-A5069RR4"
     baud: 230400
 
 # --- Vision calibration ---
