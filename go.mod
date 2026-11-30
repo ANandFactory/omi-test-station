@@ -3,6 +3,7 @@ module omi-test-station
 go 1.25.0
 
 require (
+	anf-station-sdk v0.0.0
 	anandfactory/sdk v0.0.0
 	filippo.io/age v1.3.2
 	github.com/fxamacker/cbor/v2 v2.10.0
@@ -17,8 +18,7 @@ require (
 
 require (
 	filippo.io/hpke v0.4.0 // indirect
-	github.com/basedhardware/anf-station-sdk v0.0.0-00010101000000-000000000000 // indirect
-	github.com/fsnotify/fsnotify v1.9.0 // indirect
+github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.4.0 // indirect
 	github.com/pelletier/go-toml/v2 v2.2.4 // indirect
 	github.com/sagikazarmark/locafero v0.11.0 // indirect
@@ -32,6 +32,6 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 )
 
-replace anandfactory/sdk => ./sdk/anandfactory-sdk
+replace anf-station-sdk => ./sdk/anf-station-sdk
 
-replace github.com/basedhardware/anf-station-sdk => ./sdk/anf-station-sdk
+replace anandfactory/sdk => ./sdk/anandfactory-sdk

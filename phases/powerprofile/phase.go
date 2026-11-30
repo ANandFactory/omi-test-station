@@ -39,8 +39,10 @@ func (p *powerProfilePhase) Info() station.PhaseInfo {
 			AudioOutput:   station.Required,
 			PowerProfiler: station.Required,
 		},
-		AppHex: appHex,
-		NetHex: netHex,
+		FirmwareImages: map[string][]byte{
+			"app": appHex,
+			"net": netHex,
+		},
 		EmbeddedFiles: map[string][]byte{
 			"firmware/merged.hex":        appHex,
 			"firmware/merged_CPUNET.hex": netHex,
@@ -259,7 +261,7 @@ func flashNode(st *ppState) *station.TestNode {
 				})
 				return
 			}
-			r, _ := st.ctx.Flash(appHex, netHex)
+			r, _ := st.ctx.Flash(map[string][]byte{"app": appHex, "net": netHex})
 			r.Group = "Setup"
 			r.DurationMs = int(time.Since(t0).Milliseconds())
 			nc.AddResult(r)

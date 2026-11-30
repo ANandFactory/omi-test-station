@@ -7,7 +7,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"math"
 )
+
+func round1(v float64) float64 { return math.Round(v*10) / 10 }
+func round2(v float64) float64 { return math.Round(v*100) / 100 }
 
 // BLE NUS (Nordic UART Service) UUIDs
 const (
@@ -28,13 +33,13 @@ type BLEMfgSuiteConfig struct {
 }
 
 type BLEMfgResult struct {
-	Test       string  `json:"test"`
-	Verdict    string  `json:"verdict"`
-	ReadKbps   float64 `json:"read_kbps,omitempty"`
-	WriteKbps  float64 `json:"write_kbps,omitempty"`
-	PERPct     float64 `json:"per_pct,omitempty"`
-	DurationS  float64 `json:"duration_s,omitempty"`
-	Detail     string  `json:"detail,omitempty"`
+	Test      string  `json:"test"`
+	Verdict   string  `json:"verdict"`
+	ReadKbps  float64 `json:"read_kbps,omitempty"`
+	WriteKbps float64 `json:"write_kbps,omitempty"`
+	PERPct    float64 `json:"per_pct,omitempty"`
+	DurationS float64 `json:"duration_s,omitempty"`
+	Detail    string  `json:"detail,omitempty"`
 }
 
 // RunBLEMfgSuite runs the complete BLE manufacturing test suite.

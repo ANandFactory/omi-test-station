@@ -44,8 +44,8 @@ func (p *systemPhase) Info() station.PhaseInfo {
 			AudioOutput:   station.Required,
 			Camera:        station.Optional,
 		},
-		CausesAPROTECT: true,
-		EmbeddedFiles:  files,
+		CausesDebugLock: true,
+		EmbeddedFiles:   files,
 	}
 }
 

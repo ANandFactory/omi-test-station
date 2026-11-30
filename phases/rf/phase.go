@@ -34,8 +34,10 @@ func (p *rfPhase) Info() station.PhaseInfo {
 			UART:          station.Required,
 			BLE:           station.Required,
 		},
-		AppHex: appHex,
-		NetHex: netHex,
+		FirmwareImages: map[string][]byte{
+			"app": appHex,
+			"net": netHex,
+		},
 		EmbeddedFiles: map[string][]byte{
 			"firmware/merged.hex":        appHex,
 			"firmware/merged_CPUNET.hex": netHex,
@@ -99,7 +101,7 @@ func (st *rfState) buildTree() *station.TestNode {
 				ID:   "flash",
 				Name: "Flash",
 				Run: func(nc *station.NodeCtx) {
-					r, err := st.ctx.Flash(st.info.AppHex, st.info.NetHex)
+					r, err := st.ctx.Flash(st.info.FirmwareImages)
 					nc.AddResult(r)
 					if err != nil {
 						return

@@ -1,7 +1,6 @@
 package station
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -12,7 +11,7 @@ func CmdGuide() {
 	if bin == "" {
 		bin = "omi-fct"
 	}
-	info := getPhaseInfo()
+	info := GetPhaseInfo()
 
 	fmt.Printf("%s %s — STATION GUIDE\n\n", bin, VersionString())
 
@@ -27,9 +26,9 @@ func CmdGuide() {
 
 	// What this binary does
 	fmt.Println("WHAT THIS BINARY DOES")
-	if len(registeredPhases) > 1 {
+	if len(GetRegisteredPhases()) > 1 {
 		var names []string
-		for _, p := range registeredPhases {
+		for _, p := range GetRegisteredPhases() {
 			names = append(names, p.Info().FullName)
 		}
 		fmt.Printf("  %s\n", strings.Join(names, " → "))
@@ -187,60 +186,4 @@ func guideOptionalList(caps Capabilities) []string {
 	return out
 }
 
-func PrintInfo() {
-	phase := ActivePhase()
-	bm := GetBuildManifest()
-	fmt.Printf("%s — %s\n", ProgramVersionString(), phase.FullName)
-	fmt.Printf("Station: %s\n\n", StationVersionString())
-
-	if StationID != "" {
-		fmt.Println("Station (burned at build time):")
-		fmt.Printf("  ID:       %s\n", bm.StationID)
-		fmt.Printf("  Location: %s\n", bm.Location)
-		fmt.Printf("  Operator: %s\n", bm.Operator)
-		fmt.Printf("  Phase:    %s\n", bm.Phase)
-	} else {
-		fmt.Println("Station: (NOT SET — binary built without station identity)")
-	}
-
-	fmt.Println()
-	fmt.Println("Firmware (embedded):")
-	if gv := GoldenFirmwareVersion(); gv != "" {
-		fmt.Printf("  Golden:  v%s (from %s)\n", gv, goldenManifest.Source)
-	}
-	if bm.FWAppSHA256 != "" {
-		fmt.Printf("  APP hex: sha256:%s\n", bm.FWAppSHA256[:16]+"...")
-		fmt.Printf("  NET hex: sha256:%s\n", bm.FWNetSHA256[:16]+"...")
-	} else {
-		fmt.Println("  (hashes not set — dev build)")
-	}
-
-	fmt.Println()
-	fmt.Println("Security:")
-	if bm.PublicKey != "" {
-		fmt.Printf("  Encryption: age (X25519)\n")
-		pk := bm.PublicKey
-		if len(pk) > 20 {
-			pk = pk[:20] + "..."
-		}
-		fmt.Printf("  Public key: %s\n", pk)
-	} else {
-		fmt.Println("  Encryption: (no age key — results will NOT be encrypted)")
-	}
-	if IsPlatformMode() {
-		fmt.Printf("  Platform:   %s\n", EffectiveBaseURL())
-		fmt.Printf("  Auth token: %s...%s\n", ANFToken[:8], ANFToken[len(ANFToken)-4:])
-	}
-
-	fmt.Println()
-	fmt.Println("JSON:")
-	j, _ := json.MarshalIndent(bm, "  ", "  ")
-	fmt.Printf("  %s\n", string(j))
-}
-
-func VersionString() string {
-	if Version != "" {
-		return "v" + strings.TrimPrefix(Version, "v")
-	}
-	return "dev"
-}
+// PrintInfo and VersionString are provided by the SDK via dot-import.

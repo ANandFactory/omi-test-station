@@ -3,6 +3,8 @@ package station
 import (
 	"fmt"
 	"time"
+
+	"anf-station-sdk/nrf"
 )
 
 func PreflightProvisioningFor(jlinkSerial string) error {
@@ -18,7 +20,7 @@ func PreflightProvisioningFor(jlinkSerial string) error {
 	fmt.Println("=== Preflight ===")
 	fmt.Printf("  [OK]   J-Link probe — %s\n", jlinkSerial)
 
-	id := NewJLinkDUTIdentifier(jlinkSerial)
+	id := nrf.NewJLinkDUTIdentifier(jlinkSerial)
 	identity, err := ResolveIdentity(id, "", "")
 	RunNrfjprog("--reset", "-f", "NRF53", "--snr", jlinkSerial)
 	KillJLink()
@@ -32,9 +34,9 @@ func PreflightProvisioningFor(jlinkSerial string) error {
 		}
 		fmt.Printf("  [FAIL] Device provisioned — not found%s\n", uidInfo)
 		fmt.Println()
-		return fmt.Errorf("device must be provisioned before running this phase\n\n"+
-			"  The device has no serial in UICR, local cache, or platform.\n\n"+
-			"  Run:  ./omi-provision run\n"+
+		return fmt.Errorf("device must be provisioned before running this phase\n\n" +
+			"  The device has no serial in UICR, local cache, or platform.\n\n" +
+			"  Run:  ./omi-provision run\n" +
 			"  Then re-run this phase.")
 	}
 

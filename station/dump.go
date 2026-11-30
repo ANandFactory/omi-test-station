@@ -24,10 +24,10 @@ type EmbeddedAsset struct {
 
 func collectEmbeddedAssets() []EmbeddedAsset {
 	var assets []EmbeddedAsset
-	multiPhase := len(registeredPhases) > 1
+	multiPhase := len(GetRegisteredPhases()) > 1
 
 	// Phase-level embedded files — read directly from PhaseInfo.EmbeddedFiles
-	for _, p := range registeredPhases {
+	for _, p := range GetRegisteredPhases() {
 		info := p.Info()
 		for path, data := range info.EmbeddedFiles {
 			if len(data) == 0 {
@@ -42,17 +42,17 @@ func collectEmbeddedAssets() []EmbeddedAsset {
 	}
 
 	// Station-level embedded files — shared across all binaries
-	if len(embeddedSpeechWAV) > 0 {
-		assets = append(assets, EmbeddedAsset{Path: "audio/conv_speech_10s.wav", Data: embeddedSpeechWAV})
+	if wav := GetEmbeddedSpeechWAV(); len(wav) > 0 {
+		assets = append(assets, EmbeddedAsset{Path: "audio/conv_speech_10s.wav", Data: wav})
 	}
-	if len(embeddedAADWakeTone) > 0 {
-		assets = append(assets, EmbeddedAsset{Path: "audio/aad_wake_tone.wav", Data: embeddedAADWakeTone})
+	if wake := GetEmbeddedAADWakeTone(); len(wake) > 0 {
+		assets = append(assets, EmbeddedAsset{Path: "audio/aad_wake_tone.wav", Data: wake})
 	}
-	if len(companionAPK) > 0 {
-		assets = append(assets, EmbeddedAsset{Path: "companion/anf-instrument.apk", Data: companionAPK})
+	if apk := GetCompanionAPK(); len(apk) > 0 {
+		assets = append(assets, EmbeddedAsset{Path: "companion/anf-instrument.apk", Data: apk})
 	}
-	if configExample != "" {
-		assets = append(assets, EmbeddedAsset{Path: "config.yaml.example", Data: []byte(configExample)})
+	if cfg := GetConfigExample(); cfg != "" {
+		assets = append(assets, EmbeddedAsset{Path: "config.yaml.example", Data: []byte(cfg)})
 	}
 
 	sort.Slice(assets, func(i, j int) bool { return assets[i].Path < assets[j].Path })
@@ -236,7 +236,7 @@ func downloadArtifact(url, token, outputDir, filename string) (string, error) {
 		headers["Authorization"] = "Bearer " + token
 	}
 
-	resp, err := httpDoWithRetry("GET", url, nil, headers, 300*time.Second)
+	resp, err := HttpDoWithRetry("GET", url, nil, headers, 300*time.Second)
 	if err != nil {
 		return "", fmt.Errorf("download failed: %w", err)
 	}
@@ -375,7 +375,7 @@ func CmdReleases(args []string) error {
 		headers["Authorization"] = "Bearer " + tok
 	}
 
-	resp, err := httpDoWithRetry("GET", endpoint, nil, headers, 30*time.Second)
+	resp, err := HttpDoWithRetry("GET", endpoint, nil, headers, 30*time.Second)
 	if err != nil {
 		return fmt.Errorf("request failed: %w", err)
 	}

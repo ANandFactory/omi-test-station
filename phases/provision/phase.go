@@ -26,7 +26,7 @@ func (p *provisionPhase) Info() station.PhaseInfo {
 			Programmer:    station.Required,
 			DUTIdentifier: station.Required,
 		},
-		RequiresEraseAll: true,
+		RequiresFullErase: true,
 	}
 }
 

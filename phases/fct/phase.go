@@ -36,8 +36,10 @@ func (p *fctPhase) Info() station.PhaseInfo {
 			DUTIdentifier: station.Required,
 			UART:          station.Required,
 		},
-		AppHex: appHex,
-		NetHex: netHex,
+		FirmwareImages: map[string][]byte{
+			"app": appHex,
+			"net": netHex,
+		},
 		EmbeddedFiles: map[string][]byte{
 			"firmware/merged.hex":        appHex,
 			"firmware/merged_CPUNET.hex": netHex,
@@ -102,7 +104,7 @@ func (st *fctState) buildTree() *station.TestNode {
 				ID:   "flash",
 				Name: "Flash",
 				Run: func(nc *station.NodeCtx) {
-					r, err := st.ctx.Flash(st.info.AppHex, st.info.NetHex)
+					r, err := st.ctx.Flash(st.info.FirmwareImages)
 					nc.AddResult(r)
 					if err != nil {
 						return
@@ -121,7 +123,7 @@ func (st *fctState) buildTree() *station.TestNode {
 						nc.AddResult(station.SetupResult("uart", "FAIL", err.Error(), 0))
 						return
 					}
-					st.ctx.WaitForUARTShell(10 * time.Second)
+					waitForUARTShell(st.ctx, 10*time.Second)
 				},
 			},
 			{
@@ -291,4 +293,21 @@ func generateToneWAV(freqHz, durationSec, sampleRate int, amplitude float64) []b
 		binary.LittleEndian.PutUint16(buf[44+i*2:46+i*2], uint16(sample))
 	}
 	return buf
+}
+
+func waitForUARTShell(ctx *station.RunContext, maxWait time.Duration) {
+	if ctx.UARTPort == "" {
+		return
+	}
+	fmt.Printf("  Waiting for UART shell on %s...\n", ctx.UARTPort)
+	t0 := time.Now()
+	deadline := t0.Add(maxWait)
+	for time.Now().Before(deadline) {
+		if err := station.SendUARTCommand(ctx.UARTPort, ctx.Baud, "\r\n"); err == nil {
+			fmt.Printf("  UART shell ready (%.1fs)\n", time.Since(t0).Seconds())
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	fmt.Printf("  UART shell not ready after %s\n", maxWait)
 }

@@ -1,8 +1,5 @@
 package station
 
-// Shared TestNode builders for reuse across phases.
-// Each function returns a *TestNode that wraps existing test logic.
-
 // BLEConnectNode returns a group that scans, connects, and discovers GATT services.
 // Always runs (no tag) because BLE is required infrastructure for all subsequent tests.
 func BLEConnectNode(st *NativeSystemTest) *TestNode {
@@ -78,4 +75,3 @@ func LEDBlueNode(st *NativeSystemTest, baselinePath string) *TestNode {
 		},
 	}
 }
-

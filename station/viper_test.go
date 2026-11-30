@@ -16,7 +16,7 @@ type savedVars struct {
 	ANFToken, ANFPublicKey                      string
 	ANFProductID, ANFRevisionID                 string
 	ANFSTTProvider, ANFVisionProvider           string
-	CompVersion string
+	CompVersion                                 string
 }
 
 func saveVars() savedVars {
@@ -49,11 +49,17 @@ func restoreVars(s savedVars) {
 	ANFSTTProvider = s.ANFSTTProvider
 	ANFVisionProvider = s.ANFVisionProvider
 	CompanionVersion = s.CompVersion
+	SyncBuildVarsToSDK()
 }
 
 func resetViper() {
-	viper.Reset()
-	viperInitialized = false
+	ResetViperState()
+}
+
+func initViperAndSync() {
+	SyncBuildVarsToSDK()
+	InitViper()
+	SyncBuildVarsFromSDK()
 }
 
 func TestDefaultsWhenNoConfig(t *testing.T) {
@@ -67,7 +73,7 @@ func TestDefaultsWhenNoConfig(t *testing.T) {
 	os.Chdir(dir)
 	defer os.Chdir(origDir)
 
-	InitViper()
+	initViperAndSync()
 
 	if v := viper.GetInt("run.timeout"); v != 120 {
 		t.Errorf("timeout = %d, want 120", v)
@@ -122,7 +128,7 @@ run:
 	os.Chdir(dir)
 	defer os.Chdir(origDir)
 
-	InitViper()
+	initViperAndSync()
 
 	if v := viper.GetString("station.id"); v != "TEST-STATION" {
 		t.Errorf("station.id = %q, want %q", v, "TEST-STATION")
@@ -174,7 +180,7 @@ station:
 	os.Setenv("OMI_STATION_ID", "FROM-ENV")
 	defer os.Unsetenv("OMI_STATION_ID")
 
-	InitViper()
+	initViperAndSync()
 
 	if v := viper.GetString("station.id"); v != "FROM-ENV" {
 		t.Errorf("station.id = %q, want %q (env should override YAML)", v, "FROM-ENV")
@@ -195,7 +201,7 @@ func TestCLIOverridesEnv(t *testing.T) {
 	os.Setenv("OMI_TIMEOUT", "60")
 	defer os.Unsetenv("OMI_TIMEOUT")
 
-	InitViper()
+	initViperAndSync()
 
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 	fs.Int("timeout", 0, "timeout")
@@ -224,7 +230,7 @@ func TestNoConfigFileUsesDefaults(t *testing.T) {
 	os.Chdir(dir)
 	defer os.Chdir(origDir)
 
-	InitViper()
+	initViperAndSync()
 
 	if v := viper.GetString("station.id"); v != "" {
 		t.Errorf("station.id = %q, want empty (no config)", v)
@@ -253,7 +259,7 @@ func TestPlatformEnvOverridesLdflags(t *testing.T) {
 	os.Setenv("ANF_TOKEN", "env-token")
 	defer os.Unsetenv("ANF_TOKEN")
 
-	InitViper()
+	initViperAndSync()
 
 	if v := viper.GetString("platform.token"); v != "env-token" {
 		t.Errorf("platform.token = %q, want %q (env should override ldflag)", v, "env-token")
@@ -289,7 +295,7 @@ platform:
 	os.Chdir(dir)
 	defer os.Chdir(origDir)
 
-	InitViper()
+	initViperAndSync()
 
 	if ANFProgramID != "yaml-program-id" {
 		t.Errorf("ANFProgramID = %q, want %q (YAML should override ldflag)", ANFProgramID, "yaml-program-id")
@@ -368,7 +374,7 @@ instruments:
 	os.Chdir(dir)
 	defer os.Chdir(origDir)
 
-	InitViper()
+	initViperAndSync()
 
 	var cfg StationYAML
 	viper.Unmarshal(&cfg)

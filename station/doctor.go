@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"anf-station-sdk/nrf"
 )
 
 func CmdDoctor() {
@@ -159,7 +161,7 @@ func CmdDoctor() {
 	})
 
 	check("UART port", func() (string, int) {
-		probes, err := ListJLinksWithPorts()
+		probes, err := nrf.ListJLinksWithPorts()
 		if err == nil && len(probes) == 1 {
 			return fmt.Sprintf("%s (via J-Link %s)", probes[0].UARTPort, probes[0].Serial), 0
 		}
@@ -216,7 +218,7 @@ func CmdDoctor() {
 	PrintDetectedInstruments(detected)
 
 	// Capabilities readiness
-	if info := getPhaseInfo(); info != nil {
+	if info := GetPhaseInfo(); info != nil {
 		printCapabilitiesReadiness(info.Capabilities, detected)
 	}
 }

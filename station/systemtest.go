@@ -121,8 +121,6 @@ func ExtractEmbedFS(fsys embed.FS, prefix, destDir string) error {
 		return os.WriteFile(dest, data, 0644)
 	})
 }
-
-
 func FlashGoldenBase(workspace, runDir string, ctx *RunContext) error {
 	os.MkdirAll(runDir, 0755)
 
@@ -170,7 +168,11 @@ func FlashGoldenBase(workspace, runDir string, ctx *RunContext) error {
 	if ctx.PreserveState {
 		opts = FlashOpts{FullErase: false, PreserveState: true}
 	}
-	if err := prog.Flash(appHexPath, netHexPath, opts); err != nil {
+	images := []string{appHexPath}
+	if netHexPath != "" {
+		images = append(images, netHexPath)
+	}
+	if err := prog.Flash(images, opts); err != nil {
 		dur := int(time.Since(t0).Milliseconds())
 		WriteFlashResult(runDir, "golden_base", ver, "FAIL", err.Error(), dur)
 		return err
@@ -336,8 +338,6 @@ func WritePhaseResult(runDir, filename string, r TestResult) {
 	data, _ := json.MarshalIndent(result, "", "  ")
 	os.WriteFile(filepath.Join(runDir, filename), data, 0644)
 }
-
-
 func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) ([]TestResult, map[string]string, error) {
 	ver := ctx.FWVersion
 	if ver == "" {
@@ -543,7 +543,7 @@ func writeNativeResults(runDir string, results []TestResult, meta map[string]str
 func CheckSystemDeps() {
 	fmt.Println()
 	fmt.Println("BLE bridge:")
-	py := findPython()
+	py := FindPython()
 	if _, err := exec.LookPath(py); err != nil {
 		fmt.Println("  python: NOT FOUND — required for BLE bridge")
 		return

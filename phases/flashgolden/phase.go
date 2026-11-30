@@ -33,9 +33,11 @@ func (p *flashGoldenPhase) Info() station.PhaseInfo {
 			Programmer:    station.Required,
 			DUTIdentifier: station.Required,
 		},
-		AppHex:     appHex,
-		NetHex:     netHex,
-		GoldenJSON: goldenJSON,
+		FirmwareImages: map[string][]byte{
+			"app":         appHex,
+			"net":         netHex,
+			"golden.json": goldenJSON,
+		},
 		EmbeddedFiles: map[string][]byte{
 			"firmware/merged.hex":        appHex,
 			"firmware/merged_CPUNET.hex": netHex,
@@ -73,14 +75,14 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 				ID:   "golden_manifest",
 				Name: "Golden Manifest",
 				Run: func(nc *station.NodeCtx) {
-					station.SetFirmware(st.info.AppHex, st.info.NetHex)
-					fwSizeKB := len(st.info.AppHex)/1024 + len(st.info.NetHex)/1024
+					station.SetFirmware(st.info.AppHex(), st.info.NetHex())
+					fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
 					nc.AddResult(station.TestResult{
 						TestID: "golden_manifest", Verdict: "PASS",
 						Measured:   fwSizeKB,
 						LowerLimit: 1, UpperLimit: 2048,
 						Comparator: "GELE", Units: "KB", DurationMs: 0,
-						Detail: fmt.Sprintf("v%s, APP=%dKB NET=%dKB", station.GoldenFirmwareVersion(), len(st.info.AppHex)/1024, len(st.info.NetHex)/1024),
+						Detail: fmt.Sprintf("v%s, APP=%dKB NET=%dKB", station.GoldenFirmwareVersion(), len(st.info.AppHex())/1024, len(st.info.NetHex())/1024),
 					})
 				},
 			},
@@ -90,7 +92,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 				Run: func(nc *station.NodeCtx) {
 					fmt.Printf("Flashing golden production firmware...\n")
 					t0 := time.Now()
-					fwSizeKB := len(st.info.AppHex)/1024 + len(st.info.NetHex)/1024
+					fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
 					var flashErr error
 
 					if st.ctx.Instruments.Programmer != nil {
@@ -99,7 +101,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 						if !st.ctx.Pipeline && st.ctx.PreserveState {
 							opts = station.FlashOpts{PreserveState: true}
 						}
-						flashErr = station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex, st.info.NetHex, opts)
+						flashErr = station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
 					} else {
 						flashArgs := []string{"--preserve-uicr", "--no-recover"}
 						if st.ctx.ProbeSerial != "" {

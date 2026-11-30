@@ -73,25 +73,25 @@ var validTestGroups = map[string]bool{
 }
 
 type NativeSystemTest struct {
-	ctx          *RunContext
-	runDir       string
-	ble          BLEHost
-	conn         BLEConnection
-	audio        AudioOutput
-	camera       Camera
-	programmer   Programmer
-	deviceAddr   string
-	deviceName   string
-	fwVersion    string
-	bleakPlayer  *AudioPlayer
+	ctx                *RunContext
+	runDir             string
+	ble                BLEHost
+	conn               BLEConnection
+	audio              AudioOutput
+	camera             Camera
+	programmer         Programmer
+	deviceAddr         string
+	deviceName         string
+	fwVersion          string
+	bleakPlayer        *AudioPlayer
 	offlineReady       bool
 	offlinePreWriteSeq uint64
 	refText            string // transcribed reference speech for WER comparison
-	results      []TestResult
-	artifacts    []string
-	meta         map[string]string
-	nodeCtx      *NodeCtx
-	failed       bool
+	results            []TestResult
+	artifacts          []string
+	meta               map[string]string
+	nodeCtx            *NodeCtx
+	failed             bool
 }
 
 func (st *NativeSystemTest) addResult(r TestResult) {
@@ -189,7 +189,7 @@ func (st *NativeSystemTest) testBootLog(ctx *RunContext) {
 		return
 	}
 
-	lines, _, _, err := runPhaseTestDirect(ctx.UARTPort, ctx.Baud, 3, UARTConfig{}, nil)
+	lines, _, _, err := RunPhaseTestDirect(ctx.UARTPort, ctx.Baud, 3, UARTConfig{}, nil)
 	if err != nil || len(lines) == 0 {
 		r.Verdict = "SKIP"
 		r.Optional = true
@@ -376,7 +376,7 @@ func (st *NativeSystemTest) testBLEConnect() {
 					}
 				}
 			} else {
-				exec.Command("adb", "shell", "am", "force-stop", companionPackage).Run()
+				exec.Command("adb", "shell", "am", "force-stop", CompanionPackage).Run()
 				st.ble.Close()
 				time.Sleep(1 * time.Second)
 				if st.ctx.ProbeSerial != "" {
@@ -2028,7 +2028,7 @@ func disconnectCompanionBLE() {
 func bleakFallbackScan(jlinkSN string) *BLEDevice {
 	// Force-stop companion to release any GATT connection it holds.
 	// Do NOT toggle Android BLE — it breaks the companion's BluetoothAdapter.
-	exec.Command("adb", "shell", "am", "force-stop", companionPackage).Run()
+	exec.Command("adb", "shell", "am", "force-stop", CompanionPackage).Run()
 	time.Sleep(2 * time.Second)
 
 	if jlinkSN != "" {
@@ -2062,7 +2062,7 @@ func bleakFallbackScan(jlinkSN string) *BLEDevice {
 
 // restartCompanion relaunches the companion app and re-establishes ADB port forwarding.
 func restartCompanion() {
-	exec.Command("adb", "shell", "am", "start", "-n", companionActivity).Run()
+	exec.Command("adb", "shell", "am", "start", "-n", CompanionActivity).Run()
 	exec.Command("adb", "forward", "tcp:8585", "tcp:8585").Run()
 	time.Sleep(5 * time.Second)
 }

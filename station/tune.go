@@ -1,6 +1,7 @@
 package station
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -61,10 +62,10 @@ func CmdTune(phase Phase, args []string) {
 		os.Exit(1)
 	}
 
-	ctx := parseRunFlags(runArgs)
+	ctx := ParseRunFlags(runArgs)
 	ctx.NoUpload = true
 
-	if err := ctx.Instruments.OpenAll(bgCtx()); err != nil {
+	if err := ctx.Instruments.OpenAll(context.Background()); err != nil {
 		fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
 		os.Exit(1)
 	}
@@ -105,7 +106,7 @@ func CmdTune(phase Phase, args []string) {
 		fmt.Printf("  %dP/%dF/%dS\n\n", summary.Pass, summary.Fail, summary.Skip)
 
 		if ctx.RunDir != "" {
-			writeAndUploadResult(ctx, info, result)
+			WriteAndUploadResult(ctx, info, result)
 			runDirs = append(runDirs, ctx.RunDir)
 		}
 
