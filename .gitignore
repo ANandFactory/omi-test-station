@@ -14,6 +14,7 @@ runs/
 !cmd/*/embed/*.wav
 !cmd/*/embed/**/*.wav
 !phases/*/embed/**/*.wav
+!station/embed/**/*.wav
 !sdk/*/station/embed/**/*.wav
 
 # Firmware build artifacts (transient)
