@@ -90,7 +90,7 @@ func TestDefaultsWhenNoConfig(t *testing.T) {
 	if v := viper.GetBool("run.verbose"); !v {
 		t.Error("verbose = false, want true")
 	}
-	if v := viper.GetInt("instruments.uart.baud"); v != 230400 {
+	if v := viper.GetInt("instruments.baud"); v != 230400 {
 		t.Errorf("baud = %d, want 230400", v)
 	}
 }
@@ -104,23 +104,19 @@ func TestYAMLLoading(t *testing.T) {
 	dir := t.TempDir()
 	yamlContent := `
 station:
-  id: TEST-STATION
+  name: TEST-STATION
   location: test-lab
   operator: tester
 instruments:
   programmer: "jlink:12345"
   ble: "android:http"
   phone: "PHONE123"
-  uart:
-    baud: 115200
+  baud: 115200
 calibration:
   board_center_x: 500
   board_center_y: 300
   board_radius_px: 100
   camera_crop: 70
-run:
-  timeout: 60
-  dut_id: MY-DUT
 `
 	os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yamlContent), 0644)
 
@@ -130,8 +126,11 @@ run:
 
 	initViperAndSync()
 
-	if v := viper.GetString("station.id"); v != "TEST-STATION" {
-		t.Errorf("station.id = %q, want %q", v, "TEST-STATION")
+	if v := viper.GetString("station.name"); v != "TEST-STATION" {
+		t.Errorf("station.name = %q, want %q", v, "TEST-STATION")
+	}
+	if StationID != "TEST-STATION" {
+		t.Errorf("StationID = %q, want %q", StationID, "TEST-STATION")
 	}
 	if v := viper.GetString("instruments.programmer"); v != "jlink:12345" {
 		t.Errorf("instruments.programmer = %q, want %q", v, "jlink:12345")
@@ -139,7 +138,7 @@ run:
 	if v := viper.GetString("instruments.phone"); v != "PHONE123" {
 		t.Errorf("instruments.phone = %q, want %q", v, "PHONE123")
 	}
-	if v := viper.GetInt("instruments.uart.baud"); v != 115200 {
+	if v := viper.GetInt("instruments.baud"); v != 115200 {
 		t.Errorf("baud = %d, want 115200", v)
 	}
 	if v := viper.GetInt("calibration.board_center_x"); v != 500 {
@@ -148,13 +147,10 @@ run:
 	if v := viper.GetInt("calibration.camera_crop"); v != 70 {
 		t.Errorf("camera_crop = %d, want 70", v)
 	}
-	if v := viper.GetInt("run.timeout"); v != 60 {
-		t.Errorf("timeout = %d, want 60", v)
+	// Run defaults still work (from viper defaults, not YAML)
+	if v := viper.GetInt("run.timeout"); v != 120 {
+		t.Errorf("timeout = %d, want 120 (default)", v)
 	}
-	if v := viper.GetString("run.dut_id"); v != "MY-DUT" {
-		t.Errorf("dut_id = %q, want %q", v, "MY-DUT")
-	}
-	// Unset values should get defaults
 	if v := viper.GetBool("run.verbose"); !v {
 		t.Error("verbose should default to true")
 	}
@@ -169,7 +165,7 @@ func TestEnvOverridesYAML(t *testing.T) {
 	dir := t.TempDir()
 	yamlContent := `
 station:
-  id: FROM-YAML
+  name: FROM-YAML
 `
 	os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yamlContent), 0644)
 
@@ -182,8 +178,11 @@ station:
 
 	initViperAndSync()
 
-	if v := viper.GetString("station.id"); v != "FROM-ENV" {
-		t.Errorf("station.id = %q, want %q (env should override YAML)", v, "FROM-ENV")
+	if v := viper.GetString("station.name"); v != "FROM-ENV" {
+		t.Errorf("station.name = %q, want %q (env should override YAML)", v, "FROM-ENV")
+	}
+	if StationID != "FROM-ENV" {
+		t.Errorf("StationID = %q, want %q", StationID, "FROM-ENV")
 	}
 }
 
@@ -232,8 +231,8 @@ func TestNoConfigFileUsesDefaults(t *testing.T) {
 
 	initViperAndSync()
 
-	if v := viper.GetString("station.id"); v != "" {
-		t.Errorf("station.id = %q, want empty (no config)", v)
+	if v := viper.GetString("station.name"); v != "" {
+		t.Errorf("station.name = %q, want empty (no config)", v)
 	}
 	if v := viper.GetInt("run.timeout"); v != 120 {
 		t.Errorf("timeout = %d, want 120 (default)", v)
@@ -246,7 +245,6 @@ func TestPlatformEnvOverridesLdflags(t *testing.T) {
 	resetViper()
 	defer resetViper()
 
-	// Simulate ldflags setting a token at build time
 	ANFToken = "build-time-token"
 	ANFBaseURL = "https://build.example.com"
 
@@ -255,39 +253,36 @@ func TestPlatformEnvOverridesLdflags(t *testing.T) {
 	os.Chdir(dir)
 	defer os.Chdir(origDir)
 
-	// Env var should override ldflag
 	os.Setenv("ANF_TOKEN", "env-token")
 	defer os.Unsetenv("ANF_TOKEN")
 
 	initViperAndSync()
 
-	if v := viper.GetString("platform.token"); v != "env-token" {
-		t.Errorf("platform.token = %q, want %q (env should override ldflag)", v, "env-token")
+	if v := viper.GetString("station.token"); v != "env-token" {
+		t.Errorf("station.token = %q, want %q (env should override ldflag)", v, "env-token")
 	}
-	// ANFToken package var should be synced
 	if ANFToken != "env-token" {
 		t.Errorf("ANFToken = %q, want %q (SyncVarsFromViper should update)", ANFToken, "env-token")
 	}
-	// base_url not overridden — should keep ldflag value
 	if v := viper.GetString("platform.base_url"); v != "https://build.example.com" {
 		t.Errorf("platform.base_url = %q, want %q (ldflag default)", v, "https://build.example.com")
 	}
 }
 
-func TestPlatformYAMLOverridesLdflags(t *testing.T) {
+func TestStationYAMLOverridesLdflags(t *testing.T) {
 	sv := saveVars()
 	defer restoreVars(sv)
 	resetViper()
 	defer resetViper()
 
-	ANFProgramID = "ldflag-program-id"
 	ANFSTTProvider = "ldflag-stt"
+	ANFProductID = "ldflag-product"
 
 	dir := t.TempDir()
 	yamlContent := `
-platform:
-  program_id: yaml-program-id
-  stt_provider: yaml-stt
+station:
+  stt_service_id: yaml-stt
+  product_id: yaml-product
 `
 	os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yamlContent), 0644)
 
@@ -297,11 +292,11 @@ platform:
 
 	initViperAndSync()
 
-	if ANFProgramID != "yaml-program-id" {
-		t.Errorf("ANFProgramID = %q, want %q (YAML should override ldflag)", ANFProgramID, "yaml-program-id")
-	}
 	if ANFSTTProvider != "yaml-stt" {
 		t.Errorf("ANFSTTProvider = %q, want %q (YAML should override ldflag)", ANFSTTProvider, "yaml-stt")
+	}
+	if ANFProductID != "yaml-product" {
+		t.Errorf("ANFProductID = %q, want %q (YAML should override ldflag)", ANFProductID, "yaml-product")
 	}
 }
 
@@ -310,7 +305,7 @@ func TestCalibrationRoundTrip(t *testing.T) {
 	path := filepath.Join(dir, "config.yaml")
 
 	original := StationYAML{
-		Station: StationSection{ID: "RT-TEST", Location: "lab", Operator: "dev"},
+		Station: StationSection{Name: "RT-TEST", Location: "lab", Operator: "dev"},
 		Instruments: InstrumentsSection{
 			Programmer: "jlink:12345",
 			BLE:        "android:http",
@@ -324,7 +319,6 @@ func TestCalibrationRoundTrip(t *testing.T) {
 			CannyThreshold: 120,
 			AccumThreshold: 80,
 		},
-		Run: RunSection{Timeout: 90, DutID: "DUT-RT"},
 	}
 
 	if err := SaveConfigYAML(path, original); err != nil {
@@ -336,8 +330,8 @@ func TestCalibrationRoundTrip(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 
-	if loaded.Station.ID != original.Station.ID {
-		t.Errorf("station.id = %q, want %q", loaded.Station.ID, original.Station.ID)
+	if loaded.Station.Name != original.Station.Name {
+		t.Errorf("station.name = %q, want %q", loaded.Station.Name, original.Station.Name)
 	}
 	if loaded.Calibration.BoardCenterX != 1708 {
 		t.Errorf("board_center_x = %d, want 1708", loaded.Calibration.BoardCenterX)
@@ -347,9 +341,6 @@ func TestCalibrationRoundTrip(t *testing.T) {
 	}
 	if loaded.Calibration.ScaleMMPerPx != 0.053 {
 		t.Errorf("scale_mm_per_px = %f, want 0.053", loaded.Calibration.ScaleMMPerPx)
-	}
-	if loaded.Run.Timeout != 90 {
-		t.Errorf("timeout = %d, want 90", loaded.Run.Timeout)
 	}
 	if loaded.Instruments.Programmer != "jlink:12345" {
 		t.Errorf("programmer = %q, want %q", loaded.Instruments.Programmer, "jlink:12345")
@@ -376,33 +367,34 @@ instruments:
 
 	initViperAndSync()
 
-	var cfg StationYAML
-	viper.Unmarshal(&cfg)
-
-	if cfg.Instruments.Phone != "SERIAL123" {
-		t.Errorf("phone = %q, want SERIAL123", cfg.Instruments.Phone)
+	phone := viper.GetString("instruments.phone")
+	if phone != "SERIAL123" {
+		t.Errorf("phone = %q, want SERIAL123", phone)
 	}
 
-	// Simulate phone shorthand expansion
-	if cfg.Instruments.Phone != "" {
-		if cfg.Instruments.BLE == "" {
-			cfg.Instruments.BLE = "android:http"
+	ble := viper.GetString("instruments.ble")
+	speaker := viper.GetString("instruments.speaker")
+	camera := viper.GetString("instruments.camera")
+
+	if phone != "" {
+		if ble == "" {
+			ble = "android:http"
 		}
-		if cfg.Instruments.Speaker == "" {
-			cfg.Instruments.Speaker = "android:adb"
+		if speaker == "" {
+			speaker = "android:adb"
 		}
-		if cfg.Instruments.Camera == "" {
-			cfg.Instruments.Camera = "android:http"
+		if camera == "" {
+			camera = "android:http"
 		}
 	}
 
-	if cfg.Instruments.BLE != "android:http" {
-		t.Errorf("ble = %q, want android:http after phone shorthand", cfg.Instruments.BLE)
+	if ble != "android:http" {
+		t.Errorf("ble = %q, want android:http after phone shorthand", ble)
 	}
-	if cfg.Instruments.Speaker != "android:adb" {
-		t.Errorf("speaker = %q, want android:adb after phone shorthand", cfg.Instruments.Speaker)
+	if speaker != "android:adb" {
+		t.Errorf("speaker = %q, want android:adb after phone shorthand", speaker)
 	}
-	if cfg.Instruments.Camera != "android:http" {
-		t.Errorf("camera = %q, want android:http after phone shorthand", cfg.Instruments.Camera)
+	if camera != "android:http" {
+		t.Errorf("camera = %q, want android:http after phone shorthand", camera)
 	}
 }

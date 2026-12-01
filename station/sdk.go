@@ -12,6 +12,5 @@ func init() {
 		ShortName:    "Omi CV1",
 		EnvPrefix:    "OMI",
 		ConfigEnvVar: "OMI_CONFIG",
-		ConfigDir:    "omi-test-station",
 	})
 }

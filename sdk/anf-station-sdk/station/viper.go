@@ -4,7 +4,6 @@ import (
 	_ "embed"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/spf13/pflag"
@@ -13,62 +12,60 @@ import (
 )
 
 type StationYAML struct {
-	Station     StationSection     `mapstructure:"station"     yaml:"station"`
-	Instruments InstrumentsSection `mapstructure:"instruments" yaml:"instruments"`
-	Calibration CalibrationSection `mapstructure:"calibration" yaml:"calibration"`
-	Run         RunSection         `mapstructure:"run"         yaml:"run"`
-	Platform    PlatformSection    `mapstructure:"platform"    yaml:"platform"`
-	Build       BuildSection       `mapstructure:"build"       yaml:"build"`
-	Meta        map[string]string  `mapstructure:"meta"        yaml:"meta,omitempty"`
-}
-
-type PlatformSection struct {
-	Mode           string            `mapstructure:"mode"            yaml:"mode,omitempty"`
-	BaseURL        string            `mapstructure:"base_url"        yaml:"base_url,omitempty"`
-	ProgramID      string            `mapstructure:"program_id"      yaml:"program_id,omitempty"`
-	Token          string            `mapstructure:"token"            yaml:"token,omitempty"`
-	PublicKey      string            `mapstructure:"public_key"       yaml:"public_key,omitempty"`
-	ProductID      string            `mapstructure:"product_id"       yaml:"product_id,omitempty"`
-	RevisionID     string            `mapstructure:"revision_id"      yaml:"revision_id,omitempty"`
-	STTProvider    string            `mapstructure:"stt_provider"     yaml:"stt_provider,omitempty"`
-	VisionProvider string            `mapstructure:"vision_provider"  yaml:"vision_provider,omitempty"`
-	Programs       map[string]string `mapstructure:"programs"         yaml:"programs,omitempty"`
-	Stations       map[string]string `mapstructure:"stations"         yaml:"stations,omitempty"`
-	RepoURL        string            `mapstructure:"repo_url"         yaml:"repo_url,omitempty"`
-	RepoRef        string            `mapstructure:"repo_ref"         yaml:"repo_ref,omitempty"`
-}
-
-type BuildSection struct {
-	GitSHA           string            `mapstructure:"git_sha"            yaml:"git_sha,omitempty"`
-	AppHash          string            `mapstructure:"app_hash"           yaml:"app_hash,omitempty"`
-	NetHash          string            `mapstructure:"net_hash"           yaml:"net_hash,omitempty"`
-	Version          string            `mapstructure:"version"            yaml:"version,omitempty"`
-	CompanionVersion string            `mapstructure:"companion_version"  yaml:"companion_version,omitempty"`
-	CompanionAPKHash string            `mapstructure:"companion_apk_hash" yaml:"companion_apk_hash,omitempty"`
-	Phases           map[string]string `mapstructure:"phases"             yaml:"phases,omitempty"`
+	Station     StationSection          `mapstructure:"station"     yaml:"station"`
+	Instruments InstrumentsSection      `mapstructure:"instruments" yaml:"instruments"`
+	Calibration CalibrationSection      `mapstructure:"calibration" yaml:"calibration"`
+	Programs    map[string]ProgramEntry `mapstructure:"programs"    yaml:"programs,omitempty"`
+	Meta        map[string]string       `mapstructure:"meta"        yaml:"meta,omitempty"`
 }
 
 type StationSection struct {
-	ID       string `mapstructure:"id"       yaml:"id"`
-	Location string `mapstructure:"location" yaml:"location"`
-	Operator string `mapstructure:"operator" yaml:"operator"`
+	Name            string `mapstructure:"name"              yaml:"name"`
+	ID              string `mapstructure:"id"                yaml:"id,omitempty"`
+	Location        string `mapstructure:"location"          yaml:"location"`
+	Operator        string `mapstructure:"operator"          yaml:"operator"`
+	BoardRevision   string `mapstructure:"board_revision"    yaml:"board_revision,omitempty"`
+	Token           string `mapstructure:"token"             yaml:"token,omitempty"`
+	ProductID       string `mapstructure:"product_id"        yaml:"product_id,omitempty"`
+	RevisionID      string `mapstructure:"revision_id"       yaml:"revision_id,omitempty"`
+	STTServiceID    string `mapstructure:"stt_service_id"    yaml:"stt_service_id,omitempty"`
+	VisionServiceID string `mapstructure:"vision_service_id" yaml:"vision_service_id,omitempty"`
 }
 
 type InstrumentsSection struct {
-	Programmer string      `mapstructure:"programmer" yaml:"programmer,omitempty"`
-	BLE        string      `mapstructure:"ble"        yaml:"ble,omitempty"`
-	Camera     string      `mapstructure:"camera"     yaml:"camera,omitempty"`
-	Speaker    string      `mapstructure:"speaker"    yaml:"speaker,omitempty"`
-	Phone      string      `mapstructure:"phone"      yaml:"phone,omitempty"`
-	Power      string      `mapstructure:"power"      yaml:"power,omitempty"`
-	UART       UARTSection `mapstructure:"uart"       yaml:"uart,omitempty"`
+	Programmer string `mapstructure:"programmer" yaml:"programmer,omitempty"`
+	BLE        string `mapstructure:"ble"        yaml:"ble,omitempty"`
+	Camera     string `mapstructure:"camera"     yaml:"camera,omitempty"`
+	Speaker    string `mapstructure:"speaker"    yaml:"speaker,omitempty"`
+	Phone      string `mapstructure:"phone"      yaml:"phone,omitempty"`
+	Power      string `mapstructure:"power"      yaml:"power,omitempty"`
+	UART       string `mapstructure:"uart"       yaml:"uart,omitempty"`
+	Baud       int    `mapstructure:"baud"       yaml:"baud,omitempty"`
 }
 
-type UARTSection struct {
-	Port string `mapstructure:"port" yaml:"port,omitempty"`
-	Baud int    `mapstructure:"baud" yaml:"baud,omitempty"`
+type ProgramEntry struct {
+	ID      string `mapstructure:"id"      yaml:"id"`
+	Version string `mapstructure:"version" yaml:"version"`
 }
 
+// PlatformSection holds build-time-only platform values (ldflags/env, not in config.yaml).
+type PlatformSection struct {
+	Mode      string `mapstructure:"mode"       yaml:"mode,omitempty"`
+	BaseURL   string `mapstructure:"base_url"   yaml:"base_url,omitempty"`
+	ProgramID string `mapstructure:"program_id" yaml:"program_id,omitempty"`
+	PublicKey string `mapstructure:"public_key"  yaml:"public_key,omitempty"`
+}
+
+// BuildSection holds build-time-only metadata (ldflags, not in config.yaml).
+type BuildSection struct {
+	GitSHA           string `mapstructure:"git_sha"            yaml:"git_sha,omitempty"`
+	AppHash          string `mapstructure:"app_hash"           yaml:"app_hash,omitempty"`
+	NetHash          string `mapstructure:"net_hash"           yaml:"net_hash,omitempty"`
+	Version          string `mapstructure:"version"            yaml:"version,omitempty"`
+	CompanionVersion string `mapstructure:"companion_version"  yaml:"companion_version,omitempty"`
+}
+
+// RunSection holds runtime defaults (viper defaults + CLI flags, not in config.yaml).
 type CalibrationSection struct {
 	BoardCenterX   int     `mapstructure:"board_center_x"  yaml:"board_center_x,omitempty"`
 	BoardCenterY   int     `mapstructure:"board_center_y"  yaml:"board_center_y,omitempty"`
@@ -109,18 +106,23 @@ func InitViper() {
 
 	prefix := productEnvPrefix()
 	configEnv := productConfigEnvVar()
-	configDir := productConfigDir()
 
 	viper.SetDefault("run.timeout", 120)
 	viper.SetDefault("run.output", "runs")
 	viper.SetDefault("run.dut_id", "DUT001")
 	viper.SetDefault("run.board", productShortName())
 	viper.SetDefault("run.verbose", true)
-	viper.SetDefault("instruments.uart.baud", 230400)
+	viper.SetDefault("instruments.baud", 230400)
+	viper.SetDefault("platform.base_url", "https://platform.anandfactory.com")
 
-	setNonEmpty("station.id", StationID)
+	setNonEmpty("station.name", StationID)
 	setNonEmpty("station.location", StationLocation)
 	setNonEmpty("station.operator", StationOperator)
+	setNonEmpty("station.token", ANFToken)
+	setNonEmpty("station.product_id", ANFProductID)
+	setNonEmpty("station.revision_id", ANFRevisionID)
+	setNonEmpty("station.stt_service_id", ANFSTTProvider)
+	setNonEmpty("station.vision_service_id", ANFVisionProvider)
 	setNonEmpty("build.git_sha", GitSHA)
 	setNonEmpty("build.app_hash", AppHash)
 	setNonEmpty("build.net_hash", NetHash)
@@ -129,48 +131,43 @@ func InitViper() {
 	setNonEmpty("platform.mode", BuildMode)
 	setNonEmpty("platform.base_url", ANFBaseURL)
 	setNonEmpty("platform.program_id", ANFProgramID)
-	setNonEmpty("platform.token", ANFToken)
 	setNonEmpty("platform.public_key", ANFPublicKey)
-	setNonEmpty("platform.product_id", ANFProductID)
-	setNonEmpty("platform.revision_id", ANFRevisionID)
-	setNonEmpty("platform.stt_provider", ANFSTTProvider)
-	setNonEmpty("platform.vision_provider", ANFVisionProvider)
 
-	configPaths := []string{}
-	if p := os.Getenv(configEnv); p != "" {
-		configPaths = append(configPaths, p)
-	}
-	configPaths = append(configPaths, "config.yaml")
-	if cfgDir, err := os.UserConfigDir(); err == nil {
-		configPaths = append(configPaths, filepath.Join(cfgDir, configDir, "config.yaml"))
-	}
+	// Config: $OMI_CONFIG or ./config.yaml — single file, everything in one place.
 	loadedConfig = ""
-	for _, cp := range configPaths {
-		if _, err := os.Stat(cp); err == nil {
-			viper.SetConfigFile(cp)
-			if err := viper.ReadInConfig(); err != nil {
-				fmt.Fprintf(os.Stderr, "WARNING: config file error: %v\n", err)
-			} else {
-				loadedConfig = cp
-			}
-			break
+	configPath := "config.yaml"
+	if p := os.Getenv(configEnv); p != "" {
+		configPath = p
+	}
+	if _, err := os.Stat(configPath); err == nil {
+		viper.SetConfigFile(configPath)
+		if err := viper.ReadInConfig(); err != nil {
+			fmt.Fprintf(os.Stderr, "WARNING: config file error: %v\n", err)
+		} else {
+			loadedConfig = configPath
 		}
 	}
-	configSearchPaths = configPaths
+	configSearchPaths = []string{configPath}
 
 	viper.SetEnvPrefix(prefix)
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	viper.AutomaticEnv()
 
-	viper.BindEnv("station.id", prefix+"_STATION_ID")
+	viper.BindEnv("station.name", prefix+"_STATION_ID")
 	viper.BindEnv("station.location", prefix+"_STATION_LOCATION")
 	viper.BindEnv("station.operator", prefix+"_OPERATOR")
+	viper.BindEnv("station.token", "ANF_TOKEN")
+	viper.BindEnv("station.product_id", "ANF_PRODUCT_ID")
+	viper.BindEnv("station.revision_id", "ANF_REVISION_ID")
+	viper.BindEnv("station.stt_service_id", "ANF_STT_PROVIDER")
+	viper.BindEnv("station.vision_service_id", "ANF_VISION_PROVIDER")
 	viper.BindEnv("instruments.programmer", prefix+"_PROGRAMMER")
 	viper.BindEnv("instruments.ble", prefix+"_BLE")
 	viper.BindEnv("instruments.camera", prefix+"_CAMERA")
 	viper.BindEnv("instruments.speaker", prefix+"_SPEAKER")
 	viper.BindEnv("instruments.phone", prefix+"_PHONE")
-	viper.BindEnv("instruments.uart.baud", prefix+"_UART_BAUD")
+	viper.BindEnv("instruments.uart", prefix+"_UART_PORT")
+	viper.BindEnv("instruments.baud", prefix+"_UART_BAUD")
 	viper.BindEnv("calibration.camera_crop", prefix+"_CAMERA_CROP")
 	viper.BindEnv("run.timeout", prefix+"_TIMEOUT")
 	viper.BindEnv("run.dut_id", prefix+"_DUT_ID")
@@ -179,16 +176,10 @@ func InitViper() {
 	viper.BindEnv("run.no_upload", prefix+"_NO_UPLOAD")
 	viper.BindEnv("run.no_encrypt", prefix+"_NO_ENCRYPT")
 	viper.BindEnv("run.verbose", prefix+"_VERBOSE")
-
 	viper.BindEnv("platform.mode", "BUILD_MODE")
 	viper.BindEnv("platform.base_url", "ANF_BASE_URL")
 	viper.BindEnv("platform.program_id", "ANF_PROGRAM_ID")
-	viper.BindEnv("platform.token", "ANF_TOKEN")
 	viper.BindEnv("platform.public_key", "ANF_PUBLIC_KEY")
-	viper.BindEnv("platform.product_id", "ANF_PRODUCT_ID")
-	viper.BindEnv("platform.revision_id", "ANF_REVISION_ID")
-	viper.BindEnv("platform.stt_provider", "ANF_STT_PROVIDER")
-	viper.BindEnv("platform.vision_provider", "ANF_VISION_PROVIDER")
 
 	SyncVarsFromViper()
 }
@@ -200,12 +191,15 @@ func setNonEmpty(key, val string) {
 }
 
 func SyncVarsFromViper() {
-	StationID = viper.GetString("station.id")
+	StationID = viper.GetString("station.name")
 	StationLocation = viper.GetString("station.location")
 	StationOperator = viper.GetString("station.operator")
-	if v := viper.GetString("station.platform_id"); v != "" {
-		ANFStationUUID = v
-	}
+	ANFStationUUID = viper.GetString("station.id")
+	ANFToken = viper.GetString("station.token")
+	ANFProductID = viper.GetString("station.product_id")
+	ANFRevisionID = viper.GetString("station.revision_id")
+	ANFSTTProvider = viper.GetString("station.stt_service_id")
+	ANFVisionProvider = viper.GetString("station.vision_service_id")
 	GitSHA = viper.GetString("build.git_sha")
 	AppHash = viper.GetString("build.app_hash")
 	NetHash = viper.GetString("build.net_hash")
@@ -214,12 +208,7 @@ func SyncVarsFromViper() {
 	BuildMode = viper.GetString("platform.mode")
 	ANFBaseURL = viper.GetString("platform.base_url")
 	ANFProgramID = viper.GetString("platform.program_id")
-	ANFToken = viper.GetString("platform.token")
 	ANFPublicKey = viper.GetString("platform.public_key")
-	ANFProductID = viper.GetString("platform.product_id")
-	ANFRevisionID = viper.GetString("platform.revision_id")
-	ANFSTTProvider = viper.GetString("platform.stt_provider")
-	ANFVisionProvider = viper.GetString("platform.vision_provider")
 }
 
 func ConfigToRunContext(fs *pflag.FlagSet) *RunContext {
@@ -244,19 +233,19 @@ func ConfigToRunContext(fs *pflag.FlagSet) *RunContext {
 	}
 
 	ctx := &RunContext{
-		Baud:           cfg.Instruments.UART.Baud,
-		Timeout:        cfg.Run.Timeout,
-		DutID:          cfg.Run.DutID,
-		Board:          cfg.Run.Board,
-		OutputDir:      cfg.Run.Output,
-		NoFlash:        cfg.Run.NoFlash,
-		NoUpload:       cfg.Run.NoUpload,
-		NoEncrypt:      cfg.Run.NoEncrypt,
-		PreserveState:  cfg.Run.PreserveState,
-		ContinueOnFail: cfg.Run.ContinueOnFail,
-		FWVersion:      cfg.Run.FWVersion,
-		ServerURL:      cfg.Run.ServerURL,
-		Verbose:        cfg.Run.Verbose,
+		Baud:           cfg.Instruments.Baud,
+		Timeout:        viper.GetInt("run.timeout"),
+		DutID:          viper.GetString("run.dut_id"),
+		Board:          viper.GetString("run.board"),
+		OutputDir:      viper.GetString("run.output"),
+		NoFlash:        viper.GetBool("run.no_flash"),
+		NoUpload:       viper.GetBool("run.no_upload"),
+		NoEncrypt:      viper.GetBool("run.no_encrypt"),
+		PreserveState:  viper.GetBool("run.preserve_uicr"),
+		ContinueOnFail: viper.GetBool("run.continue_on_fail"),
+		FWVersion:      viper.GetString("run.fw_version"),
+		ServerURL:      viper.GetString("run.server"),
+		Verbose:        viper.GetBool("run.verbose"),
 		Meta:           map[string]string{},
 	}
 
@@ -292,18 +281,12 @@ func buildInstrumentsFromConfig(cfg StationYAML) (*InstrumentSet, *VisionCalibra
 		Power:      ParseInstrumentSpec(cfg.Instruments.Power),
 	}
 
-	// Propagate explicit UART port to programmer address so platform setup
-	// (esp32Setup) uses it instead of auto-detecting the wrong port.
-	// Guard: only when programmer has no address AND no transport (truly unspecified),
-	// otherwise nRF's "jlink:SERIAL" transport gets overwritten with the UART path.
-	if cfg.Instruments.UART.Port != "" && flags.Programmer.Address == "" && flags.Programmer.Transport == "" {
-		flags.Programmer.Address = cfg.Instruments.UART.Port
+	if cfg.Instruments.UART != "" && flags.Programmer.Address == "" && flags.Programmer.Transport == "" {
+		flags.Programmer.Address = cfg.Instruments.UART
 	}
 
-	// Propagate explicit UART port to UART flags so nrfSetup uses
-	// it directly instead of resolving via J-Link ioreg.
-	if cfg.Instruments.UART.Port != "" && flags.UART.Backend == "" {
-		flags.UART.Backend = cfg.Instruments.UART.Port
+	if cfg.Instruments.UART != "" && flags.UART.Backend == "" {
+		flags.UART.Backend = cfg.Instruments.UART
 	}
 
 	if cfg.Instruments.Phone != "" {
@@ -314,7 +297,7 @@ func buildInstrumentsFromConfig(cfg StationYAML) (*InstrumentSet, *VisionCalibra
 	detected := DetectAllInstruments()
 	flags.AutoDetect(detected)
 
-	set, err := flags.BuildInstrumentSet(cfg.Instruments.UART.Baud)
+	set, err := flags.BuildInstrumentSet(cfg.Instruments.Baud)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
 		os.Exit(1)
@@ -356,62 +339,20 @@ func CmdConfig() {
 		return
 	}
 
-	target, err := UserConfigPath()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "no config found and cannot determine user config dir:", err)
-		os.Exit(1)
-	}
-
-	commented := commentOutYAML(configExample)
-	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
-		fmt.Fprintf(os.Stderr, "mkdir %s: %v\n", filepath.Dir(target), err)
-		os.Exit(1)
-	}
-	if err := os.WriteFile(target, []byte(commented), 0644); err != nil {
-		fmt.Fprintf(os.Stderr, "write %s: %v\n", target, err)
-		os.Exit(1)
-	}
-	fmt.Printf("created: %s\n\n", target)
-	fmt.Println("All settings are commented out (defaults). Uncomment and edit what you need.")
-	fmt.Print(commented)
+	fmt.Println("# no config.yaml found")
+	fmt.Println("# create one from the example:")
+	fmt.Println("#   cp config.yaml.example config.yaml")
+	fmt.Println()
+	fmt.Print(configExample)
 }
+
+func LoadedConfig() string { return loadedConfig }
 
 //go:embed embed/config.yaml.example
 var configExample string
 
 func GetConfigExample() string { return configExample }
 
-func commentOutYAML(s string) string {
-	lines := strings.Split(s, "\n")
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		lines[i] = "# " + line
-	}
-	return strings.Join(lines, "\n")
-}
-
-func UserConfigDir() (string, error) {
-	cfgDir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(cfgDir, productConfigDir())
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return "", err
-	}
-	return dir, nil
-}
-
-func UserConfigPath() (string, error) {
-	dir, err := UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "config.yaml"), nil
-}
 
 func SaveConfigYAML(path string, cfg StationYAML) error {
 	data, err := yaml.Marshal(cfg)

@@ -20,11 +20,7 @@ func CmdCalibrate(args []string) error {
 	fs := pflag.NewFlagSet("calibrate", pflag.ExitOnError)
 	camera := fs.String("camera", "", "Camera instrument (android:http, mac:<device>)")
 	phone := fs.String("phone", "", "Phone serial (shorthand for --camera android:http)")
-	defaultSave := ""
-	if p, err := UserConfigPath(); err == nil {
-		defaultSave = p
-	}
-	save := fs.String("save", defaultSave, "Save calibration to config file")
+	save := fs.String("save", "config.yaml", "Save calibration to config file")
 	fs.Parse(args)
 
 	var existingYAML *StationYAML

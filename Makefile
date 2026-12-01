@@ -6,7 +6,7 @@
 #      make dev PHASE=mfg                         Build + run + report (local)
 #
 #   2. Test via platform (release stays draft — manufacturers can't see it):
-#      make deploy PHASE=mfg VERSION=v3.0.30      Push → build → test → report
+#      make deploy PHASE=mfg                      Push → build → test → report
 #
 #   3. After verifying the report, publish to manufacturers:
 #      make promote PHASE=mfg                     Publish the draft release
@@ -33,29 +33,29 @@ else
 endif
 
 # Read per-phase version: $(call phase_ver,<phase>)
-phase_ver = $(shell python3 -c "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('build',{}).get('phases',{}).get('$(1)','dev'))" 2>/dev/null || echo "dev")
+phase_ver = $(shell python3 -c "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('programs',{}).get('$(1)',{}).get('version','dev'))" 2>/dev/null || echo "dev")
 
 # Companion app version + hash
-COMPANION_VERSION := $(shell python3 -c "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('build',{}).get('companion_version','dev'))" 2>/dev/null || echo "dev")
+COMPANION_VERSION := 1.3.0
 COMPANION_APK     := station/embed/companion/anf-instrument.apk
 COMPANION_HASH    := $(shell shasum -a 256 $(COMPANION_APK) 2>/dev/null | cut -d' ' -f1)
 
 # Read per-phase program ID: $(call program_id,<phase>)
-program_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('$(1)',''))" 2>/dev/null)
+program_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('programs',{}).get('$(1)',{}).get('id',''))" 2>/dev/null)
 
-# Read platform config: $(call platform,<field>)
-platform = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('$(1)',''))" 2>/dev/null)
-
-# Read station ID: $(call station_id,<name>)
-station_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('stations',{}).get('$(1)',''))" 2>/dev/null)
+# Read station config: $(call station_cfg,<field>)
+station_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('$(1)',''))" 2>/dev/null)
 
 # Station identity — injected at build time via -ldflags
 # Defaults enable zero-friction local dev: `make dev PHASE=fct` just works.
 # Override for production: make dev PHASE=fct STATION_ID=FCT-SZ-01 ...
-STATION_ID       ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('id','DEV'))" 2>/dev/null || echo "DEV")
-STATION_LOCATION ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('location','local'))" 2>/dev/null || echo "local")
-STATION_OPERATOR ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('operator','dev'))" 2>/dev/null || echo "dev")
-BOARD_REV        ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('board_rev',''))" 2>/dev/null)
+STATION_ID       ?= $(call station_cfg,name)
+STATION_ID       := $(or $(STATION_ID),DEV)
+STATION_LOCATION ?= $(call station_cfg,location)
+STATION_LOCATION := $(or $(STATION_LOCATION),local)
+STATION_OPERATOR ?= $(call station_cfg,operator)
+STATION_OPERATOR := $(or $(STATION_OPERATOR),dev)
+BOARD_REV        ?= $(call station_cfg,board_revision)
 HWREV_SUFFIX     := $(if $(BOARD_REV),-hwrev$(BOARD_REV),)
 BUILD_MODE       ?=
 ANF_BASE_URL           ?=
@@ -63,17 +63,17 @@ ANF_UPLOAD_URL         ?=
 ANF_TOKEN              ?=
 ANF_PUBLIC_KEY         ?=
 ANF_BUILD_TIME         ?=
-ANF_PRODUCT_ID         := $(or $(ANF_PRODUCT_ID),$(call platform,product_id))
+ANF_PRODUCT_ID         := $(or $(ANF_PRODUCT_ID),$(call station_cfg,product_id))
 ANF_PRODUCT_NAME       ?=
-ANF_REVISION_ID        := $(or $(ANF_REVISION_ID),$(call platform,revision_id))
+ANF_REVISION_ID        := $(or $(ANF_REVISION_ID),$(call station_cfg,revision_id))
 ANF_REVISION_NAME      ?=
 ANF_PROGRAM_ID         ?=
 ANF_PROGRAM_NAME       ?=
 ANF_PROGRAM_VERSION    ?=
 ANF_PROGRAM_RELEASE_ID ?=
-ANF_STT_PROVIDER    ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('stt_provider',''))" 2>/dev/null)
-ANF_VISION_PROVIDER ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('vision_provider',''))" 2>/dev/null)
-ANF_STATION_UUID    ?= $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('platform_id',''))" 2>/dev/null)
+ANF_STT_PROVIDER    ?= $(call station_cfg,stt_service_id)
+ANF_VISION_PROVIDER ?= $(call station_cfg,vision_service_id)
+ANF_STATION_UUID    ?= $(call station_cfg,id)
 
 # Platform mode: fail fast if required vars are missing
 ifeq ($(BUILD_MODE),platform)
@@ -134,7 +134,7 @@ help:
 	@echo ""
 	@echo "  make dev PHASE=fct                           Build + run + report (local)"
 	@echo "  make dev PHASE=fct NO_FLASH=1                Re-run without flashing"
-	@echo "  make deploy PHASE=fct VERSION=v3.0.41        Push → build → test (draft)"
+	@echo "  make deploy PHASE=fct                        Push → build → test (draft)"
 	@echo "  make promote PHASE=fct                       Publish draft to manufacturers"
 	@echo ""
 	@echo "  Phases: provision, fct, rf, acoustic, slt, system, flash-golden,"
@@ -199,18 +199,18 @@ dev: $(_BUILD)
 # deploy: push → draft release → platform build → download → test on hardware
 # Release stays DRAFT until you explicitly run `make promote`.
 #
-# DO:  commit + add phase to config.yaml (platform.programs + build.phases) before deploy
-# DO:  use a NEW version string each deploy — platform rejects duplicates
+# DO:  commit + add phase to config.yaml programs section (id + version) before deploy
+# DO:  bump version in config.yaml before each deploy — platform rejects duplicates
 # DO:  delete stale local tags first if push fails: git tag -d <tag>
-# DO:  resume mid-chain if a step fails: make _deploy-build PHASE=x VERSION=y
-# DON'T: reuse a VERSION that already exists — bump or delete the draft first
+# DO:  resume mid-chain if a step fails: make _deploy-build PHASE=x VERSION=vy.z.w
+# DON'T: reuse a version that already exists — bump or delete the draft first
 # DON'T: run promote before verifying the report from deploy
-# DON'T: use short git hashes — _deploy-release resolves the full 40-char hash from VPS
 deploy:
-	@test -n "$(PHASE)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
-	@test -n "$(VERSION)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
+	@test -n "$(PHASE)" || { echo "Usage: make deploy PHASE=fct"; exit 1; }
 	@pid=$(call program_id,$(PHASE)); \
-	test -n "$$pid" || { echo "ERROR: PHASE=$(PHASE) not in config.yaml platform.programs"; exit 1; }
+	test -n "$$pid" || { echo "ERROR: PHASE=$(PHASE) not in config.yaml programs"; exit 1; }
+	$(eval _VER := $(or $(VERSION),v$(call phase_ver,$(PHASE))))
+	@test "$(_VER)" != "vdev" || { echo "ERROR: no version for $(PHASE) in config.yaml"; exit 1; }
 	@if [ -n "$$(git status --porcelain 2>/dev/null)" ]; then \
 		echo "ERROR: uncommitted changes — commit before deploy"; \
 		git status --short; \
@@ -218,7 +218,7 @@ deploy:
 	fi
 	$(MAKE) _deploy-push
 	$(MAKE) programs-sync
-	$(MAKE) _deploy-release PHASE=$(PHASE) VERSION=$(VERSION)
+	$(MAKE) _deploy-release PHASE=$(PHASE) VERSION=$(_VER)
 	$(MAKE) _deploy-build PHASE=$(PHASE)
 	$(MAKE) _deploy-download PHASE=$(PHASE)
 	@echo ""
@@ -665,16 +665,16 @@ programs-sync:
 		echo "OK (v$$_ver → v$$(($$_ver + 1)))"; \
 	}; \
 	for phase in $(ANF_ALL_PHASES); do \
-		pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('$$phase',''))" 2>/dev/null); \
+		pid=$$(python3 -Ic "import yaml; c=yaml.safe_load(open('$(CONFIG_FILE)')); print(c.get('programs',{}).get('$$phase',{}).get('id',''))" 2>/dev/null); \
 		echo "  $$phase ($$pid):"; \
 		_sync "$$pid" "make platform-anf-package-$$phase BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
 	done; \
-	pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('mfg',''))" 2>/dev/null); \
+	pid=$$(python3 -Ic "import yaml; c=yaml.safe_load(open('$(CONFIG_FILE)')); print(c.get('programs',{}).get('mfg',{}).get('id',''))" 2>/dev/null); \
 	if [ -n "$$pid" ]; then \
 		echo "  mfg ($$pid):"; \
 		_sync "$$pid" "make platform-anf-package-mfg BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
 	fi; \
-	pid=$$(python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('platform',{}).get('programs',{}).get('mfg-fast',''))" 2>/dev/null); \
+	pid=$$(python3 -Ic "import yaml; c=yaml.safe_load(open('$(CONFIG_FILE)')); print(c.get('programs',{}).get('mfg-fast',{}).get('id',''))" 2>/dev/null); \
 	if [ -n "$$pid" ]; then \
 		echo "  mfg-fast ($$pid):"; \
 		_sync "$$pid" "make platform-anf-package-mfg-fast BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
@@ -686,15 +686,13 @@ programs-sync:
 # ============================================================================
 
 ANF_CLI       := $(HOME)/bin/anandfactory
-ANF_REVISION  := $(call platform,revision_id)
-ANF_REPO      := $(call platform,repo_url)
-ANF_REF       := $(call platform,repo_ref)
+ANF_REPO      := claude@100.125.36.102:/home/claude/git/omi-test-station.git
+ANF_REF       := main
 ANF_VPS_BARE  := /home/claude/git/omi-test-station.git
 ANF_DL_DIR    := $(BUILDDIR)/downloads
 TARGET_OS     ?= darwin-arm64
-STATION       ?= hal
-ANF_STATION   := $(call station_id,$(STATION))
-ANF_ORG       := $(if $(filter hal,$(STATION)),andf,gettop)
+ANF_STATION   := $(ANF_STATION_UUID)
+ANF_ORG       ?= andf
 
 # Pushes code + all local tags. Fails if a local tag conflicts with remote.
 # Fix: git tag -d <stale-tag>  then re-run.

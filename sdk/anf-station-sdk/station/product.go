@@ -6,7 +6,6 @@ type ProductConfig struct {
 	ShortName    string // e.g. "Omi CV1" — used in usage text
 	EnvPrefix    string // e.g. "OMI" — Viper env variable prefix (OMI_STATION_ID, etc.)
 	ConfigEnvVar string // e.g. "OMI_CONFIG" — env var for config file path override
-	ConfigDir    string // e.g. "omi-test-station" — user config dir name under XDG/AppData
 }
 
 var product ProductConfig
@@ -26,13 +25,6 @@ func productConfigEnvVar() string {
 		return product.ConfigEnvVar
 	}
 	return "STATION_CONFIG"
-}
-
-func productConfigDir() string {
-	if product.ConfigDir != "" {
-		return product.ConfigDir
-	}
-	return "test-station"
 }
 
 func productShortName() string {

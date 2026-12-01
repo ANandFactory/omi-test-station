@@ -48,11 +48,11 @@ Two modes, baked at compile time via `BuildMode` ldflags:
 | `StationID` | `STATION_ID` | Station identifier |
 | `StationLocation` | `STATION_LOCATION` | Physical location |
 | `StationOperator` | `STATION_OPERATOR` | Operator name |
-| `BoardRev` | `BOARD_REV` | Hardware revision (e.g. "5.0"), written to UICR during provisioning |
+| `BoardRev` | `BOARD_REV` | Hardware revision (e.g. "5.0") from `station.board_revision`, written to UICR during provisioning |
 | `GitSHA` | (auto) | Git commit hash |
 | `AppHash` | (auto) | sha256 of embedded APP hex |
 | `NetHash` | (auto) | sha256 of embedded NET hex |
-| `Version` | (from config.yaml) | Program version |
+| `Version` | (from `programs.<phase>.version`) | Program version |
 
 **Platform (7)** — only meaningful when `BuildMode=platform`:
 
@@ -80,7 +80,7 @@ The Makefile is the single interface for all development, deployment, and mainte
 ```bash
 make dev PHASE=fct                    # build + run on hardware + report
 make dev PHASE=fct NO_FLASH=1         # re-run without flashing
-make deploy PHASE=fct VERSION=v3.0.41 # push → build → test on hardware (draft)
+make deploy PHASE=fct                 # push → build → test on hardware (draft)
 make promote PHASE=fct                # publish draft to manufacturers
 ```
 
@@ -152,7 +152,7 @@ make dev PHASE=fct NO_FLASH=1          # skip flash, test only
 
 # 2. Deploy to platform — push → draft release → build → download → run on hardware
 #    Release stays DRAFT (invisible to manufacturers) until you promote.
-make deploy PHASE=mfg VERSION=v3.0.30
+make deploy PHASE=mfg
 
 # 3. After verifying the report, publish to manufacturers
 make promote PHASE=mfg
@@ -174,19 +174,19 @@ make status PHASE=fct
 | 5 | `_deploy-run` | Run on hardware with `OMI_CONFIG` pointing to local `config.yaml` |
 
 **Before running `make deploy`:**
-- `config.yaml` must have the phase version and program_id — this is where `deploy` reads the program UUID from
+- `config.yaml` must have the phase under `programs.<phase>` with `id` + `version` — this is where `deploy` reads the program UUID and version from
 - Code must be committed and pushed to VPS. `_deploy-push` does this, but stale local tags can cause conflicts (fix: `git tag -d <stale-tag>` first)
-- The VERSION string must be new for that program. The platform rejects duplicate versions. To redo a deploy: bump the version, or delete the existing draft via `anandfactory releases delete <id>`
+- The version in `programs.<phase>.version` must be new for that program. The platform rejects duplicate versions. To redo a deploy: bump the version in config.yaml, or delete the existing draft via `anandfactory releases delete <id>`
 
 **If deploy failed:**
 - **Version exists (409):** Delete the stale draft, then re-run full `make deploy`
   ```bash
   anandfactory releases list <program-id> --limit 3   # find the draft ID
   anandfactory releases delete <draft-id>              # delete it
-  make deploy PHASE=fct VERSION=v3.0.41                # re-run
+  make deploy PHASE=fct                                # re-run
   ```
 - **Push rejected:** `git pull --rebase` then re-run `make deploy`
-- **Runtime crash:** Fix the code, bump version in config.yaml, commit, re-deploy
+- **Runtime crash:** Fix the code, bump version in `programs.<phase>.version`, commit, re-deploy
 - **Build error:** Check with `anandfactory tasks get <task-id>` to see the full error
 
 Always re-run the full `make deploy` chain — don't call `_deploy-*` steps individually.
@@ -265,9 +265,10 @@ APPROTECT-safe nRF5340 flash:
 
 | File | Contents | Who edits |
 |------|----------|-----------|
-| `config.yaml` | **Source of truth** for program IDs (`platform.programs.<phase>`), phase versions (`build.phases.<phase>`), station IDs, and instrument calibration. `make deploy` reads program UUID and version from here. When adding a new phase: add both a `platform.programs.<phase>` entry (UUID) and a `build.phases.<phase>` entry (version). | Dev (bump versions on release), Platform ops (program IDs, stations) |
+| `config.yaml` | **Source of truth** — station-first schema. Programs (`programs.<phase>.id` + `programs.<phase>.version`), station identity + platform refs (`station.*`), instruments, calibration. `make deploy` reads program UUID and version from here. When adding a new phase: add a `programs.<phase>` entry with `id` + `version`. | Dev (bump versions on release), Platform ops (program IDs) |
 | `docs/ble-protocol.md` | Omi CV1 BLE protocol spec — all 12 services, online/offline audio paths, ring buffer sync, AAD, connection lifecycle. Line-by-line firmware source citations. Source of truth for system tests. | Dev (update on FW version bump) |
 | `docs/hardware-protocol.md` | Omi CV1 hardware protocol — schematics, BOM, FICR/UICR memory map, J-Link/SWD, UART autotest protocol, component test map, power architecture. Citations to `omi/hardware/consumer/` schematics, BOM, and nRF5340 datasheet. | Dev (update on HW revision) |
+
 
 ## Formatting
 
