@@ -71,23 +71,46 @@ Two modes, baked at compile time via `BuildMode` ldflags:
 - `IsPlatformMode()` — returns true when `BuildMode == "platform"`
 - `Platform()` — lazy-initialized AnandFactory Go SDK client singleton
 
-## Dev Workflow
+## Makefile Workflow
+
+The Makefile is the single interface for all development, deployment, and maintenance. Run `make` (no args) to see the full help.
+
+### Layer 1 — Daily Workflow (3 commands)
 
 ```bash
-# Primary commands (see Three-Command Workflow above)
-make dev PHASE=fct                    # build + run + auto-report
+make dev PHASE=fct                    # build + run on hardware + report
 make dev PHASE=fct NO_FLASH=1         # re-run without flashing
-make deploy PHASE=fct VERSION=v3.0.5  # full platform deploy
+make deploy PHASE=fct VERSION=v3.0.41 # push → build → test on hardware (draft)
 make promote PHASE=fct                # publish draft to manufacturers
-
-# Building
-make build-fct                        # build one phase
-make build-all                        # build all binaries
-make mode                             # show current build mode + vars
-
-# Diagnostics
-make doctor                           # check Go, Python, nrfjprog
 ```
+
+This is what you type 95% of the time. `dev` for local iteration, `deploy` to ship to platform, `promote` to publish.
+
+### Layer 2 — Diagnostics
+
+```bash
+make doctor                           # check Go, Python, J-Link, UART
+make mode                             # show build mode + station config
+make status PHASE=fct                 # show latest platform release for a phase
+make report-preview                   # preview report from latest run
+```
+
+### Layer 3 — Maintenance
+
+```bash
+make build-all                        # compile all binaries
+make programs-sync                    # sync build configs to platform
+make firmware-build-fct               # build test firmware + embed hex
+make update-golden-fw VERSION=3.0.24  # update golden production firmware
+make companion-build                  # build companion APK (requires VPS)
+```
+
+### Design Principles
+
+- **`config.yaml` is the only file you edit** — versions, program IDs, instruments, station identity. Makefile reads everything from there.
+- **Phase name everywhere, UUID nowhere** — `PHASE=fct` maps to the program UUID internally. You never type a UUID.
+- **Guard rails built into deploy** — uncommitted changes? blocked. Phase not in config.yaml? blocked. Version exists? error with guidance.
+- **Internal targets prefixed with `_`** — `_deploy-push`, `_deploy-build` etc. exist but aren't in `make help`.
 
 ## AnandFactory Platform
 
@@ -120,7 +143,7 @@ anandfactory configure --org gettop --token <token>
 
 ### Three-Command Workflow
 
-The primary workflow for shipping firmware test binaries. Everything else is a building block.
+The primary workflow for shipping firmware test binaries (see Makefile Layer 1).
 
 ```bash
 # 1. Develop locally — build + run on hardware + auto-generate WATS report
@@ -133,6 +156,9 @@ make deploy PHASE=mfg VERSION=v3.0.30
 
 # 3. After verifying the report, publish to manufacturers
 make promote PHASE=mfg
+
+# Check release status anytime
+make status PHASE=fct
 ```
 
 ### Deploy Details
@@ -152,16 +178,23 @@ make promote PHASE=mfg
 - Code must be committed and pushed to VPS. `_deploy-push` does this, but stale local tags can cause conflicts (fix: `git tag -d <stale-tag>` first)
 - The VERSION string must be new for that program. The platform rejects duplicate versions. To redo a deploy: bump the version, or delete the existing draft via `anandfactory releases delete <id>`
 
-**If deploy failed mid-chain** (e.g. release created but build didn't run), resume from where it stopped:
-```bash
-make _deploy-build PHASE=fct VERSION=v3.0.5
-make _deploy-download PHASE=fct
-make _deploy-run PHASE=fct
-```
+**If deploy failed:**
+- **Version exists (409):** Delete the stale draft, then re-run full `make deploy`
+  ```bash
+  anandfactory releases list <program-id> --limit 3   # find the draft ID
+  anandfactory releases delete <draft-id>              # delete it
+  make deploy PHASE=fct VERSION=v3.0.41                # re-run
+  ```
+- **Push rejected:** `git pull --rebase` then re-run `make deploy`
+- **Runtime crash:** Fix the code, bump version in config.yaml, commit, re-deploy
+- **Build error:** Check with `anandfactory tasks get <task-id>` to see the full error
+
+Always re-run the full `make deploy` chain — don't call `_deploy-*` steps individually.
 
 ### Other Platform Operations
 
 ```bash
+make status PHASE=fct                  # show latest release for a phase
 make programs-sync                     # sync build configs to platform
 make report-preview RUN_DIR=runs/...   # preview ANF report locally
 ```

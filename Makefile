@@ -111,7 +111,7 @@ ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.Version=$(call phase_ver,$(1))'
 
 
-.PHONY: help clean setup doctor mode dev deploy promote report-preview programs-sync \
+.PHONY: help clean setup doctor mode status dev deploy promote report-preview programs-sync \
         companion-build companion-embed \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-power-profile build-mfg build-mfg-fast build-all \
@@ -130,37 +130,36 @@ ldflags_for = $(BASE_LDFLAGS) \
 help:
 	@echo "omi-test-station — Omi CV1 Manufacturing Test Station"
 	@echo ""
-	@echo "─── Workflow ───"
+	@echo "─── Daily Workflow (3 commands) ───"
 	@echo ""
-	@echo "  1. Develop + test locally:"
-	@echo "     make dev PHASE=mfg                         Build + run + generate report"
-	@echo "     make dev PHASE=fct NO_FLASH=1              Re-run without flashing"
+	@echo "  make dev PHASE=fct                           Build + run + report (local)"
+	@echo "  make dev PHASE=fct NO_FLASH=1                Re-run without flashing"
+	@echo "  make deploy PHASE=fct VERSION=v3.0.41        Push → build → test (draft)"
+	@echo "  make promote PHASE=fct                       Publish draft to manufacturers"
 	@echo ""
-	@echo "  2. Deploy to platform (creates draft — not visible to manufacturers):"
-	@echo "     make deploy PHASE=mfg VERSION=v3.0.30      Push → build → test → report"
+	@echo "  Phases: provision, fct, rf, acoustic, slt, system, flash-golden,"
+	@echo "          mfg, mfg-fast, power-profile"
 	@echo ""
-	@echo "  3. After verifying the report, publish to manufacturers:"
-	@echo "     make promote PHASE=mfg                     Publish the draft release"
+	@echo "─── Diagnostics ───"
 	@echo ""
-	@echo "  Phases: fct, rf, acoustic, slt, system, flash-golden, mfg (full pipeline)"
+	@echo "  make doctor                                  Check Go, Python, J-Link, UART"
+	@echo "  make mode                                    Show build mode + station config"
+	@echo "  make status PHASE=fct                        Show latest platform release"
+	@echo "  make report-preview                          Preview report from latest run"
 	@echo ""
-	@echo "─── Status ───"
+	@echo "─── Maintenance ───"
 	@echo ""
-	@echo "  make doctor                         Check prerequisites"
-	@echo "  make mode                           Show current build mode + vars"
-	@echo "  make report-preview                 Preview report from latest run"
-	@echo "  make programs-sync                  Sync build configs to platform"
-	@echo ""
-	@echo "─── Firmware ───"
-	@echo ""
-	@echo "  make firmware-build-fct             Build FCT test firmware + embed hex"
-	@echo "  make firmware-build-all             Build all 4 test firmwares"
-	@echo "  make update-golden-fw VERSION=3.0.18"
-	@echo ""
-	@echo "─── Other ───"
-	@echo ""
-	@echo "  make companion-build                Build companion APK (requires VPS)"
+	@echo "  make build-all                               Compile all binaries"
+	@echo "  make programs-sync                           Sync build configs to platform"
+	@echo "  make firmware-build-fct                      Build test firmware + embed hex"
+	@echo "  make update-golden-fw VERSION=3.0.24         Update golden production firmware"
+	@echo "  make companion-build                         Build companion APK (requires VPS)"
 	@echo "  make setup / make clean"
+	@echo ""
+	@echo "─── Config ───"
+	@echo ""
+	@echo "  config.yaml   Source of truth — versions, program IDs, instruments"
+	@echo "  AGENTS.md     Architecture + workflow docs"
 
 .DEFAULT_GOAL := help
 
@@ -210,6 +209,13 @@ dev: $(_BUILD)
 deploy:
 	@test -n "$(PHASE)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
 	@test -n "$(VERSION)" || { echo "Usage: make deploy PHASE=mfg VERSION=v3.0.30"; exit 1; }
+	@pid=$(call program_id,$(PHASE)); \
+	test -n "$$pid" || { echo "ERROR: PHASE=$(PHASE) not in config.yaml platform.programs"; exit 1; }
+	@if [ -n "$$(git status --porcelain 2>/dev/null)" ]; then \
+		echo "ERROR: uncommitted changes — commit before deploy"; \
+		git status --short; \
+		exit 1; \
+	fi
 	$(MAKE) _deploy-push
 	$(MAKE) programs-sync
 	$(MAKE) _deploy-release PHASE=$(PHASE) VERSION=$(VERSION)
@@ -268,6 +274,21 @@ mode:
 		echo "  Encrypt:  skipped"; \
 		echo "  Upload:   skipped"; \
 	fi
+
+# ============================================================================
+#  Status — show latest release for a phase on the platform
+# ============================================================================
+
+status:
+	@test -n "$(PHASE)" || { echo "Usage: make status PHASE=fct"; exit 1; }
+	@pid=$(call program_id,$(PHASE)); \
+	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE) — not in config.yaml"; exit 1; }; \
+	echo "=== $(PHASE) — platform status ==="; \
+	echo "  Program:  $$pid"; \
+	echo "  Version:  v$(call phase_ver,$(PHASE)) (config.yaml)"; \
+	echo ""; \
+	echo "  Latest releases:"; \
+	$(ANF_CLI) releases list "$$pid" 2>&1 | head -6 | sed 's/^/  /'
 
 # ============================================================================
 #  Companion App — Android companion for phone-based instruments
