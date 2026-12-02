@@ -223,7 +223,7 @@ deploy:
 	$(MAKE) _deploy-push
 	$(MAKE) programs-sync
 	$(MAKE) _deploy-release PHASE=$(PHASE) VERSION=$(_VER)
-	$(MAKE) _deploy-build PHASE=$(PHASE)
+	$(MAKE) _deploy-build PHASE=$(PHASE) VERSION=$(_VER)
 	$(MAKE) _deploy-download PHASE=$(PHASE)
 	@echo ""
 	@echo "=== Running platform binary on hardware ==="
