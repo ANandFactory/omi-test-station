@@ -60,3 +60,4 @@ build/
 runs-stability/
 fct_results.json
 manifest.json
+dumps/
