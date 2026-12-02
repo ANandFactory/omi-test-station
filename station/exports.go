@@ -144,6 +144,8 @@ var CompanionService = sdk.CompanionService
 var CompanionPort = sdk.CompanionPort
 var NewBleakBridgeBLEHost = sdk.NewBleakBridgeBLEHost
 var ParseRingBufferFrames = sdk.ParseRingBufferFrames
+var ToggleBluetooth = sdk.ToggleBluetooth
+var EnsureBluetoothOn = sdk.EnsureBluetoothOn
 
 // nrf package re-exports — flash, UICR, nrfjprog functions
 var FlashWithInstruments = nrfsdk.FlashWithInstruments

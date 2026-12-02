@@ -47,11 +47,13 @@ program_name = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CO
 
 # Read station config: $(call station_cfg,<field>)
 station_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('$(1)',''))" 2>/dev/null)
+# Read instruments config: $(call instrument_cfg,<field>)
+instrument_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('instruments',{}).get('$(1)',''))" 2>/dev/null)
 
 # Station identity — injected at build time via -ldflags
 # Defaults enable zero-friction local dev: `make dev PHASE=fct` just works.
 # Override for production: make dev PHASE=fct STATION_ID=FCT-SZ-01 ...
-STATION_ID       ?= $(call station_cfg,name)
+STATION_ID       ?= $(or $(ANF_STATION_ID),$(call station_cfg,name))
 STATION_ID       := $(or $(STATION_ID),DEV)
 STATION_LOCATION ?= $(call station_cfg,location)
 STATION_LOCATION := $(or $(STATION_LOCATION),local)
@@ -75,7 +77,7 @@ ANF_PROGRAM_VERSION    ?=
 ANF_PROGRAM_RELEASE_ID ?=
 ANF_STT_PROVIDER    ?= $(call station_cfg,stt_service_id)
 ANF_VISION_PROVIDER ?= $(call station_cfg,vision_service_id)
-ANF_STATION_UUID    ?= $(call station_cfg,id)
+ANF_STATION_UUID    ?= $(or $(ANF_STATION_ID),$(call station_cfg,id))
 
 # Platform mode: fail fast if required vars are missing
 ifeq ($(BUILD_MODE),platform)
@@ -738,18 +740,36 @@ _deploy-download:
 	mv -f "$$DL" $(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip \
 		&& echo "  Saved: $(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"
 
-# Extracts binary and runs on hardware. OMI_CONFIG points to local config.yaml.
+# Extracts binary to a fresh temp dir and runs standalone — same as a manufacturer.
+# Instruments are passed via env vars from local config.yaml, not via OMI_CONFIG.
 _deploy-run:
-	@ZIP="$$(pwd)/$(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"; \
+	@ORIG="$$(pwd)"; \
+	ZIP="$$ORIG/$(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"; \
 	test -f "$$ZIP" || { echo "No build. Run: make platform-anf-download PHASE=$(PHASE)"; exit 1; }; \
-	DIR="$$(pwd)/$(ANF_DL_DIR)/run-$(PHASE)"; rm -rf "$$DIR"; \
+	DIR=$$(mktemp -d /tmp/anf-deploy-run.XXXXXX); \
+	echo "=== Manufacturer simulation ==="; \
+	echo "  Temp dir: $$DIR (clean — no config.yaml)"; \
 	unzip -qo "$$ZIP" -d "$$DIR"; \
 	BIN=$$(find "$$DIR" -type f \( -name "omi-$(PHASE)*" -o -name "omi-mfg*" \) | head -1); \
-	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; exit 1; }; \
+	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; rm -rf "$$DIR"; exit 1; }; \
 	chmod +x "$$BIN"; \
-	echo "=== Running $$(basename $$BIN) ==="; \
-	CONF="$$(pwd)/config.yaml"; \
-	cd "$$(dirname $$BIN)" && OMI_CONFIG="$$CONF" "./$$(basename $$BIN)" run
+	echo "  Binary:  $$(basename $$BIN)"; \
+	echo "  Instruments via env vars (not config.yaml)"; \
+	echo ""; \
+	( cd "$$(dirname $$BIN)" && \
+		OMI_PROGRAMMER="$(call instrument_cfg,programmer)" \
+		OMI_BLE="$(call instrument_cfg,ble)" \
+		OMI_CAMERA="$(call instrument_cfg,camera)" \
+		OMI_SPEAKER="$(call instrument_cfg,speaker)" \
+		OMI_PHONE="$(call instrument_cfg,phone)" \
+		OMI_UART_PORT="$(call instrument_cfg,uart)" \
+		OMI_UART_BAUD="$(call instrument_cfg,baud)" \
+		"./$$(basename $$BIN)" run ); \
+	_rc=$$?; \
+	mkdir -p "$$ORIG/runs"; \
+	cp -r "$$DIR"/*/runs/* "$$ORIG/runs/" 2>/dev/null || true; \
+	rm -rf "$$DIR"; \
+	exit $$_rc
 
 RUN_DIR ?=
 

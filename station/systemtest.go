@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -60,21 +59,11 @@ func CleanBLEState(ctx *RunContext) {
 		time.Sleep(1 * time.Second)
 	}
 
-	if runtime.GOOS == "darwin" {
-		if blueutil, err := exec.LookPath("blueutil"); err == nil {
-			exec.Command(blueutil, "--power", "0").Run()
-			if isNative {
-				time.Sleep(1 * time.Second)
-			} else {
-				time.Sleep(2 * time.Second)
-			}
-			exec.Command(blueutil, "--power", "1").Run()
-			if isNative {
-				time.Sleep(1 * time.Second)
-			} else {
-				time.Sleep(3 * time.Second)
-			}
-		}
+	ToggleBluetooth()
+	if isNative {
+		time.Sleep(1 * time.Second)
+	} else {
+		time.Sleep(2 * time.Second)
 	}
 
 	if !isNative && phone != "" {

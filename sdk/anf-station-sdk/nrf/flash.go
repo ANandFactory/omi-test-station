@@ -241,9 +241,7 @@ func FlashDevice(serial, appHexPath, netHexPath string, opts station.FlashOpts) 
 	RunNrfjprog("--reset", "-f", "NRF53", "--snr", serial)
 	KillJLink()
 
-	if runtime.GOOS == "darwin" {
-		toggleBluetooth()
-	}
+	toggleBluetooth()
 
 	fmt.Println("\n=== Flash complete ===")
 	return nil
@@ -688,12 +686,30 @@ func parseHex32(s string) (uint32, error) {
 }
 
 func toggleBluetooth() {
-	if _, err := exec.LookPath("blueutil"); err == nil {
-		fmt.Println("Toggling macOS Bluetooth...")
-		exec.Command("blueutil", "--power", "0").Run()
+	switch runtime.GOOS {
+	case "darwin":
+		if _, err := exec.LookPath("blueutil"); err == nil {
+			fmt.Println("Toggling macOS Bluetooth...")
+			exec.Command("blueutil", "--power", "0").Run()
+			time.Sleep(1 * time.Second)
+			exec.Command("blueutil", "--power", "1").Run()
+			time.Sleep(1 * time.Second)
+		}
+	case "windows":
+		fmt.Println("Toggling Windows Bluetooth...")
+		exec.Command("powershell", "-c",
+			"Get-PnpDevice -Class Bluetooth | Where-Object Status -eq OK | Disable-PnpDevice -Confirm:$false; "+
+				"Start-Sleep -Seconds 1; "+
+				"Get-PnpDevice -Class Bluetooth | Enable-PnpDevice -Confirm:$false").Run()
 		time.Sleep(1 * time.Second)
-		exec.Command("blueutil", "--power", "1").Run()
-		time.Sleep(1 * time.Second)
+	case "linux":
+		if _, err := exec.LookPath("bluetoothctl"); err == nil {
+			fmt.Println("Toggling Linux Bluetooth...")
+			exec.Command("bluetoothctl", "power", "off").Run()
+			time.Sleep(1 * time.Second)
+			exec.Command("bluetoothctl", "power", "on").Run()
+			time.Sleep(1 * time.Second)
+		}
 	}
 	toggleAndroidBluetooth()
 }

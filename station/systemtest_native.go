@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -742,10 +741,7 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 	audioS := 10
 	collectS := 15
 
-	// Use standalone bleak only when no BLE instrument connection exists
-	// (macOS-only setup without companion app).
-	// When Android BLE is the instrument, use it for everything — no switching.
-	if st.conn == nil && runtime.GOOS == "darwin" && st.deviceName != "" {
+	if st.conn == nil && st.deviceName != "" {
 		st.testBLEAudioStreamBleak(t0, r, audioS, collectS)
 		return
 	}
@@ -1448,13 +1444,8 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 		st.ble.Close()
 	}
 
-	// Re-enable macOS BT — offline disconnect turned it off intentionally.
-	if runtime.GOOS == "darwin" {
-		if blueutil, err := exec.LookPath("blueutil"); err == nil {
-			exec.Command(blueutil, "--power", "1").Run()
-			time.Sleep(2 * time.Second)
-		}
-	}
+	EnsureBluetoothOn()
+	time.Sleep(2 * time.Second)
 
 	rawBytes, syncReadSeq, _, syncPktSize, syncErr := bleakRingSync(st.deviceName, st.runDir)
 	if syncErr != nil {
@@ -2543,12 +2534,8 @@ func readDISViaInstrument(ble BLEHost, knownAddr string) string {
 }
 
 func toggleBLEForGATTCacheClear() {
-	if blueutil, err := exec.LookPath("blueutil"); err == nil {
-		exec.Command(blueutil, "--power", "0").Run()
-		time.Sleep(2 * time.Second)
-		exec.Command(blueutil, "--power", "1").Run()
-		time.Sleep(3 * time.Second)
-	}
+	ToggleBluetooth()
+	time.Sleep(2 * time.Second)
 	if adbPath, err := exec.LookPath("adb"); err == nil {
 		exec.Command(adbPath, "shell", "cmd", "bluetooth_manager", "disable").Run()
 		time.Sleep(3 * time.Second)

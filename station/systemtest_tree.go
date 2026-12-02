@@ -4,9 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -63,12 +61,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 					fmt.Println("\n  Resetting device for BLE test...")
 					ctx := nc.RunCtx
 
-					// Ensure macOS BT is on (previous run may have left it off)
-					if runtime.GOOS == "darwin" {
-						if blueutil, err := exec.LookPath("blueutil"); err == nil {
-							exec.Command(blueutil, "--power", "1").Run()
-						}
-					}
+					EnsureBluetoothOn()
 
 					if ctx.ProbeSerial != "" {
 						RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")

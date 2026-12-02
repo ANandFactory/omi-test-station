@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -74,13 +73,8 @@ func SendUARTCommand(port string, baud int, cmd string) error {
 	}
 	defer ser.Close()
 
-	if runtime.GOOS == "darwin" {
-		ser.SetDTR(false)
-		ser.SetRTS(false)
-	} else {
-		ser.SetDTR(true)
-		ser.SetRTS(true)
-	}
+	ser.SetDTR(false)
+	ser.SetRTS(false)
 	ser.SetReadTimeout(2 * time.Second)
 
 	time.Sleep(500 * time.Millisecond)
@@ -102,13 +96,8 @@ func RunPhaseTestDirect(port string, baud, timeoutSecs int, cfg UARTConfig, audi
 	}
 	defer ser.Close()
 
-	if runtime.GOOS == "darwin" {
-		ser.SetDTR(false)
-		ser.SetRTS(false)
-	} else {
-		ser.SetDTR(true)
-		ser.SetRTS(true)
-	}
+	ser.SetDTR(false)
+	ser.SetRTS(false)
 	ser.SetReadTimeout(2 * time.Second)
 
 	buf := make([]byte, 4096)

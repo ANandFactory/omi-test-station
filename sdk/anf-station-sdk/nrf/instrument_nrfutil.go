@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"time"
 
@@ -160,9 +159,7 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 	RunNrfutil("device", "reset", "--serial-number", n.serial)
 	KillJLink()
 
-	if runtime.GOOS == "darwin" {
-		toggleBluetooth()
-	}
+	toggleBluetooth()
 
 	fmt.Println("\n=== Flash complete ===")
 	return nil

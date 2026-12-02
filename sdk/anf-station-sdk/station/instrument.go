@@ -216,7 +216,7 @@ func (s *InstrumentSet) PhaseTeardown(ctx context.Context) {
 		s.BLE.Close()
 	}
 
-	toggleBluetooth()
+	ToggleBluetooth()
 
 	if err := s.BLE.Open(ctx); err != nil {
 		fmt.Printf("  WARNING: BLE reopen after teardown: %v\n", err)
