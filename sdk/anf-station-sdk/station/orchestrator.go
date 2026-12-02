@@ -408,6 +408,8 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		hwIDs.BoardRev = BoardRev
 	}
 
+	machineInfo := GetMachineInfo()
+
 	fctData := FCTResults{
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 		Station: &StationMetadata{
@@ -415,6 +417,7 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 			Location:    StationLocation,
 			Operator:    StationOperator,
 			Software:    StationVersionString(),
+			Machine:     machineInfo,
 			Instruments: ctx.Instruments.Describe(),
 		},
 		Results:    result.Results,
@@ -446,6 +449,7 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		Host:           StationID,
 		Operator:       StationOperator,
 		Location:       StationLocation,
+		Machine:        machineInfo,
 		Instruments:    ctx.Instruments.Describe(),
 		PartNumber:     p.PartNumber,
 		ProductName:    p.Name,
@@ -863,6 +867,8 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 	phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: "Teardown", Groups: []string{"Teardown"}})
 	groupOrder = append(groupOrder, "Teardown > Teardown")
 
+	machineInfo := GetMachineInfo()
+
 	mergedResults := FCTResults{
 		Timestamp: now.Format(time.RFC3339),
 		Station: &StationMetadata{
@@ -870,6 +876,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 			Location:    StationLocation,
 			Operator:    StationOperator,
 			Software:    StationVersionString(),
+			Machine:     machineInfo,
 			Instruments: ctx.Instruments.Describe(),
 		},
 		Results: allTests,
@@ -906,6 +913,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		Host:           StationID,
 		Operator:       StationOperator,
 		Location:       StationLocation,
+		Machine:        machineInfo,
 		Instruments:    ctx.Instruments.Describe(),
 		PartNumber:     p.PartNumber,
 		ProductName:    p.Name,

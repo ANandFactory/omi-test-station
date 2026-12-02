@@ -1,5 +1,28 @@
 package station
 
+import (
+	"os"
+	"runtime"
+	"strings"
+)
+
+type MachineInfo struct {
+	OS       string `json:"os"`
+	Arch     string `json:"arch"`
+	Hostname string `json:"hostname"`
+	GoVer    string `json:"go_version"`
+}
+
+func GetMachineInfo() MachineInfo {
+	hostname, _ := os.Hostname()
+	return MachineInfo{
+		OS:       runtime.GOOS + "/" + osVersion(),
+		Arch:     runtime.GOARCH,
+		Hostname: hostname,
+		GoVer:    strings.TrimPrefix(runtime.Version(), "go"),
+	}
+}
+
 func BuildSubunits(hwIDs HardwareIDs) []Subunit {
 	p := GetProduct()
 	chipFamily := hwIDs.ChipFamily
@@ -74,6 +97,7 @@ type RunManifest struct {
 	Host           string            `json:"host"`
 	Operator       string            `json:"operator"`
 	Location       string            `json:"location"`
+	Machine        MachineInfo       `json:"machine"`
 	Instruments    []InstrumentInfo  `json:"instruments,omitempty"`
 	PartNumber     string            `json:"part_number"`
 	ProductName    string            `json:"product_name"`

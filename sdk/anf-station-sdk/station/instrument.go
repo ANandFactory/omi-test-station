@@ -304,8 +304,17 @@ func (s *InstrumentSet) HasCapability(name string) bool {
 
 // InstrumentInfo describes one instrument for reporting.
 type InstrumentInfo struct {
-	Role string `json:"role"`
-	Name string `json:"name"`
+	Role    string `json:"role"`
+	Name    string `json:"name"`
+	Backend string `json:"backend,omitempty"`
+	Address string `json:"address,omitempty"`
+}
+
+// InstrumentDetail provides backend and address for the instrument list.
+// Instruments that implement this get richer reporting.
+type InstrumentDetail interface {
+	Backend() string
+	Address() string
 }
 
 // Describe returns a structured summary of all active instruments.
@@ -326,7 +335,12 @@ func (s *InstrumentSet) Describe() []InstrumentInfo {
 	var out []InstrumentInfo
 	for _, e := range entries {
 		if e.inst != nil {
-			out = append(out, InstrumentInfo{Role: e.role, Name: e.inst.Name()})
+			info := InstrumentInfo{Role: e.role, Name: e.inst.Name()}
+			if d, ok := e.inst.(InstrumentDetail); ok {
+				info.Backend = d.Backend()
+				info.Address = d.Address()
+			}
+			out = append(out, info)
 		}
 	}
 	return out

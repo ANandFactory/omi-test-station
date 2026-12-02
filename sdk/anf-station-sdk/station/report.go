@@ -334,14 +334,20 @@ h1{font-size:1.3rem;font-weight:600;margin-bottom:2px}
 		{"Board", manifest.Board},
 		{"Station", manifest.Host + " (" + manifest.Location + ")"},
 		{"Operator", manifest.Operator},
+		{"Machine", manifest.Machine.OS + " " + manifest.Machine.Arch + " (" + manifest.Machine.Hostname + ")"},
 		{"Program", manifest.ProgramVer},
 		{"Station SW", manifest.StationVer},
+		{"Go", manifest.Machine.GoVer},
 		{"Release", manifest.ReleaseVersion},
 	}
 	if len(manifest.Instruments) > 0 {
 		var instrParts []string
 		for _, inst := range manifest.Instruments {
-			instrParts = append(instrParts, inst.Role+": "+inst.Name)
+			label := inst.Role + ": " + inst.Name
+			if inst.Address != "" {
+				label += " [" + inst.Address + "]"
+			}
+			instrParts = append(instrParts, label)
 		}
 		metaRows = append(metaRows, [2]string{"Instruments", strings.Join(instrParts, " | ")})
 	}

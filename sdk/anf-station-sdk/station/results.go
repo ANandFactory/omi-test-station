@@ -56,6 +56,7 @@ type StationMetadata struct {
 	Location    string           `json:"location"`
 	Operator    string           `json:"operator"`
 	Software    string           `json:"software"`
+	Machine     MachineInfo      `json:"machine"`
 	Instruments []InstrumentInfo `json:"instruments"`
 }
 
