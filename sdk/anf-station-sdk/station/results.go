@@ -2,6 +2,7 @@ package station
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	anf "anandfactory/sdk"
 	"go.bug.st/serial"
 )
 
@@ -416,7 +418,29 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
 		return
 	}
 
+	logPath := ""
+	logData := GetCapturedLog()
+	if len(logData) > 0 {
+		logName := "run_log.txt"
+		if phase.Stage != "" {
+			logName = phase.Stage + "_log.txt"
+		}
+		logPath = filepath.Join(runDir, logName)
+		os.WriteFile(logPath, logData, 0644)
+	}
+
 	fmt.Printf("\nUploading error report to platform...\n")
+	if Platform() != nil && ANFStationUUID != "" {
+		opts := &anf.UploadRunOptions{LogPath: logPath}
+		run, err := Platform().UploadRun(context.Background(), ANFStationUUID, filepath.Join(runDir, "manifest.json"), opts)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error-report: SDK upload failed: %v\n", err)
+		} else {
+			fmt.Printf("Error report uploaded: %s (log: %v)\n", run.RunID, run.HasLog)
+			return
+		}
+	}
+
 	agePath, err := EncryptRunDir(runDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error-report: encrypt: %v\n", err)

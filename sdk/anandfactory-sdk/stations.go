@@ -168,6 +168,9 @@ func (c *Client) UploadRun(ctx context.Context, stationID, manifestPath string, 
 		if opts.ReportPath != "" {
 			files["report"] = opts.ReportPath
 		}
+		if opts.LogPath != "" {
+			files["log"] = opts.LogPath
+		}
 	}
 	data, err := c.uploadMultipart(ctx, "/stations/"+stationID+"/runs", files, nil)
 	if err != nil {
@@ -179,6 +182,7 @@ func (c *Client) UploadRun(ctx context.Context, stationID, manifestPath string, 
 type UploadRunOptions struct {
 	ResultsPath string
 	ReportPath  string
+	LogPath     string
 }
 
 // Provision provisions a device at a station.

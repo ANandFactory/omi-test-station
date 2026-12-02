@@ -29,3 +29,7 @@ func (c *Client) GetRun(ctx context.Context, stationID, runID string) (*TestRun,
 	}
 	return decode[TestRun](data)
 }
+
+func (c *Client) GetRunLog(ctx context.Context, stationID, runID string) ([]byte, error) {
+	return c.get(ctx, "/stations/"+stationID+"/runs/"+runID+"/log")
+}

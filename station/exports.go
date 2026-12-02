@@ -146,6 +146,9 @@ var NewBleakBridgeBLEHost = sdk.NewBleakBridgeBLEHost
 var ParseRingBufferFrames = sdk.ParseRingBufferFrames
 var ToggleBluetooth = sdk.ToggleBluetooth
 var EnsureBluetoothOn = sdk.EnsureBluetoothOn
+var StartLogCapture = sdk.StartLogCapture
+var StopLogCapture = sdk.StopLogCapture
+var GetCapturedLog = sdk.GetCapturedLog
 
 // nrf package re-exports — flash, UICR, nrfjprog functions
 var FlashWithInstruments = nrfsdk.FlashWithInstruments
