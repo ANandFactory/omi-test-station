@@ -42,6 +42,8 @@ COMPANION_HASH    := $(shell shasum -a 256 $(COMPANION_APK) 2>/dev/null | cut -d
 
 # Read per-phase program ID: $(call program_id,<phase>)
 program_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('programs',{}).get('$(1)',{}).get('id',''))" 2>/dev/null)
+# Read per-phase program name: $(call program_name,<phase>)
+program_name = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('programs',{}).get('$(1)',{}).get('name',''))" 2>/dev/null)
 
 # Read station config: $(call station_cfg,<field>)
 station_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('$(1)',''))" 2>/dev/null)
@@ -107,7 +109,7 @@ BASE_LDFLAGS := -s -w \
 
 ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.ANFProgramID=$(if $(ANF_PROGRAM_ID),$(ANF_PROGRAM_ID),$(call program_id,$(1)))' \
-  -X '$(GOMOD)/station.ANFProgramName=$(ANF_PROGRAM_NAME)' \
+  -X '$(GOMOD)/station.ANFProgramName=$(if $(ANF_PROGRAM_NAME),$(ANF_PROGRAM_NAME),$(call program_name,$(1)))' \
   -X '$(GOMOD)/station.Version=$(call phase_ver,$(1))'
 
 

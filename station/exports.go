@@ -203,6 +203,13 @@ var (
 	ANFStationUUID    string
 	ANFSTTProvider    string
 	ANFVisionProvider string
+	ANFProgramName    string
+	ANFProgramVersion string
+	ANFRevisionName   string
+	ANFProductName    string
+	ANFUploadURL      string
+	ANFBuildTime      string
+	ANFProgramReleaseID string
 	CompanionVersion  string
 )
 
@@ -231,6 +238,13 @@ func SyncBuildVarsToSDK() {
 	sdk.ANFStationUUID = ANFStationUUID
 	sdk.ANFSTTProvider = ANFSTTProvider
 	sdk.ANFVisionProvider = ANFVisionProvider
+	sdk.ANFProgramName = ANFProgramName
+	sdk.ANFProgramVersion = ANFProgramVersion
+	sdk.ANFRevisionName = ANFRevisionName
+	sdk.ANFProductName = ANFProductName
+	sdk.ANFUploadURL = ANFUploadURL
+	sdk.ANFBuildTime = ANFBuildTime
+	sdk.ANFProgramReleaseID = ANFProgramReleaseID
 	sdk.CompanionVersion = CompanionVersion
 }
 
@@ -253,5 +267,12 @@ func SyncBuildVarsFromSDK() {
 	ANFStationUUID = sdk.ANFStationUUID
 	ANFSTTProvider = sdk.ANFSTTProvider
 	ANFVisionProvider = sdk.ANFVisionProvider
+	ANFProgramName = sdk.ANFProgramName
+	ANFProgramVersion = sdk.ANFProgramVersion
+	ANFRevisionName = sdk.ANFRevisionName
+	ANFProductName = sdk.ANFProductName
+	ANFUploadURL = sdk.ANFUploadURL
+	ANFBuildTime = sdk.ANFBuildTime
+	ANFProgramReleaseID = sdk.ANFProgramReleaseID
 	CompanionVersion = sdk.CompanionVersion
 }
