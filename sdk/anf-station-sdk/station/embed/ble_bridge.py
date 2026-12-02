@@ -203,7 +203,8 @@ def parse_request(msg_type: str, data: dict) -> Any:
 
 
 class BLEBridge:
-    def __init__(self) -> None:
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        self.loop = loop
         self.connections: dict[str, BleakClient] = {}
         self.active_notifs: dict[str, bool] = {}
         self.ws: Any = None
@@ -324,6 +325,8 @@ class BLEBridge:
         captured_handle = req.handle
         captured_uuid = req.uuid
 
+        captured_loop = self.loop
+
         def on_notify(_: Any, raw_data: bytes) -> None:
             notif = NotificationData(
                 handle=captured_handle,
@@ -332,7 +335,7 @@ class BLEBridge:
             )
             msg = encode_envelope(MsgType.NOTIFICATION, '', notif)
             try:
-                asyncio.get_event_loop().call_soon_threadsafe(asyncio.ensure_future, captured_ws.send(msg))
+                captured_loop.call_soon_threadsafe(asyncio.ensure_future, captured_ws.send(msg))
             except Exception:
                 pass
 
@@ -381,7 +384,7 @@ async def main() -> None:
     parser.add_argument('--port', type=int, default=8586)
     args = parser.parse_args()
 
-    bridge = BLEBridge()
+    bridge = BLEBridge(asyncio.get_running_loop())
 
     async with websockets.serve(bridge.handle_ws, '127.0.0.1', args.port):
         print(f'BLE bridge listening on ws://127.0.0.1:{args.port}/ws', flush=True)

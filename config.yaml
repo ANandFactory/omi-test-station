@@ -60,7 +60,7 @@ programs:
     version: "3.0.7"
   mfg:
     id: "2dfa1489-56c3-4b68-a0d1-a3874287bac5"
-    version: "3.0.60"
+    version: "3.0.61"
   mfg-fast:
     id: "675544d7-05d2-4b1d-9594-1039bd393930"
     version: "3.0.6"

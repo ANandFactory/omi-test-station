@@ -133,7 +133,9 @@ func DetectAllInstruments() DetectedInstruments {
 			d.HasAfplay = true
 		}
 	case "windows":
-		d.HasAfplay = true
+		if _, err := exec.LookPath("powershell"); err == nil {
+			d.HasAfplay = true
+		}
 	}
 	d.HasBleak = true
 
