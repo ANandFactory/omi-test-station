@@ -75,9 +75,16 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 	KillJLink()
 
 	if opts.RecoverDebug {
-		fmt.Println("  Recovering device (unlocking APPROTECT)...")
+		fmt.Println("Recovering CP_APPLICATION...")
 		if err := n.Recover("CP_APPLICATION"); err != nil {
 			return fmt.Errorf("recover APPROTECT: %w", err)
+		}
+		fmt.Println("  CP_APPLICATION: OK")
+		fmt.Println("Recovering CP_NETWORK...")
+		if err := n.Recover("CP_NETWORK"); err != nil {
+			fmt.Printf("  CP_NETWORK: %v (continuing)\n", err)
+		} else {
+			fmt.Println("  CP_NETWORK: OK")
 		}
 		time.Sleep(2 * time.Second)
 	}
@@ -146,6 +153,20 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 					return fmt.Errorf("flash %s (after APPROTECT recover): %w\nOutput: %s", t.label, err, out)
 				}
 				fmt.Printf("  %s: Verified OK (after APPROTECT recover)\n", t.label)
+				KillJLink()
+				continue
+			}
+			if strings.Contains(out, "memory did not") || strings.Contains(out, "verify failed") {
+				fmt.Printf("  %s: verify mismatch — recovering and retrying...\n", t.label)
+				KillJLink()
+				n.Recover(t.recoverAP)
+				KillJLink()
+				time.Sleep(2 * time.Second)
+				out, err = RunNrfutil(args...)
+				if err != nil {
+					return fmt.Errorf("flash %s (after verify recover): %w\nOutput: %s", t.label, err, out)
+				}
+				fmt.Printf("  %s: Verified OK (after verify recover)\n", t.label)
 				KillJLink()
 				continue
 			}
