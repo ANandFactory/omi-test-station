@@ -541,7 +541,7 @@ func CheckSystemDeps() {
 	out, _ := exec.Command(py, "--version").Output()
 	fmt.Printf("  python: %s (%s)\n", strings.TrimSpace(string(out)), py)
 
-	cmd := exec.Command(py, "-c", "import bleak; print(bleak.__version__)")
+	cmd := exec.Command(py, "-Ic", "import importlib.metadata; print(importlib.metadata.version('bleak'))")
 	bleakOut, err := cmd.Output()
 	if err != nil {
 		fmt.Printf("  bleak: NOT INSTALLED\n")

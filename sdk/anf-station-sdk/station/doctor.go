@@ -38,10 +38,8 @@ func CheckNrfjprogDoctor() {
 }
 
 func CheckPython() {
-	path, err := exec.LookPath("python3")
-	if err != nil {
-		path, err = exec.LookPath("python")
-	}
+	path := FindPython()
+	out, err := exec.Command(path, "--version").Output()
 	if err != nil {
 		fmt.Println("  [FAIL] python: NOT FOUND")
 		fmt.Println("         Install Python 3.10+:")
@@ -56,9 +54,12 @@ func CheckPython() {
 		}
 		return
 	}
-	out, _ := exec.Command(path, "--version").Output()
 	ver := strings.TrimSpace(string(out))
-	fmt.Printf("  [OK]   python: %s (%s)\n", ver, path)
+	resolved, _ := exec.LookPath(path)
+	if resolved == "" {
+		resolved = path
+	}
+	fmt.Printf("  [OK]   python: %s (%s)\n", ver, resolved)
 
 	pkgs := []string{"bleak", "pyserial"}
 	missing := checkPipPackages(path, pkgs)
