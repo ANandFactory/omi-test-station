@@ -97,11 +97,12 @@ func cpuModel() string {
 			}
 		}
 	case "windows":
-		out, err := exec.Command("wmic", "cpu", "get", "name", "/value").Output()
+		out, err := exec.Command("powershell", "-NoProfile", "-Command",
+			"(Get-CimInstance Win32_Processor).Name").Output()
 		if err == nil {
 			s := strings.TrimSpace(string(out))
-			if i := strings.Index(s, "="); i >= 0 {
-				return strings.TrimSpace(s[i+1:])
+			if s != "" {
+				return s
 			}
 		}
 	}
@@ -133,14 +134,12 @@ func machineSerial() string {
 			}
 		}
 	case "windows":
-		out, err := exec.Command("wmic", "bios", "get", "serialnumber", "/value").Output()
+		out, err := exec.Command("powershell", "-NoProfile", "-Command",
+			"(Get-CimInstance Win32_BIOS).SerialNumber").Output()
 		if err == nil {
 			s := strings.TrimSpace(string(out))
-			if i := strings.Index(s, "="); i >= 0 {
-				s = strings.TrimSpace(s[i+1:])
-				if s != "" && s != "None" {
-					return s
-				}
+			if s != "" && s != "None" {
+				return s
 			}
 		}
 	}
