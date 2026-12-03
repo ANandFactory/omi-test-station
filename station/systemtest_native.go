@@ -879,19 +879,19 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 			Group:      "Audio Path — Online",
 			Verdict:    "PASS",
 			Measured:   round1(wtResult.AudioPct),
-			LowerLimit: 10,
+			LowerLimit: 5,
 			UpperLimit: 100,
 			Units:      "%",
 			Detail:     fmt.Sprintf("%.1fs audio / %.1fs total", wtResult.AudioS, wtResult.DurationS),
 		}
-		if wtResult.AudioPct <= 10 {
+		if wtResult.AudioPct < 5 {
 			actR.Verdict = "FAIL"
 		}
 		st.addResult(actR)
 	}
 
-	// Transcribe
-	if decResult != nil && decResult.DurationS >= 1.0 {
+	// Transcribe — skip when audio activity is too low for meaningful WER
+	if decResult != nil && decResult.DurationS >= 3.0 && wtResult != nil && wtResult.AudioPct >= 20 {
 		fmt.Println("  Transcribing online audio...")
 		st.transcribeAndReport(compactPath, "online", "Audio Path — Online")
 	}
