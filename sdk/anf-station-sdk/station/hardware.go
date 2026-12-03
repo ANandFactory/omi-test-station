@@ -1,6 +1,7 @@
 package station
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"runtime"
@@ -8,11 +9,14 @@ import (
 )
 
 type MachineInfo struct {
-	OS         string `json:"os"`
-	Arch       string `json:"arch"`
-	Hostname   string `json:"hostname"`
-	GoVer      string `json:"go_version"`
-	PythonVer  string `json:"python_version,omitempty"`
+	OS          string `json:"os"`
+	Arch        string `json:"arch"`
+	Hostname    string `json:"hostname"`
+	MACAddr     string `json:"mac_address,omitempty"`
+	CPU         string `json:"cpu,omitempty"`
+	Serial      string `json:"serial,omitempty"`
+	GoVer       string `json:"go_version"`
+	PythonVer   string `json:"python_version,omitempty"`
 	NrfjprogVer string `json:"nrfjprog_version,omitempty"`
 }
 
@@ -22,10 +26,100 @@ func GetMachineInfo() MachineInfo {
 		OS:          runtime.GOOS + "/" + osVersion(),
 		Arch:        runtime.GOARCH,
 		Hostname:    hostname,
+		MACAddr:     primaryMAC(),
+		CPU:         cpuModel(),
+		Serial:      machineSerial(),
 		GoVer:       strings.TrimPrefix(runtime.Version(), "go"),
 		PythonVer:   toolVersion("python3", "--version"),
 		NrfjprogVer: toolVersion("nrfjprog", "--version"),
 	}
+}
+
+func primaryMAC() string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagLoopback != 0 || len(iface.HardwareAddr) == 0 {
+			continue
+		}
+		if iface.Flags&net.FlagUp != 0 {
+			return iface.HardwareAddr.String()
+		}
+	}
+	for _, iface := range ifaces {
+		if len(iface.HardwareAddr) > 0 {
+			return iface.HardwareAddr.String()
+		}
+	}
+	return ""
+}
+
+func cpuModel() string {
+	switch runtime.GOOS {
+	case "darwin":
+		out, err := exec.Command("sysctl", "-n", "machdep.cpu.brand_string").Output()
+		if err == nil {
+			return strings.TrimSpace(string(out))
+		}
+	case "linux":
+		out, err := exec.Command("grep", "-m1", "model name", "/proc/cpuinfo").Output()
+		if err == nil {
+			s := strings.TrimSpace(string(out))
+			if i := strings.Index(s, ":"); i >= 0 {
+				return strings.TrimSpace(s[i+1:])
+			}
+		}
+	case "windows":
+		out, err := exec.Command("wmic", "cpu", "get", "name", "/value").Output()
+		if err == nil {
+			s := strings.TrimSpace(string(out))
+			if i := strings.Index(s, "="); i >= 0 {
+				return strings.TrimSpace(s[i+1:])
+			}
+		}
+	}
+	return ""
+}
+
+func machineSerial() string {
+	switch runtime.GOOS {
+	case "darwin":
+		out, err := exec.Command("ioreg", "-l").Output()
+		if err == nil {
+			for _, line := range strings.Split(string(out), "\n") {
+				if strings.Contains(line, "IOPlatformSerialNumber") {
+					if i := strings.LastIndex(line, "\""); i > 0 {
+						s := line[:i]
+						if j := strings.LastIndex(s, "\""); j >= 0 {
+							return s[j+1:]
+						}
+					}
+				}
+			}
+		}
+	case "linux":
+		out, err := exec.Command("cat", "/sys/class/dmi/id/board_serial").Output()
+		if err == nil {
+			s := strings.TrimSpace(string(out))
+			if s != "" && s != "None" {
+				return s
+			}
+		}
+	case "windows":
+		out, err := exec.Command("wmic", "bios", "get", "serialnumber", "/value").Output()
+		if err == nil {
+			s := strings.TrimSpace(string(out))
+			if i := strings.Index(s, "="); i >= 0 {
+				s = strings.TrimSpace(s[i+1:])
+				if s != "" && s != "None" {
+					return s
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func toolVersion(name string, arg string) string {
@@ -50,6 +144,15 @@ func BuildMachineMeta(m MachineInfo, instruments []InstrumentInfo) map[string]st
 		"Machine Arch": m.Arch,
 		"Machine Host": m.Hostname,
 		"Go Version":   m.GoVer,
+	}
+	if m.MACAddr != "" {
+		meta["MAC Address"] = m.MACAddr
+	}
+	if m.CPU != "" {
+		meta["CPU"] = m.CPU
+	}
+	if m.Serial != "" {
+		meta["Machine Serial"] = m.Serial
 	}
 	if m.PythonVer != "" {
 		meta["Python Version"] = m.PythonVer
