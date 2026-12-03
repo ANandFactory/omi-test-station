@@ -18,6 +18,7 @@ type AudioPlayer struct {
 	cmd        *exec.Cmd
 	tmpFile    string
 	instrument AudioOutput
+	winAudio   bool
 }
 
 func StartAudio(ap AudioPlayback) (*AudioPlayer, error) {
@@ -38,7 +39,8 @@ func StartAudio(ap AudioPlayback) (*AudioPlayer, error) {
 		return nil, err
 	}
 
-	return &AudioPlayer{cmd: cmd, tmpFile: tmpDir}, nil
+	isWin := runtime.GOOS == "windows"
+	return &AudioPlayer{cmd: cmd, tmpFile: tmpDir, winAudio: isWin}, nil
 }
 
 func platformPlayWAV(path string) (*exec.Cmd, error) {
@@ -58,12 +60,7 @@ func platformPlayWAV(path string) (*exec.Cmd, error) {
 		}
 		return cmd, nil
 	case "windows":
-		cmd := exec.Command("powershell", "-c",
-			fmt.Sprintf(`(New-Object Media.SoundPlayer '%s').PlaySync()`, path))
-		if err := cmd.Start(); err != nil {
-			return nil, fmt.Errorf("start powershell audio: %w", err)
-		}
-		return cmd, nil
+		return windowsPlayWAV(path)
 	default:
 		return nil, fmt.Errorf("audio playback not supported on %s", runtime.GOOS)
 	}
@@ -101,7 +98,9 @@ func (p *AudioPlayer) Stop() {
 		}
 		return
 	}
-	if p.cmd != nil && p.cmd.Process != nil {
+	if p.winAudio {
+		windowsStopAudio()
+	} else if p.cmd != nil && p.cmd.Process != nil {
 		p.cmd.Process.Kill()
 		p.cmd.Wait()
 	}

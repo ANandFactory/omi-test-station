@@ -169,6 +169,9 @@ func (a *MacAudioOutput) PlayTone(freqHz int, durationMs int) error {
 }
 
 func (a *MacAudioOutput) Stop() error {
+	if runtime.GOOS == "windows" {
+		windowsStopAudio()
+	}
 	if a.cmd != nil && a.cmd.Process != nil {
 		a.cmd.Process.Kill()
 		a.cmd = nil
