@@ -2,25 +2,46 @@ package station
 
 import (
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 )
 
 type MachineInfo struct {
-	OS       string `json:"os"`
-	Arch     string `json:"arch"`
-	Hostname string `json:"hostname"`
-	GoVer    string `json:"go_version"`
+	OS         string `json:"os"`
+	Arch       string `json:"arch"`
+	Hostname   string `json:"hostname"`
+	GoVer      string `json:"go_version"`
+	PythonVer  string `json:"python_version,omitempty"`
+	NrfjprogVer string `json:"nrfjprog_version,omitempty"`
 }
 
 func GetMachineInfo() MachineInfo {
 	hostname, _ := os.Hostname()
 	return MachineInfo{
-		OS:       runtime.GOOS + "/" + osVersion(),
-		Arch:     runtime.GOARCH,
-		Hostname: hostname,
-		GoVer:    strings.TrimPrefix(runtime.Version(), "go"),
+		OS:          runtime.GOOS + "/" + osVersion(),
+		Arch:        runtime.GOARCH,
+		Hostname:    hostname,
+		GoVer:       strings.TrimPrefix(runtime.Version(), "go"),
+		PythonVer:   toolVersion("python3", "--version"),
+		NrfjprogVer: toolVersion("nrfjprog", "--version"),
 	}
+}
+
+func toolVersion(name string, arg string) string {
+	out, err := exec.Command(name, arg).CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	s := strings.TrimSpace(string(out))
+	if i := strings.Index(s, "\n"); i >= 0 {
+		s = s[:i]
+	}
+	for _, prefix := range []string{"Python ", "nrfjprog version: "} {
+		s = strings.TrimPrefix(s, prefix)
+	}
+	s = strings.TrimSpace(s)
+	return s
 }
 
 func BuildMachineMeta(m MachineInfo, instruments []InstrumentInfo) map[string]string {
@@ -29,6 +50,12 @@ func BuildMachineMeta(m MachineInfo, instruments []InstrumentInfo) map[string]st
 		"Machine Arch": m.Arch,
 		"Machine Host": m.Hostname,
 		"Go Version":   m.GoVer,
+	}
+	if m.PythonVer != "" {
+		meta["Python Version"] = m.PythonVer
+	}
+	if m.NrfjprogVer != "" {
+		meta["nrfjprog Version"] = m.NrfjprogVer
 	}
 	if len(instruments) > 0 {
 		var parts []string
