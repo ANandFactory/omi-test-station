@@ -153,7 +153,7 @@ func FlashGoldenBase(workspace, runDir string, ctx *RunContext) error {
 	prog := ctx.Instruments.Programmer
 	fmt.Printf("Flashing golden-base %s via %s...\n", ver, prog.Name())
 	t0 := time.Now()
-	opts := FlashOpts{FullErase: true}
+	opts := FlashOpts{FullErase: true, RecoverDebug: true}
 	if ctx.PreserveState {
 		opts = FlashOpts{FullErase: false, PreserveState: true}
 	}
