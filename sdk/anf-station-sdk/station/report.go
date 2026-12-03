@@ -376,7 +376,6 @@ function toggle(el){
 func GenerateANFReport(runDir string) {
 	anfCLI, err := exec.LookPath("anandfactory")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "  ANF report: anandfactory CLI not found (skipped)\n")
 		return
 	}
 
