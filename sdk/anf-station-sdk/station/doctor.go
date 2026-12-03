@@ -24,7 +24,15 @@ func CheckNrfjprogDoctor() {
 		}
 		return
 	}
-	out, _ := exec.Command(path, "--version").Output()
+	out, err := exec.Command(path, "--version").Output()
+	if err != nil {
+		fmt.Printf("  [FAIL] nrfjprog: found at %s but cannot run\n", path)
+		if runtime.GOOS == "windows" {
+			fmt.Println("         J-Link driver may be missing. Install SEGGER J-Link:")
+			fmt.Println("         https://www.segger.com/downloads/jlink/")
+		}
+		return
+	}
 	ver := strings.TrimSpace(strings.Split(string(out), "\n")[0])
 	fmt.Printf("  [OK]   nrfjprog: %s\n", ver)
 }
@@ -79,9 +87,14 @@ func checkPipPackages(python string, pkgs []string) []string {
 }
 
 func CheckJLink() {
+	_, lookErr := exec.LookPath("nrfjprog")
+	if lookErr != nil {
+		fmt.Println("  [WARN] J-Link check skipped (nrfjprog not installed)")
+		return
+	}
 	out, err := exec.Command("nrfjprog", "--ids").Output()
 	if err != nil {
-		fmt.Println("  [WARN] No J-Link probes detected (is one connected via USB?)")
+		fmt.Println("  [WARN] nrfjprog --ids failed (J-Link driver may need install)")
 		return
 	}
 	probes := strings.TrimSpace(string(out))
