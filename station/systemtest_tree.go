@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -214,57 +213,27 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 					},
 					{
 						ID:   "offline_disconnect",
-						Name: "AAD Wake + Radio Disconnect",
+						Name: "BLE Disconnect",
 						Run: func(nc *NodeCtx) {
-							SetSystemVolume(100)
-
-							if st.audio != nil {
-								toneWAV := findAADWakeTone()
-								if toneWAV != "" {
-									wavData, _ := os.ReadFile(toneWAV)
-									if len(wavData) > 0 {
-										fmt.Println("  AAD keep-alive burst (2s tone — powers on SD card)...")
-										p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
-										if err == nil {
-											time.Sleep(2500 * time.Millisecond)
-											p.Stop()
-										}
-									}
-								}
-							}
-							fmt.Println("\n  BLE disconnect (GATT only — WebSocket stays alive)...")
+							fmt.Println("\n  Full BLE disconnect...")
 							if st.conn != nil {
 								st.conn.Disconnect()
 								st.conn = nil
 							}
-							fmt.Println("  BLE disconnected — device now in offline recording mode")
+							if st.isNativeBLE() {
+								st.ble.Close()
+							} else if st.ctx.Instruments.CompanionPhone != "" {
+								StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+							}
+							fmt.Println("  BLE disconnected — device records offline to ring buffer")
 						},
 					},
 					{
 						ID:   "offline_recording",
 						Name: "Offline Recording",
 						Run: func(nc *NodeCtx) {
-							SetSystemVolume(100)
-							var offlinePlayer *AudioPlayer
-							if st.audio != nil {
-								speechWAV := findSpeechWAV()
-								if speechWAV != "" {
-									wavData, _ := os.ReadFile(speechWAV)
-									if len(wavData) > 0 {
-										fmt.Printf("  Playing %s (full 10s → SD)...\n", filepath.Base(speechWAV))
-										p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
-										if err == nil {
-											offlinePlayer = p
-										}
-									}
-								}
-							}
-
-							fmt.Println("\n[11/13] Offline Recording")
+							fmt.Println("\n[11/13] Offline Recording (speech while BLE disconnected)")
 							st.testOfflineRecording()
-							if offlinePlayer != nil {
-								offlinePlayer.Stop()
-							}
 						},
 					},
 					{

@@ -588,7 +588,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 	}
 	defer ctx.Instruments.CloseAll()
 
-	if BoardRev != "" {
+	if BoardRev != "" && ctx.Instruments.DUTIdentifier != nil {
 		if deviceRev := ctx.Instruments.DUTIdentifier.ReadBoardRev(); deviceRev != "" && deviceRev != BoardRev {
 			FatalExit("BOARD REV MISMATCH: binary built for %q but device has %q\n", BoardRev, deviceRev)
 		}

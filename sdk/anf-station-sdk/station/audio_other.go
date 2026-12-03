@@ -12,3 +12,5 @@ func windowsPlayWAV(path string) (*exec.Cmd, error) {
 }
 
 func windowsStopAudio() {}
+
+func windowsSetVolume(pct int) {}

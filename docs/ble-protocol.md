@@ -140,7 +140,7 @@ Pusher checks subscription every 100 iterations (`transport.c:1733`):
 bt_gatt_is_subscribed(conn, &audio_service.attrs[1], BT_GATT_CCC_NOTIFY)
 ```
 
-If not subscribed: frame is not sent over BLE but IS still written to SD storage if live_session is active.
+If not subscribed (`!conn || !is_subscribed`): frame is not sent over BLE. Audio IS written to ring buffer with session=0 if `is_sd_on()`. If connected AND subscribed but no custody (`live_session == 0`), frames are NOT stored — `invalidate_next = true`. See §3b for the full three-branch breakdown.
 
 ### 2f. Mute
 
@@ -173,16 +173,23 @@ pusher loop (transport.c:1785-1813):
 
 ### 3b. When BLE Disconnected
 
-Without BLE, the pusher still runs but `is_subscribed` is false. Audio frames are written to SD only:
+Without BLE, the pusher still runs. `conn` is NULL, so the else branch fires (`transport.c:1810-1813`):
 ```c
-// transport.c:1807-1808
-} else if (!sent) {
-    live_pack.invalidate_next = true;
+} else {  // !conn || !is_subscribed
+    if (is_sd_on()) {
+        write_to_storage(0U, packet_next_index);  // session=0 → ring buffer
+    }
+}
 ```
 
-Actually, when disconnected `conn` is NULL so the entire BLE path is skipped. But the codec thread still encodes and writes to tx_queue. The pusher reads from tx_queue but skips push_to_gatt. If `storage_live_session()` returns 0 (no custody), audio is written to SD via the **direct recording path** in `sd_card.c` (not through the ring buffer live-persist path shown above).
+Audio frames are written to the **same ring buffer** with session=0 (no live-persist token). There is no separate "direct recording path" — all audio (online and offline) goes through `sd_ring_write_record()`.
 
-The direct recording path: `sd_card.c` has a separate write path for non-live audio that writes raw audio files. The ring buffer path is for live persistence only.
+**Three branches in the pusher** (`transport.c:1801-1813`):
+1. `conn && is_subscribed && live_session != 0` — custody active → ring with session token
+2. `conn && is_subscribed && live_session == 0` — online-only → `invalidate_next` (NOT stored)
+3. `!conn || !is_subscribed` — offline → ring with session=0 (if SD is on)
+
+**Key implication:** When connected with Audio CCCD subscribed but no custody, frames are streamed over BLE but NOT written to ring. Only the disconnected path (branch 3) or custody path (branch 1) stores to SD.
 
 ### 3c. SD Card Raw Audio Packet Format
 
