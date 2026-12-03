@@ -471,9 +471,8 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
 	os.WriteFile(filepath.Join(ctx.RunDir, "manifest.json"), manifestJSON, 0644)
 
-	fmt.Printf("\n%s\n", strings.Repeat("=", 50))
-	fmt.Printf("%s: %dP / %dF / %dS  Overall: %s\n", info.Name, summary.Pass, summary.Fail, summary.Skip, summary.Verdict)
-	fmt.Printf("%s\n", strings.Repeat("=", 50))
+	PrintVerdictBanner(info.Name, summary.Verdict, summary.Pass, summary.Fail, summary.Skip,
+		fmt.Sprintf("%.1fs", elapsed))
 
 	for _, r := range result.Results {
 		icon := map[string]string{"PASS": "P", "FAIL": "F", "SKIP": "S"}[r.Verdict]
@@ -551,7 +550,11 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		}
 	}
 
-	fmt.Printf("\nRun dir: %s\n", ctx.RunDir)
+	reportPath := filepath.Join(ctx.RunDir, info.ID+"_report.html")
+	if _, err := os.Stat(reportPath); err != nil {
+		reportPath = ""
+	}
+	PrintNextSteps(summary.Verdict, ctx.RunDir, reportPath, manifest.SerialNumber)
 }
 
 func formatResultDetail(r TestResult) string {
@@ -711,27 +714,52 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 
 	elapsed := time.Since(start)
 
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Println("  Manufacturing Pipeline Summary")
-	fmt.Println(strings.Repeat("=", 60))
-
-	for _, r := range runs {
-		verdict := "SKIP"
-		if r.Result != nil {
-			verdict = r.Result.Verdict()
-		}
-		icon := map[string]string{"PASS": "P", "FAIL": "F", "SKIP": "S"}[verdict]
-		fmt.Printf("  [%s] %-20s %s  (%.1fs)\n", icon, r.Info.Name, verdict, r.Duration.Seconds())
-	}
-	fmt.Println(strings.Repeat("-", 60))
 	verdict := "PASS"
 	if !allPass {
 		verdict = "FAIL"
 	}
-	fmt.Printf("  Overall: %s  (%s)\n", verdict, formatPipelineDuration(elapsed))
-	fmt.Println(strings.Repeat("=", 60))
+	totalP, totalF, totalS := 0, 0, 0
+	for _, r := range runs {
+		if r.Result != nil {
+			s := r.Result.Summary()
+			totalP += s.Pass
+			totalF += s.Fail
+			totalS += s.Skip
+		}
+	}
 
-	savePipelineReportFromRuns(runs, ctx, verdict, elapsed)
+	PrintVerdictBanner("Manufacturing", verdict, totalP, totalF, totalS, formatPipelineDuration(elapsed))
+
+	for _, r := range runs {
+		rv := "SKIP"
+		if r.Result != nil {
+			rv = r.Result.Verdict()
+		}
+		icon := map[string]string{"PASS": "P", "FAIL": "F", "SKIP": "S"}[rv]
+		fmt.Printf("  [%s] %-20s %s  (%.1fs)\n", icon, r.Info.Name, rv, r.Duration.Seconds())
+	}
+	fmt.Println()
+
+	runDir := savePipelineReportFromRuns(runs, ctx, verdict, elapsed)
+
+	serial := ""
+	if ctx.Identity != nil && ctx.Identity.Serial != "" {
+		serial = ctx.Identity.Serial
+	}
+	reportPath := ""
+	if runDir != "" {
+		rp := filepath.Join(runDir, "report.html")
+		if _, err := os.Stat(rp); err == nil {
+			reportPath = rp
+		}
+		if reportPath == "" {
+			rp = filepath.Join(runDir, "pipeline_report.html")
+			if _, err := os.Stat(rp); err == nil {
+				reportPath = rp
+			}
+		}
+	}
+	PrintNextSteps(verdict, runDir, reportPath, serial)
 
 	if !allPass {
 		os.Exit(1)
@@ -745,7 +773,7 @@ type phaseRunResult struct {
 	Error    error
 }
 
-func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict string, elapsed time.Duration) {
+func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict string, elapsed time.Duration) string {
 	p := GetProduct()
 	now := time.Now().UTC()
 	tsStr := now.Format("20060102-150405")
@@ -971,7 +999,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 			agePath, encErr := EncryptRunDir(runDir)
 			if encErr != nil {
 				fmt.Fprintf(os.Stderr, "  WARNING: encrypt failed: %v\n", encErr)
-				return
+				return runDir
 			}
 			os.RemoveAll(runDir)
 			if uploadErr := UploadFile(agePath, EffectiveBaseURL()+"/api/v1/upload", ANFToken); uploadErr != nil {
@@ -987,13 +1015,14 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		agePath, err := EncryptRunDir(runDir)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "  WARNING: encrypt failed: %v\n", err)
-			return
+			return runDir
 		}
 		os.RemoveAll(runDir)
 		if err := UploadFile(agePath, EffectiveBaseURL()+"/api/v1/upload", ANFToken); err != nil {
 			fmt.Fprintf(os.Stderr, "  WARNING: upload failed: %v\n", err)
 		}
 	}
+	return runDir
 }
 
 func multiInfoV2(binaryName string, phases []Phase) {
