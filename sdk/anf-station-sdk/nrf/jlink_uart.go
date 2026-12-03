@@ -150,42 +150,38 @@ func resolveJLinkUARTDarwin(serial string) (string, error) {
 }
 
 func resolveJLinkUARTWindows(serial string) (string, error) {
+	// J-Link serial lives in the parent USB composite device, not in the child COM port.
+	// Traverse parent chain: find COM ports with SEGGER VID, check if parent contains serial.
 	psCmd := fmt.Sprintf(
-		`Get-CimInstance Win32_PnPEntity | Where-Object { $_.DeviceID -like '*%s*' -and $_.Name -match 'COM\d+' } | ForEach-Object { if ($_.Name -match '(COM\d+)') { $Matches[1] } }`,
+		`Get-PnpDevice -Class Ports -Status OK -ErrorAction SilentlyContinue | `+
+			`Where-Object { $_.InstanceId -like 'USB\VID_1366*' -and $_.FriendlyName -match 'COM\d+' } | `+
+			`ForEach-Object { `+
+			`$p = (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_Parent' -ErrorAction SilentlyContinue).Data; `+
+			`if ($p -match '%s') { if ($_.FriendlyName -match '(COM\d+)') { $Matches[1] } } `+
+			`}`,
 		serial,
 	)
 	out, err := exec.Command("powershell", "-NoProfile", "-Command", psCmd).Output()
-	if err != nil {
-		return resolveJLinkUARTWindowsWMIC(serial)
-	}
-
-	port := strings.TrimSpace(string(out))
-	if port != "" {
-		return port, nil
-	}
-
-	return resolveJLinkUARTWindowsWMIC(serial)
-}
-
-func resolveJLinkUARTWindowsWMIC(serial string) (string, error) {
-	out, err := exec.Command("wmic", "path", "Win32_SerialPort", "get", "DeviceID,PNPDeviceID", "/format:csv").Output()
-	if err != nil {
-		return "", fmt.Errorf("wmic query failed: %w — use --uart to specify COM port manually", err)
-	}
-
-	for _, line := range strings.Split(string(out), "\n") {
-		if strings.Contains(line, serial) {
-			fields := strings.Split(line, ",")
-			if len(fields) >= 2 {
-				port := strings.TrimSpace(fields[1])
-				if strings.HasPrefix(port, "COM") {
-					return port, nil
-				}
-			}
+	if err == nil {
+		port := strings.TrimSpace(string(out))
+		if port != "" {
+			return port, nil
 		}
 	}
 
-	return "", fmt.Errorf("J-Link %s not found — is it connected? Use --uart to specify COM port manually", serial)
+	// Fallback: single J-Link — match any SEGGER COM port by name
+	psFallback := `Get-PnpDevice -Class Ports -Status OK -ErrorAction SilentlyContinue | ` +
+		`Where-Object { $_.FriendlyName -like '*JLink*UART*' } | ` +
+		`ForEach-Object { if ($_.FriendlyName -match '(COM\d+)') { $Matches[1] } }`
+	out, err = exec.Command("powershell", "-NoProfile", "-Command", psFallback).Output()
+	if err == nil {
+		ports := strings.Fields(strings.TrimSpace(string(out)))
+		if len(ports) == 1 {
+			return ports[0], nil
+		}
+	}
+
+	return "", fmt.Errorf("J-Link %s UART not found -- is it connected? Use --uart to specify COM port manually", serial)
 }
 
 func ListJLinksWithPorts() ([]JLinkInfo, error) {
