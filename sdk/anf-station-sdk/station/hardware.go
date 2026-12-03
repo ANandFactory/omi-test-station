@@ -23,6 +23,41 @@ func GetMachineInfo() MachineInfo {
 	}
 }
 
+func BuildMachineMeta(m MachineInfo, instruments []InstrumentInfo) map[string]string {
+	meta := map[string]string{
+		"Machine OS":   m.OS,
+		"Machine Arch": m.Arch,
+		"Machine Host": m.Hostname,
+		"Go Version":   m.GoVer,
+	}
+	if len(instruments) > 0 {
+		var parts []string
+		for _, inst := range instruments {
+			label := inst.Role + ":" + inst.Name
+			if inst.Address != "" {
+				label += " [" + inst.Address + "]"
+			}
+			parts = append(parts, label)
+		}
+		meta["Instruments"] = strings.Join(parts, " | ")
+	}
+	return meta
+}
+
+func MergeMeta(base, extra map[string]string) map[string]string {
+	if base == nil && extra == nil {
+		return nil
+	}
+	out := map[string]string{}
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out
+}
+
 func BuildSubunits(hwIDs HardwareIDs) []Subunit {
 	p := GetProduct()
 	chipFamily := hwIDs.ChipFamily
