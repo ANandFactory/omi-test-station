@@ -2150,25 +2150,21 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		Detail: fmt.Sprintf("Mock DFU: %s (%s)", mockVersion, filepath.Base(dfuPath)), DurationMs: 0,
 	})
 
-	// OTA uses mcumgr CLI via macOS CoreBluetooth — not the companion's Android BLE.
-	// Android BLE stays OFF throughout to prevent companion auto-reconnecting.
-	peerName := "Omi"
-
-	// Step 1: BLE cleanup — disable Android, reset device for mcumgr
+	// Step 1: BLE cleanup — disable companion, reset device for clean BLE state
 	t0 := time.Now()
-	fmt.Println("  [OTA] BLE cleanup for mcumgr...")
+	fmt.Println("  [OTA] BLE cleanup for SMP...")
 	if ctx.Instruments != nil && ctx.Instruments.CompanionPhone != "" {
 		StopCompanionApp(ctx.Instruments.CompanionPhone)
 	}
 	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "disable").Run()
-	if ctx.ProbeSerial != "" {
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-		KillJLink()
+	if ctx.Instruments.Programmer != nil {
+		fmt.Println("  [OTA] Resetting device via programmer...")
+		ctx.Instruments.Programmer.Reset()
 	}
 	time.Sleep(1 * time.Second)
 	addResult(TestResult{
 		TestID: "ota_ble_scan_" + versionSuffix, Verdict: "PASS",
-		Detail:     fmt.Sprintf("BLE cleanup for mcumgr (%dms)", time.Since(t0).Milliseconds()),
+		Detail:     fmt.Sprintf("BLE cleanup (%dms)", time.Since(t0).Milliseconds()),
 		Measured:   int(time.Since(t0).Milliseconds()),
 		Units:      "ms",
 		LowerLimit: 1,
@@ -2176,7 +2172,6 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		DurationMs: int(time.Since(t0).Milliseconds()),
 	})
 
-	// Ensure Android BLE stays off and is re-enabled on return
 	defer func() {
 		exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
 		if ctx.Instruments != nil && ctx.Instruments.CompanionPhone != "" {
@@ -2184,24 +2179,57 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		}
 	}()
 
-	// Step 2: Read pre-OTA slot 0 hash via mcumgr
+	// Step 2: Connect via BLE instrument and start SMP
+	ble := ctx.Instruments.BLE
+	if ble == nil {
+		addResult(TestResult{
+			TestID: "ota_pre_hash_read_" + versionSuffix, Verdict: "FAIL",
+			Detail: "No BLE instrument available for OTA", DurationMs: int(time.Since(t0).Milliseconds()),
+		})
+		return results
+	}
+
 	t0 = time.Now()
-	fmt.Println("  [OTA] Reading pre-OTA image list via mcumgr...")
+	fmt.Println("  [OTA] Connecting via BLE for SMP...")
+	conn := otaScanConnect(ble, 3)
+	if conn == nil {
+		addResult(TestResult{
+			TestID: "ota_pre_hash_read_" + versionSuffix, Verdict: "FAIL",
+			Detail: "BLE connect failed after 3 attempts", DurationMs: int(time.Since(t0).Milliseconds()),
+		})
+		return results
+	}
+	defer conn.Disconnect()
+
+	smp := NewSMPClient(conn)
+	if err := smp.Start(); err != nil {
+		addResult(TestResult{
+			TestID: "ota_pre_hash_read_" + versionSuffix, Verdict: "FAIL",
+			Detail: fmt.Sprintf("SMP start failed: %v", err), DurationMs: int(time.Since(t0).Milliseconds()),
+		})
+		return results
+	}
+
+	slots, err := smp.ImageList()
+	if err != nil {
+		addResult(TestResult{
+			TestID: "ota_pre_hash_read_" + versionSuffix, Verdict: "FAIL",
+			Detail: fmt.Sprintf("SMP image list failed: %v", err), DurationMs: int(time.Since(t0).Milliseconds()),
+		})
+		return results
+	}
+
 	var preHash string
-	for attempt := 0; attempt < 3; attempt++ {
-		preHash = mcumgrSlot0Hash(peerName)
-		if preHash != "" {
+	for _, s := range slots {
+		if s.Slot == 0 {
+			preHash = s.HashHex()
 			break
-		}
-		if attempt < 2 {
-			fmt.Printf("  Attempt %d failed, toggling BLE...\n", attempt+1)
-			otaToggleMacBLE()
 		}
 	}
 	if preHash == "" {
 		addResult(TestResult{
 			TestID: "ota_pre_hash_read_" + versionSuffix, Verdict: "FAIL",
-			Detail: "mcumgr image list failed after 3 attempts", DurationMs: int(time.Since(t0).Milliseconds()),
+			Detail: "No slot 0 image found", DurationMs: int(time.Since(t0).Milliseconds()),
 		})
 		return results
 	}
@@ -2216,31 +2244,36 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		DurationMs: int(time.Since(t0).Milliseconds()),
 	})
 
-	// Step 3: Extract .bin from DFU zip and upload via mcumgr
+	// Step 3: Upload DFU via SMP over BLE
 	t0 = time.Now()
-	fmt.Printf("  [OTA] Uploading %s DFU via mcumgr...\n", mockVersion)
-	binPath, sizeKB, err := extractDFUBin(dfuPath)
-	if err != nil {
-		addResult(TestResult{
-			TestID: "ota_dfu_upload_" + versionSuffix, Verdict: "FAIL",
-			Detail: fmt.Sprintf("DFU extract failed: %v", err), DurationMs: int(time.Since(t0).Milliseconds()),
-		})
-		return results
-	}
-	defer os.Remove(binPath)
-	uploadOut, uploadErr := mcumgrCmd(peerName, "image", "upload", "-w", "10", binPath)
+	fmt.Printf("  [OTA] Uploading %s DFU via SMP...\n", mockVersion)
+	lastPct := 0
+	uploadResult, uploadErr := smp.ImageUpload(dfuPath, 400, func(sent, total int) {
+		pct := sent * 100 / total
+		if pct >= lastPct+10 {
+			fmt.Printf("  [OTA] Upload: %d%%\n", pct)
+			lastPct = pct
+		}
+	})
 	dur := int(time.Since(t0).Milliseconds())
 	elapsedS := float64(dur) / 1000.0
-	if uploadErr != nil {
+	if uploadErr != nil || uploadResult == nil || !uploadResult.Success {
+		detail := "Upload failed"
+		if uploadErr != nil {
+			detail = fmt.Sprintf("Upload failed: %v", uploadErr)
+		} else if uploadResult != nil {
+			detail = fmt.Sprintf("Upload failed: %s", uploadResult.Error)
+		}
 		addResult(TestResult{
 			TestID: "ota_dfu_upload_" + versionSuffix, Verdict: "FAIL",
-			Detail: fmt.Sprintf("Upload failed: %s", uploadOut), DurationMs: dur,
+			Detail: detail, DurationMs: dur,
 		})
 		return results
 	}
+	sizeKB := float64(uploadResult.BytesSent) / 1024.0
 	addResult(TestResult{
 		TestID: "ota_dfu_upload_" + versionSuffix, Verdict: "PASS",
-		Detail:     fmt.Sprintf("%.0fKB uploaded in %.1fs via mcumgr", sizeKB, elapsedS),
+		Detail:     fmt.Sprintf("%.0fKB uploaded in %.1fs via SMP", sizeKB, elapsedS),
 		Measured:   round1(sizeKB),
 		Units:      "KB",
 		LowerLimit: 1,
@@ -2261,40 +2294,35 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		})
 	}
 
-	// Step 4: Poll for slot 1 hash (replaces fixed 8s settle)
+	// Step 4: Read slot 1 hash and mark as pending
 	t0 = time.Now()
-	fmt.Println("  [OTA] Waiting for flash write to settle...")
-	slot1Hash := ""
-	for pollAttempt := 0; pollAttempt < 6; pollAttempt++ {
-		if pollAttempt > 0 {
-			time.Sleep(2 * time.Second)
-		}
-		slot1Hash = mcumgrSlot1Hash(peerName)
-		if slot1Hash != "" {
-			fmt.Printf("  Slot 1 ready after %dms\n", time.Since(t0).Milliseconds())
-			break
-		}
-	}
+	fmt.Println("  [OTA] Reading post-upload image list...")
+	slots, err = smp.ImageList()
 	pendingOK := false
 	pendingDetail := ""
-	if slot1Hash != "" {
-		fmt.Printf("  Slot 1 hash: %s\n", slot1Hash[:16])
-		fmt.Println("  [OTA] Marking slot 1 as pending (test on next reboot)...")
-		testOut, err := mcumgrCmd(peerName, "image", "test", slot1Hash)
-		pendingOK = err == nil
-		if pendingOK {
-			fmt.Printf("  [OTA] image test response: %s\n", strings.TrimSpace(testOut))
-			// Verify pending flag by reading image list again
-			verifyHash := mcumgrSlot1Hash(peerName)
-			if verifyHash != "" {
-				fmt.Printf("  [OTA] Verified: slot 1 still present (%s)\n", verifyHash[:16])
+	if err == nil {
+		var slot1Hash []byte
+		for _, s := range slots {
+			if s.Slot == 1 {
+				slot1Hash = s.Hash
+				fmt.Printf("  Slot 1 hash: %s\n", s.HashHex())
+				break
 			}
-			pendingDetail = fmt.Sprintf("Slot 1 marked as pending (%dms)", time.Since(t0).Milliseconds())
+		}
+		if slot1Hash != nil {
+			fmt.Println("  [OTA] Marking slot 1 as pending (test on next reboot)...")
+			_, testErr := smp.ImageTest(slot1Hash)
+			pendingOK = testErr == nil
+			if pendingOK {
+				pendingDetail = fmt.Sprintf("Slot 1 marked as pending (%dms)", time.Since(t0).Milliseconds())
+			} else {
+				pendingDetail = fmt.Sprintf("Image test failed: %v (%dms)", testErr, time.Since(t0).Milliseconds())
+			}
 		} else {
-			pendingDetail = fmt.Sprintf("Image test command failed: %s (%dms)", strings.TrimSpace(testOut), time.Since(t0).Milliseconds())
+			pendingDetail = fmt.Sprintf("Slot 1 empty after upload (%dms)", time.Since(t0).Milliseconds())
 		}
 	} else {
-		pendingDetail = fmt.Sprintf("Slot 1 hash not found after upload (%dms)", time.Since(t0).Milliseconds())
+		pendingDetail = fmt.Sprintf("Post-upload image list failed: %v (%dms)", err, time.Since(t0).Milliseconds())
 	}
 	addResult(TestResult{
 		TestID:     "ota_pending_mark_" + versionSuffix,
@@ -2310,14 +2338,13 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		return results
 	}
 
-	// Step 5: Reset and wait for MCUboot swap + boot.
-	// Use hardware reset (J-Link) for reliable MCUboot swap — mcumgr reset alone
-	// sometimes fails to trigger a full power cycle needed for swap.
-	fmt.Println("  [OTA] Triggering MCUboot reset via mcumgr...")
-	mcumgrCmd(peerName, "reset")
+	// Step 5: Reset device for MCUboot swap
+	fmt.Println("  [OTA] Triggering MCUboot reset via SMP...")
+	smp.Reset()
+	conn.Disconnect()
 	time.Sleep(2 * time.Second)
 	if ctx.Instruments.Programmer != nil {
-		fmt.Println("  [OTA] Hardware reset via J-Link (belt-and-suspenders)...")
+		fmt.Println("  [OTA] Hardware reset via programmer (belt-and-suspenders)...")
 		ctx.Instruments.Programmer.Reset()
 	}
 	fmt.Println("  Waiting 15s for MCUboot swap + reboot...")
@@ -2326,7 +2353,7 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 	// Step 6: Verify OTA via DIS version — this is the app-level check.
 	// Close BLE, toggle Bluetooth to clear GATT cache, then reopen fresh.
 	t0 = time.Now()
-	ble := ctx.Instruments.BLE
+	ble = ctx.Instruments.BLE
 	if ble != nil {
 		fmt.Println("  [OTA] Closing BLE before GATT cache clear...")
 		ble.Close()
@@ -2403,7 +2430,8 @@ func otaScanConnect(ble BLEHost, maxAttempts int) BLEConnection {
 		fmt.Printf("  [OTA] BLE connect attempt %d/%d...\n", attempt+1, maxAttempts)
 		devices, err := ble.Scan(context.Background(), 15)
 		if err != nil {
-			otaToggleMacBLE()
+			fmt.Printf("  Attempt %d failed, toggling BLE...\n", attempt+1)
+			ToggleBluetooth()
 			continue
 		}
 		addr := ""
@@ -2414,69 +2442,17 @@ func otaScanConnect(ble BLEHost, maxAttempts int) BLEConnection {
 			}
 		}
 		if addr == "" {
-			otaToggleMacBLE()
+			fmt.Printf("  Attempt %d: device not found, toggling BLE...\n", attempt+1)
+			ToggleBluetooth()
 			continue
 		}
 		conn, err := ble.Connect(context.Background(), addr)
 		if err == nil {
 			return conn
 		}
-		otaToggleMacBLE()
+		ToggleBluetooth()
 	}
 	return nil
-}
-
-func otaToggleMacBLE() {
-	// No-op: BLE state is managed by proper setup/teardown.
-	// mcumgr retries handle transient connection failures.
-}
-
-func mcumgrCmd(peerName string, args ...string) (string, error) {
-	cmdArgs := []string{"--conntype", "ble", "--connstring", "peer_name=" + peerName, "-t", "60", "-r", "3"}
-	cmdArgs = append(cmdArgs, args...)
-	out, err := exec.Command("mcumgr", cmdArgs...).CombinedOutput()
-	if err != nil {
-		return string(out), fmt.Errorf("mcumgr %s: %w (%s)", args[0], err, strings.TrimSpace(string(out)))
-	}
-	return string(out), nil
-}
-
-func mcumgrSlot0Hash(peerName string) string {
-	out, err := mcumgrCmd(peerName, "image", "list")
-	if err != nil {
-		return ""
-	}
-	return parseMcumgrSlotHash(out, 0)
-}
-
-func mcumgrSlot1Hash(peerName string) string {
-	out, err := mcumgrCmd(peerName, "image", "list")
-	if err != nil {
-		return ""
-	}
-	return parseMcumgrSlotHash(out, 1)
-}
-
-func parseMcumgrSlotHash(output string, slot int) string {
-	lines := strings.Split(output, "\n")
-	inSlot := false
-	slotStr := fmt.Sprintf("image=%d slot=%d", 0, slot)
-	for _, line := range lines {
-		if strings.Contains(line, slotStr) {
-			inSlot = true
-			continue
-		}
-		if inSlot && strings.Contains(line, "hash:") {
-			parts := strings.SplitN(line, "hash:", 2)
-			if len(parts) == 2 {
-				return strings.TrimSpace(parts[1])
-			}
-		}
-		if inSlot && strings.Contains(line, "image=") {
-			break
-		}
-	}
-	return ""
 }
 
 // readDISViaInstrument scans to verify device is advertising, then connects and reads DIS firmware revision.
@@ -2680,109 +2656,6 @@ asyncio.run(capture())
 	return frames, timestamps
 }
 
-func mcumgrSlot0Version(peerName string) string {
-	out, err := mcumgrCmd(peerName, "image", "list")
-	if err != nil {
-		return ""
-	}
-	return parseMcumgrSlotVersion(out, 0)
-}
-
-func parseMcumgrSlotVersion(output string, slot int) string {
-	lines := strings.Split(output, "\n")
-	inSlot := false
-	slotStr := fmt.Sprintf("image=%d slot=%d", 0, slot)
-	for _, line := range lines {
-		if strings.Contains(line, slotStr) {
-			inSlot = true
-			continue
-		}
-		if inSlot && strings.Contains(line, "version:") {
-			parts := strings.SplitN(line, "version:", 2)
-			if len(parts) == 2 {
-				return strings.TrimSpace(parts[1])
-			}
-		}
-		if inSlot && strings.Contains(line, "image=") {
-			break
-		}
-	}
-	return ""
-}
-
-func extractDFUBin(dfuZipPath string) (binPath string, sizeKB float64, err error) {
-	tmpDir, err := os.MkdirTemp("", "ota-dfu-*")
-	if err != nil {
-		return "", 0, err
-	}
-	out, err := exec.Command("unzip", "-o", dfuZipPath, "-d", tmpDir).CombinedOutput()
-	if err != nil {
-		os.RemoveAll(tmpDir)
-		return "", 0, fmt.Errorf("unzip: %w (%s)", err, string(out))
-	}
-
-	// Read manifest.json to find the app-core binary (image_index 0, not net-core 1)
-	appFile := ""
-	manifestPath := filepath.Join(tmpDir, "manifest.json")
-	if data, err := os.ReadFile(manifestPath); err == nil {
-		var manifest struct {
-			Files []struct {
-				Type       string `json:"type"`
-				File       string `json:"file"`
-				ImageIndex string `json:"image_index"`
-			} `json:"files"`
-		}
-		if json.Unmarshal(data, &manifest) == nil {
-			for _, f := range manifest.Files {
-				if f.Type == "application" && f.ImageIndex == "0" {
-					appFile = f.File
-					break
-				}
-			}
-			if appFile == "" {
-				for _, f := range manifest.Files {
-					if strings.HasSuffix(f.File, ".signed.bin") {
-						appFile = f.File
-						break
-					}
-				}
-			}
-		}
-	}
-
-	// Fallback: prefer .signed.bin over any .bin
-	if appFile == "" {
-		entries, _ := os.ReadDir(tmpDir)
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), ".signed.bin") || strings.HasSuffix(e.Name(), "app_update.bin") {
-				appFile = e.Name()
-				break
-			}
-		}
-		if appFile == "" {
-			for _, e := range entries {
-				if strings.HasSuffix(e.Name(), ".bin") {
-					appFile = e.Name()
-					break
-				}
-			}
-		}
-	}
-
-	if appFile == "" {
-		os.RemoveAll(tmpDir)
-		return "", 0, fmt.Errorf("no application binary found in DFU zip")
-	}
-
-	p := filepath.Join(tmpDir, appFile)
-	info, err := os.Stat(p)
-	if err != nil {
-		os.RemoveAll(tmpDir)
-		return "", 0, fmt.Errorf("app binary not found: %s", appFile)
-	}
-	fmt.Printf("  Extracted %s (%.0f KB)\n", appFile, float64(info.Size())/1024)
-	return p, float64(info.Size()) / 1024, nil
-}
 
 func verdictGELE(val, lower, upper float64) string {
 	if val >= lower && val <= upper {

@@ -179,6 +179,12 @@ var WriteUICRSerialViaInstrument = nrfsdk.WriteUICRSerialViaInstrument
 var WriteUICRBoardRevViaInstrument = nrfsdk.WriteUICRBoardRevViaInstrument
 var HasUICRCacheViaInstrument = nrfsdk.HasUICRCacheViaInstrument
 var VerifyUICRGateViaInstrument = nrfsdk.VerifyUICRGateViaInstrument
+var NewSMPClient = nrfsdk.NewSMPClient
+
+type SMPClient = nrfsdk.SMPClient
+type SlotInfo = nrfsdk.SlotInfo
+
+const SMPCharUUID = nrfsdk.SMPCharUUID
 
 // Const re-exports
 const CapAudio = sdk.CapAudio

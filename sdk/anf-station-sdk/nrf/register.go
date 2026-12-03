@@ -15,11 +15,11 @@ func nrfSetup(flags *station.InstrumentFlags, baud int, set *station.InstrumentS
 	}
 
 	switch flags.Programmer.Backend {
-	case "nrfutil":
-		set.Programmer = NewNrfutilProgrammer(jlinkSerial)
-		set.DUTIdentifier = NewJLinkDUTIdentifier(jlinkSerial)
-	case "jlink", "nrfjprog", "auto", "":
+	case "nrfjprog":
 		set.Programmer = NewJLinkProgrammer(jlinkSerial)
+		set.DUTIdentifier = NewJLinkDUTIdentifier(jlinkSerial)
+	case "nrfutil", "jlink", "auto", "":
+		set.Programmer = NewNrfutilProgrammer(jlinkSerial)
 		set.DUTIdentifier = NewJLinkDUTIdentifier(jlinkSerial)
 	}
 
