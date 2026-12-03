@@ -6,36 +6,62 @@ import (
 )
 
 const (
-	colorReset  = "\033[0m"
-	colorBold   = "\033[1m"
-	colorRed    = "\033[91m"
-	colorGreen  = "\033[92m"
-	bgGreen     = "\033[42;97;1m"
-	bgRed       = "\033[41;97;1m"
+	colorReset = "\033[0m"
+	colorBold  = "\033[1m"
+	colorRed   = "\033[91m"
+	colorGreen = "\033[92m"
+	bgGreen    = "\033[42;97;1m"
+	bgRed      = "\033[41;97;1m"
 )
 
 const bannerWidth = 60
 
+var asciiPASS = []string{
+	` ██████   █████  ███████ ███████ `,
+	` ██   ██ ██   ██ ██      ██      `,
+	` ██████  ███████ ███████ ███████ `,
+	` ██      ██   ██      ██      ██ `,
+	` ██      ██   ██ ███████ ███████ `,
+}
+
+var asciiFAIL = []string{
+	` ███████  █████  ██ ██      `,
+	` ██      ██   ██ ██ ██      `,
+	` █████   ███████ ██ ██      `,
+	` ██      ██   ██ ██ ██      `,
+	` ██      ██   ██ ██ ███████ `,
+}
+
 func PrintVerdictBanner(label string, verdict string, passed, failed, skipped int, elapsed string) {
 	bg := bgGreen
+	art := asciiPASS
 	if verdict != "PASS" {
 		bg = bgRed
+		art = asciiFAIL
 	}
 
 	pad := func(s string) string {
-		if len(s) < bannerWidth {
-			return s + strings.Repeat(" ", bannerWidth-len(s))
+		// Count visible width (runes, not bytes) for correct padding with unicode block chars
+		w := 0
+		for _, r := range s {
+			w++
+			_ = r
+		}
+		if w < bannerWidth {
+			return s + strings.Repeat(" ", bannerWidth-w)
 		}
 		return s
 	}
 
 	blank := strings.Repeat(" ", bannerWidth)
-	title := pad(fmt.Sprintf("  %s — %s", label, verdict))
-	stats := pad(fmt.Sprintf("  %dP / %dF / %dS    %s", passed, failed, skipped, elapsed))
+	info := pad(fmt.Sprintf("  %s  %dP / %dF / %dS  %s", label, passed, failed, skipped, elapsed))
 
 	fmt.Printf("\n%s%s%s\n", bg, blank, colorReset)
-	fmt.Printf("%s%s%s\n", bg, title, colorReset)
-	fmt.Printf("%s%s%s\n", bg, stats, colorReset)
+	for _, line := range art {
+		fmt.Printf("%s%s%s\n", bg, pad(line), colorReset)
+	}
+	fmt.Printf("%s%s%s\n", bg, blank, colorReset)
+	fmt.Printf("%s%s%s\n", bg, info, colorReset)
 	fmt.Printf("%s%s%s\n\n", bg, blank, colorReset)
 }
 
