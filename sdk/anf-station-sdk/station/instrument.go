@@ -306,15 +306,22 @@ func (s *InstrumentSet) HasCapability(name string) bool {
 type InstrumentInfo struct {
 	Role    string `json:"role"`
 	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
 	Backend string `json:"backend,omitempty"`
 	Address string `json:"address,omitempty"`
 }
 
-// InstrumentDetail provides backend and address for the instrument list.
+// InstrumentDetail provides backend, address, and version for the instrument list.
 // Instruments that implement this get richer reporting.
 type InstrumentDetail interface {
 	Backend() string
 	Address() string
+}
+
+// InstrumentVersioner is optionally implemented by instruments that can
+// report their version (firmware, driver, or library).
+type InstrumentVersioner interface {
+	Version() string
 }
 
 // Describe returns a structured summary of all active instruments.
@@ -339,6 +346,9 @@ func (s *InstrumentSet) Describe() []InstrumentInfo {
 			if d, ok := e.inst.(InstrumentDetail); ok {
 				info.Backend = d.Backend()
 				info.Address = d.Address()
+			}
+			if v, ok := e.inst.(InstrumentVersioner); ok {
+				info.Version = v.Version()
 			}
 			out = append(out, info)
 		}

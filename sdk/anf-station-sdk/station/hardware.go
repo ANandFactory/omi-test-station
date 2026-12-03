@@ -9,15 +9,17 @@ import (
 )
 
 type MachineInfo struct {
-	OS          string `json:"os"`
-	Arch        string `json:"arch"`
-	Hostname    string `json:"hostname"`
-	MACAddr     string `json:"mac_address,omitempty"`
-	CPU         string `json:"cpu,omitempty"`
-	Serial      string `json:"serial,omitempty"`
-	GoVer       string `json:"go_version"`
-	PythonVer   string `json:"python_version,omitempty"`
-	NrfjprogVer string `json:"nrfjprog_version,omitempty"`
+	OS          string            `json:"os"`
+	Arch        string            `json:"arch"`
+	Hostname    string            `json:"hostname"`
+	MACAddr     string            `json:"mac_address,omitempty"`
+	CPU         string            `json:"cpu,omitempty"`
+	Serial      string            `json:"serial,omitempty"`
+	GoVer       string            `json:"go_version"`
+	PythonVer   string            `json:"python_version,omitempty"`
+	NrfjprogVer string            `json:"nrfjprog_version,omitempty"`
+	NrfutilVer  string            `json:"nrfutil_version,omitempty"`
+	PyPackages  map[string]string `json:"python_packages,omitempty"`
 }
 
 func GetMachineInfo() MachineInfo {
@@ -32,7 +34,30 @@ func GetMachineInfo() MachineInfo {
 		GoVer:       strings.TrimPrefix(runtime.Version(), "go"),
 		PythonVer:   toolVersion("python3", "--version"),
 		NrfjprogVer: toolVersion("nrfjprog", "--version"),
+		NrfutilVer:  toolVersion("nrfutil", "--version"),
+		PyPackages:  pythonPackageVersions(),
 	}
+}
+
+func pythonPackageVersions() map[string]string {
+	pkgs := []string{"bleak", "pyserial", "ppk2_api"}
+	script := "import importlib.metadata as m\nfor p in ['" +
+		strings.Join(pkgs, "','") +
+		"']:\n try:\n  print(p+'='+m.version(p))\n except: pass"
+	out, err := exec.Command("python3", "-Ic", script).Output()
+	if err != nil {
+		return nil
+	}
+	result := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if i := strings.Index(line, "="); i > 0 {
+			result[line[:i]] = line[i+1:]
+		}
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
 }
 
 func primaryMAC() string {
@@ -131,7 +156,7 @@ func toolVersion(name string, arg string) string {
 	if i := strings.Index(s, "\n"); i >= 0 {
 		s = s[:i]
 	}
-	for _, prefix := range []string{"Python ", "nrfjprog version: "} {
+	for _, prefix := range []string{"Python ", "nrfjprog version: ", "nrfutil "} {
 		s = strings.TrimPrefix(s, prefix)
 	}
 	s = strings.TrimSpace(s)
@@ -160,10 +185,19 @@ func BuildMachineMeta(m MachineInfo, instruments []InstrumentInfo) map[string]st
 	if m.NrfjprogVer != "" {
 		meta["nrfjprog Version"] = m.NrfjprogVer
 	}
+	if m.NrfutilVer != "" {
+		meta["nrfutil Version"] = m.NrfutilVer
+	}
+	for pkg, ver := range m.PyPackages {
+		meta["pip:"+pkg] = ver
+	}
 	if len(instruments) > 0 {
 		var parts []string
 		for _, inst := range instruments {
 			label := inst.Role + ":" + inst.Name
+			if inst.Version != "" {
+				label += " v" + inst.Version
+			}
 			if inst.Address != "" {
 				label += " [" + inst.Address + "]"
 			}
