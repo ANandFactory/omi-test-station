@@ -310,6 +310,7 @@ func ParseRunFlags(args []string) *RunContext {
 	fs.String("camera", "", "Camera -- android:http, android:http:<port>")
 	fs.String("power", "", "Power profiler -- ppk2, ppk2:<serial>, none")
 	fs.String("uart", "", "UART port -- COM48, /dev/ttyUSB0, /dev/tty.usbserial-*")
+	fs.String("phone", "", "Android phone serial -- shorthand for --ble android:http --speaker android:adb --camera android:http")
 
 	fs.String("dut-id", "", "Device under test ID")
 	fs.String("board", "", "Board name")
@@ -335,6 +336,7 @@ func ParseRunFlags(args []string) *RunContext {
 	viper.BindPFlag("instruments.camera", fs.Lookup("camera"))
 	viper.BindPFlag("instruments.power", fs.Lookup("power"))
 	viper.BindPFlag("instruments.uart", fs.Lookup("uart"))
+	viper.BindPFlag("instruments.phone", fs.Lookup("phone"))
 	viper.BindPFlag("instruments.baud", fs.Lookup("baud"))
 	viper.BindPFlag("run.dut_id", fs.Lookup("dut-id"))
 	viper.BindPFlag("run.board", fs.Lookup("board"))
