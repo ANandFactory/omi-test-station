@@ -76,7 +76,7 @@ func ResolveIdentity(id DUTIdentifier, pipelineChipUID, pipelineSerial string) (
 
 	chipUID := id.ReadChipUID()
 	if chipUID == "" {
-		return nil, fmt.Errorf("cannot read chip UID — check debug probe connection")
+		return nil, fmt.Errorf("cannot read chip UID -- check debug probe connection")
 	}
 
 	// Cached serial (survives partial erase, lost on full erase)

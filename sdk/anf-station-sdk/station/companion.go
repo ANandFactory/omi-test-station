@@ -40,13 +40,13 @@ func EnsureCompanionApp(phoneSerial string) error {
 
 	// 2. Install or upgrade if needed
 	if installedVersion == "" {
-		fmt.Println("  [companion] Not installed — installing...")
+		fmt.Println("  [companion] Not installed -- installing...")
 		if err := installAPK(adb); err != nil {
 			return fmt.Errorf("install companion APK: %w", err)
 		}
 		fmt.Println("  [companion] Installed companion app")
 	} else if CompanionVersion != "" && installedVersion != CompanionVersion {
-		fmt.Printf("  [companion] Upgrading %s → %s...\n", installedVersion, CompanionVersion)
+		fmt.Printf("  [companion] Upgrading %s -> %s...\n", installedVersion, CompanionVersion)
 		if err := installAPK(adb); err != nil {
 			return fmt.Errorf("upgrade companion APK: %w", err)
 		}
@@ -106,7 +106,7 @@ func EnsureCompanionAlive(phoneSerial string) bool {
 		return true
 	}
 
-	fmt.Println("  [companion] Not responding — restarting...")
+	fmt.Println("  [companion] Not responding -- restarting...")
 	adb := adbCmd(phoneSerial)
 	adb("shell", "am", "force-stop", CompanionPackage).CombinedOutput()
 	time.Sleep(time.Second)

@@ -146,14 +146,14 @@ func CmdDescribe() {
 	if AppHash == "" {
 		fmt.Println("  No hashes embedded (dev build)")
 	} else if err := VerifyEmbeddedAssets(); err != nil {
-		fmt.Printf("  FAILED — %v\n", err)
+		fmt.Printf("  FAILED -- %v\n", err)
 	} else {
 		fmt.Println("  All embedded assets verified OK")
 	}
 }
 
 func printCap(name string, req Requirement) {
-	label := "—"
+	label := "--"
 	switch req {
 	case Required:
 		label = "REQUIRED"

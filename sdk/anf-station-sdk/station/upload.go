@@ -105,7 +105,7 @@ func UploadFile(agePath, serverURL, token string) error {
 		ReportURL string `json:"report_url"`
 	}
 	if err := json.Unmarshal(respBody, &result); err == nil && result.Status != "" {
-		fmt.Printf("Server: %s — %s\n", result.Status, result.Message)
+		fmt.Printf("Server: %s -- %s\n", result.Status, result.Message)
 		if result.ReportURL != "" {
 			fmt.Printf("Report: %s\n", result.ReportURL)
 		}

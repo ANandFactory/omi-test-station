@@ -31,7 +31,7 @@ func (c *MacCamera) Open(ctx context.Context) error {
 	}
 	if _, err := exec.LookPath("imagesnap"); err != nil {
 		if _, err := exec.LookPath("ffmpeg"); err != nil {
-			return fmt.Errorf("neither imagesnap nor ffmpeg found — install via: brew install imagesnap")
+			return fmt.Errorf("neither imagesnap nor ffmpeg found -- install via: brew install imagesnap")
 		}
 	}
 	c.open = true
@@ -109,15 +109,15 @@ func (a *MacAudioOutput) Open(ctx context.Context) error {
 	switch runtime.GOOS {
 	case "darwin":
 		if _, err := exec.LookPath("afplay"); err != nil {
-			return fmt.Errorf("afplay not found — should be built into macOS")
+			return fmt.Errorf("afplay not found -- should be built into macOS")
 		}
 	case "linux":
 		if _, err := exec.LookPath("aplay"); err != nil {
-			return fmt.Errorf("aplay not found — install via: sudo apt install alsa-utils")
+			return fmt.Errorf("aplay not found -- install via: sudo apt install alsa-utils")
 		}
 	case "windows":
 		if _, err := exec.LookPath("powershell"); err != nil {
-			return fmt.Errorf("powershell not found — required for audio on Windows")
+			return fmt.Errorf("powershell not found -- required for audio on Windows")
 		}
 	}
 	a.open = true
@@ -165,7 +165,7 @@ func (a *MacAudioOutput) PlayTone(freqHz int, durationMs int) error {
 		return nil
 	}
 
-	return fmt.Errorf("sox not found — install via: brew install sox (macOS/Linux) or choco install sox (Windows)")
+	return fmt.Errorf("sox not found -- install via: brew install sox (macOS/Linux) or choco install sox (Windows)")
 }
 
 func (a *MacAudioOutput) Stop() error {
@@ -183,7 +183,7 @@ func NewMacBLEHost() *MacBLEHost {
 }
 
 func WaitForHumanAction(prompt string) {
-	fmt.Printf("\n>>> %s — press Enter to continue... ", prompt)
+	fmt.Printf("\n>>> %s -- press Enter to continue... ", prompt)
 	var input string
 	fmt.Scanln(&input)
 	time.Sleep(500 * time.Millisecond)

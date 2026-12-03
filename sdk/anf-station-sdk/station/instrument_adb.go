@@ -235,7 +235,7 @@ func (c *AndroidCamera) CaptureToFile(path string) error {
 	}
 	resp, err := http.Get(url)
 	if err != nil {
-		return fmt.Errorf("companion app not reachable on port %d — camera capture requires the companion app running on the phone: %w", c.apiPort, err)
+		return fmt.Errorf("companion app not reachable on port %d -- camera capture requires the companion app running on the phone: %w", c.apiPort, err)
 	}
 	defer resp.Body.Close()
 
@@ -299,7 +299,7 @@ func (b *AndroidBLEHost) Open(ctx context.Context) error {
 
 	c := newBLEWSClient(b.apiPort)
 	if err := c.Connect(); err != nil {
-		return fmt.Errorf("BLE companion app not reachable on port %d — is the app running? %w", b.apiPort, err)
+		return fmt.Errorf("BLE companion app not reachable on port %d -- is the app running? %w", b.apiPort, err)
 	}
 	b.client = c
 	b.open = true

@@ -15,7 +15,7 @@ type DoctorCheck struct {
 func CheckNrfjprogInstalled() DoctorCheck {
 	path, err := exec.LookPath("nrfjprog")
 	if err != nil {
-		return DoctorCheck{"nrfjprog", "NOT FOUND — install Nordic nRF Command Line Tools", 2}
+		return DoctorCheck{"nrfjprog", "NOT FOUND -- install Nordic nRF Command Line Tools v10.24+", 2}
 	}
 	out, err := exec.Command("nrfjprog", "--version").Output()
 	if err != nil {
@@ -28,7 +28,7 @@ func CheckNrfjprogInstalled() DoctorCheck {
 func CheckNrfutilInstalled() DoctorCheck {
 	path, err := exec.LookPath("nrfutil")
 	if err != nil {
-		return DoctorCheck{"nrfutil", "NOT FOUND — brew install --cask nrfutil && nrfutil install device", 2}
+		return DoctorCheck{"nrfutil", "NOT FOUND -- see https://www.nordicsemi.com/Products/Development-tools/nRF-Util", 2}
 	}
 	out, err := exec.Command("nrfutil", "--version").Output()
 	if err != nil {
@@ -44,7 +44,7 @@ func CheckJLinkProbe() DoctorCheck {
 	}
 	out, err := exec.Command("nrfjprog", "--ids").Output()
 	if err != nil {
-		return DoctorCheck{"J-Link probe", "nrfjprog --ids failed — is J-Link driver installed?", 2}
+		return DoctorCheck{"J-Link probe", "nrfjprog --ids failed -- is J-Link driver installed?", 2}
 	}
 	var probes []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -54,7 +54,7 @@ func CheckJLinkProbe() DoctorCheck {
 		}
 	}
 	if len(probes) == 0 {
-		return DoctorCheck{"J-Link probe", "no probes detected — is the USB cable connected?", 2}
+		return DoctorCheck{"J-Link probe", "no probes detected -- is the USB cable connected?", 2}
 	}
 	if len(probes) == 1 {
 		return DoctorCheck{"J-Link probe", fmt.Sprintf("S/N %s", probes[0]), 0}

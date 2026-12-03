@@ -43,7 +43,7 @@ func (b *BleakBridgeBLEHost) Open(ctx context.Context) error {
 
 	scriptPath := b.findBridgeScript()
 	if scriptPath == "" {
-		return fmt.Errorf("ble_bridge.py not found — install bleak+websockets and ensure scripts/ble_bridge/ble_bridge.py exists")
+		return fmt.Errorf("ble_bridge.py not found -- install bleak+websockets and ensure scripts/ble_bridge/ble_bridge.py exists")
 	}
 
 	pythonBin := FindPython()

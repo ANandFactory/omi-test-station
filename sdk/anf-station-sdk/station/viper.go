@@ -304,8 +304,7 @@ func buildInstrumentsFromConfig(cfg StationYAML) (*InstrumentSet, *VisionCalibra
 
 	set, err := flags.BuildInstrumentSet(cfg.Instruments.Baud)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
-		os.Exit(1)
+		FatalExit("instruments: %v\n", err)
 	}
 
 	var vc *VisionCalibration
@@ -337,8 +336,7 @@ func CmdConfig() {
 		fmt.Printf("# loaded from: %s\n\n", loadedConfig)
 		data, err := os.ReadFile(loadedConfig)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error reading %s: %v\n", loadedConfig, err)
-			os.Exit(1)
+			FatalExit("error reading %s: %v\n", loadedConfig, err)
 		}
 		fmt.Print(string(data))
 		return

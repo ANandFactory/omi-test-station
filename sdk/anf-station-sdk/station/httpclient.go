@@ -53,7 +53,7 @@ func HttpDoWithRetry(method, url string, body []byte, headers map[string]string,
 			respBody, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
 			lastErr = fmt.Errorf("server %d: %s", resp.StatusCode, string(respBody))
-			fmt.Printf("  Server error %d — will retry\n", resp.StatusCode)
+			fmt.Printf("  Server error %d -- will retry\n", resp.StatusCode)
 			continue
 		}
 

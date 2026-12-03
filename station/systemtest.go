@@ -534,7 +534,8 @@ func CheckSystemDeps() {
 	fmt.Println("BLE bridge:")
 	py := FindPython()
 	if _, err := exec.LookPath(py); err != nil {
-		fmt.Println("  python: NOT FOUND — required for BLE bridge")
+		fmt.Println("  python: NOT FOUND -- required for BLE bridge")
+		fmt.Println("          Install Python 3.10+: https://www.python.org/downloads/")
 		return
 	}
 	out, _ := exec.Command(py, "--version").Output()
@@ -543,7 +544,8 @@ func CheckSystemDeps() {
 	cmd := exec.Command(py, "-c", "import bleak; print(bleak.__version__)")
 	bleakOut, err := cmd.Output()
 	if err != nil {
-		fmt.Println("  bleak: NOT INSTALLED (pip install bleak)")
+		fmt.Printf("  bleak: NOT INSTALLED\n")
+		fmt.Printf("         Install: %s -m pip install bleak\n", py)
 	} else {
 		fmt.Printf("  bleak: %s\n", strings.TrimSpace(string(bleakOut)))
 	}

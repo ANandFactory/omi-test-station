@@ -3,7 +3,6 @@ package provision
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"time"
 
 	anf "anandfactory/sdk"
@@ -451,10 +450,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 }
 
 func checkDeps() {
-	_, err := exec.Command("which", "nrfjprog").CombinedOutput()
-	if err != nil {
-		fmt.Println("  [WARN] nrfjprog not found (required for device provisioning)")
-	} else {
-		fmt.Println("  [OK] nrfjprog")
-	}
+	station.CheckNrfjprogDoctor()
+	station.CheckPython()
+	station.CheckJLink()
 }

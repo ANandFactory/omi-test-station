@@ -44,14 +44,12 @@ func RunSingle(phase Phase) {
 
 	if len(info.GoldenJSON()) > 0 {
 		if err := VerifyGoldenManifest(info.GoldenJSON(), info.AppHex(), info.NetHex()); err != nil {
-			fmt.Fprintf(os.Stderr, "GOLDEN INTEGRITY ERROR: %v\n", err)
-			os.Exit(99)
+			FatalExit("GOLDEN INTEGRITY ERROR: %v\n", err)
 		}
 	}
 
 	if err := VerifyEmbeddedAssets(); err != nil {
-		fmt.Fprintf(os.Stderr, "INTEGRITY ERROR: %v\n", err)
-		os.Exit(99)
+		FatalExit("INTEGRITY ERROR: %v\n", err)
 	}
 
 	if len(os.Args) < 2 {
@@ -64,8 +62,7 @@ func RunSingle(phase Phase) {
 
 	if hook, ok := commandHooks[cmd]; ok {
 		if err := hook(args); err != nil {
-			fmt.Fprintf(os.Stderr, "%s: %v\n", cmd, err)
-			os.Exit(1)
+			FatalExit("%s: %v\n", cmd, err)
 		}
 		return
 	}
@@ -75,30 +72,26 @@ func RunSingle(phase Phase) {
 		if tuneHook != nil {
 			tuneHook(phase, args)
 		} else {
-			fmt.Fprintf(os.Stderr, "tune: not registered — import the phase's tune package\n")
-			os.Exit(1)
+			FatalExit("tune: not registered -- import the phase's tune package\n")
 		}
 	case "run":
 		StartLogCapture()
 		ctx := ParseRunFlags(args)
 		if err := ctx.Instruments.OpenAll(bgCtx()); err != nil {
-			fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
-			os.Exit(1)
+			FatalExit("instruments: %v\n", err)
 		}
 		defer ctx.Instruments.CloseAll()
 		if err := ctx.Instruments.CheckCapabilities(info.Capabilities); err != nil {
-			fmt.Fprintf(os.Stderr, "%v\n", err)
-			os.Exit(1)
+			FatalExit("%v\n", err)
 		}
 		if BoardRev != "" && info.ID != "provision" {
 			if deviceRev := ctx.Instruments.DUTIdentifier.ReadBoardRev(); deviceRev != "" && deviceRev != BoardRev {
-				fmt.Fprintf(os.Stderr, "BOARD REV MISMATCH: binary built for %q but device has %q\n", BoardRev, deviceRev)
-				os.Exit(1)
+				FatalExit("BOARD REV MISMATCH: binary built for %q but device has %q\n", BoardRev, deviceRev)
 			}
 		}
 		result, err := phase.Run(ctx)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "run: %v\n", err)
+			fmt.Printf("run: %v\n", err)
 		}
 		if result != nil {
 			WriteAndUploadResult(ctx, info, result)
@@ -108,28 +101,23 @@ func RunSingle(phase Phase) {
 		}
 	case "upload":
 		if err := CmdUpload(args); err != nil {
-			fmt.Fprintf(os.Stderr, "upload: %v\n", err)
-			os.Exit(1)
+			FatalExit("upload: %v\n", err)
 		}
 	case "transcribe":
 		if err := CmdTranscribe(args); err != nil {
-			fmt.Fprintf(os.Stderr, "transcribe: %v\n", err)
-			os.Exit(1)
+			FatalExit("transcribe: %v\n", err)
 		}
 	case "play-audio":
 		if err := CmdPlayAudio(args); err != nil {
-			fmt.Fprintf(os.Stderr, "play-audio: %v\n", err)
-			os.Exit(1)
+			FatalExit("play-audio: %v\n", err)
 		}
 	case "stop-audio":
 		if err := CmdStopAudio(); err != nil {
-			fmt.Fprintf(os.Stderr, "stop-audio: %v\n", err)
-			os.Exit(1)
+			FatalExit("stop-audio: %v\n", err)
 		}
 	case "ports":
 		if err := CmdPorts(); err != nil {
-			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
-			os.Exit(1)
+			FatalExit("ports: %v\n", err)
 		}
 	case "config":
 		CmdConfig()
@@ -148,7 +136,7 @@ func RunSingle(phase Phase) {
 	case "help", "-h", "--help":
 		printSingleUsage(info)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
+		fmt.Printf("unknown command: %s\n\n", cmd)
 		printSingleUsage(info)
 		os.Exit(2)
 	}
@@ -182,9 +170,7 @@ func RunMultiV2(binaryName string, phases []Phase) {
 
 	if p, ok := phaseMap[cmd]; ok {
 		if len(args) < 1 {
-			fmt.Fprintf(os.Stderr, "Usage: %s %s <command> [options]\n", binaryName, cmd)
-			fmt.Fprintf(os.Stderr, "Commands: flash, run, upload, config, describe, doctor, info, version\n")
-			os.Exit(2)
+			FatalExit2("Usage: %s %s <command> [options]\nCommands: flash, run, upload, config, describe, doctor, info, version\n", binaryName, cmd)
 		}
 		info := p.Info()
 		if len(info.AppHex()) > 0 {
@@ -197,8 +183,7 @@ func RunMultiV2(binaryName string, phases []Phase) {
 		subcmd := args[0]
 		if hook, ok := commandHooks[subcmd]; ok {
 			if err := hook(args[1:]); err != nil {
-				fmt.Fprintf(os.Stderr, "%s: %v\n", subcmd, err)
-				os.Exit(1)
+				FatalExit("%s: %v\n", subcmd, err)
 			}
 			return
 		}
@@ -208,17 +193,15 @@ func RunMultiV2(binaryName string, phases []Phase) {
 			StartLogCapture()
 			ctx := ParseRunFlags(args[1:])
 			if err := ctx.Instruments.OpenAll(bgCtx()); err != nil {
-				fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
-				os.Exit(1)
+				FatalExit("instruments: %v\n", err)
 			}
 			defer ctx.Instruments.CloseAll()
 			if err := ctx.Instruments.CheckCapabilities(info.Capabilities); err != nil {
-				fmt.Fprintf(os.Stderr, "%v\n", err)
-				os.Exit(1)
+				FatalExit("%v\n", err)
 			}
 			result, err := p.Run(ctx)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "run: %v\n", err)
+				fmt.Printf("run: %v\n", err)
 			}
 			if result != nil {
 				WriteAndUploadResult(ctx, info, result)
@@ -230,13 +213,11 @@ func RunMultiV2(binaryName string, phases []Phase) {
 			if tuneHook != nil {
 				tuneHook(p, args[1:])
 			} else {
-				fmt.Fprintf(os.Stderr, "tune: not registered\n")
-				os.Exit(1)
+				FatalExit("tune: not registered\n")
 			}
 		case "upload":
 			if err := CmdUpload(args[1:]); err != nil {
-				fmt.Fprintf(os.Stderr, "upload: %v\n", err)
-				os.Exit(1)
+				FatalExit("upload: %v\n", err)
 			}
 		case "config":
 			CmdConfig()
@@ -253,16 +234,14 @@ func RunMultiV2(binaryName string, phases []Phase) {
 			fmt.Printf("Program:  %s\n", ProgramVersionString())
 			fmt.Printf("Station:  %s\n", StationVersionString())
 		default:
-			fmt.Fprintf(os.Stderr, "unknown phase command: %s\n", subcmd)
-			os.Exit(2)
+			FatalExit2("unknown phase command: %s\n", subcmd)
 		}
 		return
 	}
 
 	if hook, ok := commandHooks[cmd]; ok {
 		if err := hook(args); err != nil {
-			fmt.Fprintf(os.Stderr, "%s: %v\n", cmd, err)
-			os.Exit(1)
+			FatalExit("%s: %v\n", cmd, err)
 		}
 		return
 	}
@@ -301,41 +280,35 @@ func RunMultiV2(binaryName string, phases []Phase) {
 		}
 	case "transcribe":
 		if err := CmdTranscribe(args); err != nil {
-			fmt.Fprintf(os.Stderr, "transcribe: %v\n", err)
-			os.Exit(1)
+			FatalExit("transcribe: %v\n", err)
 		}
 	case "play-audio":
 		if err := CmdPlayAudio(args); err != nil {
-			fmt.Fprintf(os.Stderr, "play-audio: %v\n", err)
-			os.Exit(1)
+			FatalExit("play-audio: %v\n", err)
 		}
 	case "stop-audio":
 		if err := CmdStopAudio(); err != nil {
-			fmt.Fprintf(os.Stderr, "stop-audio: %v\n", err)
-			os.Exit(1)
+			FatalExit("stop-audio: %v\n", err)
 		}
 	case "ports":
 		if err := CmdPorts(); err != nil {
-			fmt.Fprintf(os.Stderr, "ports: %v\n", err)
-			os.Exit(1)
+			FatalExit("ports: %v\n", err)
 		}
 	case "help", "-h", "--help":
 		printMultiUsageV2(binaryName, phases)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
-		printMultiUsageV2(binaryName, phases)
-		os.Exit(2)
+		FatalExit2("unknown command: %s\n\n", cmd)
 	}
 }
 
 func ParseRunFlags(args []string) *RunContext {
 	fs := pflag.NewFlagSet("run", pflag.ExitOnError)
 
-	fs.String("programmer", "", "Programmer — jlink, jlink:<serial>")
-	fs.String("ble", "", "BLE host — native, android:http, android:http:<port>")
-	fs.String("speaker", "", "Speaker — native, android:adb, android:adb:<serial>")
-	fs.String("camera", "", "Camera — android:http, android:http:<port>")
-	fs.String("power", "", "Power profiler — ppk2, ppk2:<serial>, none")
+	fs.String("programmer", "", "Programmer -- jlink, jlink:<serial>")
+	fs.String("ble", "", "BLE host -- native, android:http, android:http:<port>")
+	fs.String("speaker", "", "Speaker -- native, android:adb, android:adb:<serial>")
+	fs.String("camera", "", "Camera -- android:http, android:http:<port>")
+	fs.String("power", "", "Power profiler -- ppk2, ppk2:<serial>, none")
 
 	fs.String("dut-id", "", "Device under test ID")
 	fs.String("board", "", "Board name")
@@ -482,7 +455,7 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		if ctx.Verbose {
 			detail := formatResultDetail(r)
 			if detail != "" {
-				fmt.Printf("  [%s] %-25s — %s\n", icon, r.TestID, detail)
+				fmt.Printf("  [%s] %-25s  %s\n", icon, r.TestID, detail)
 			} else {
 				fmt.Printf("  [%s] %s\n", icon, r.TestID)
 			}
@@ -525,7 +498,7 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 			fmt.Fprintf(os.Stderr, "  upload failed: %v\n", err)
 			fmt.Println("  (run dir preserved for manual upload)")
 		} else {
-			fmt.Printf("  Uploaded: run %s — %s\n", run.RunID, run.Verdict)
+			fmt.Printf("  Uploaded: run %s -- %s\n", run.RunID, run.Verdict)
 			if run.HasLog {
 				fmt.Println("  Log attached")
 			}
@@ -593,14 +566,13 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		phaseNames[i] = p.Info().Name
 	}
 	fmt.Println(strings.Repeat("=", 60))
-	fmt.Printf("  %s — %s Manufacturing Pipeline  [Station: %s]\n", binaryName, productShortName(), StationID)
-	fmt.Printf("  Phases: %s\n", strings.Join(phaseNames, " → "))
+	fmt.Printf("  %s -- %s Manufacturing Pipeline  [Station: %s]\n", binaryName, productShortName(), StationID)
+	fmt.Printf("  Phases: %s\n", strings.Join(phaseNames, " -> "))
 	fmt.Println(strings.Repeat("=", 60))
 	fmt.Println()
 
 	if err := ValidateStation(); err != nil {
-		fmt.Fprintf(os.Stderr, "pipeline: %v\n", err)
-		os.Exit(1)
+		FatalExit("pipeline: %v\n", err)
 	}
 
 	ctx := ParseRunFlags(args)
@@ -608,15 +580,13 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 	ctx.DetectProbeIfNeeded()
 
 	if err := ctx.Instruments.OpenAll(bgCtx()); err != nil {
-		fmt.Fprintf(os.Stderr, "instruments: %v\n", err)
-		os.Exit(1)
+		FatalExit("instruments: %v\n", err)
 	}
 	defer ctx.Instruments.CloseAll()
 
 	if BoardRev != "" {
 		if deviceRev := ctx.Instruments.DUTIdentifier.ReadBoardRev(); deviceRev != "" && deviceRev != BoardRev {
-			fmt.Fprintf(os.Stderr, "BOARD REV MISMATCH: binary built for %q but device has %q\n", BoardRev, deviceRev)
-			os.Exit(1)
+			FatalExit("BOARD REV MISMATCH: binary built for %q but device has %q\n", BoardRev, deviceRev)
 		}
 	}
 
@@ -640,7 +610,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		}
 
 		if err := ctx.Instruments.CheckCapabilities(info.Capabilities); err != nil {
-			fmt.Fprintf(os.Stderr, "  %s: %v — stopping pipeline.\n\n", info.Name, err)
+			fmt.Printf("  %s: %v -- stopping pipeline.\n\n", info.Name, err)
 			allPass = false
 			failedAt = i
 			runs = append(runs, phaseRunResult{Info: info, Error: err})
@@ -693,9 +663,9 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 				fmt.Printf("  %s ERROR: %v\n", info.Name, err)
 			}
 			if ctx.ContinueOnFail {
-				fmt.Printf("  %s FAILED — continuing (--continue-on-fail).\n\n", info.Name)
+				fmt.Printf("  %s FAILED -- continuing (--continue-on-fail).\n\n", info.Name)
 			} else {
-				fmt.Printf("  %s FAILED — stopping pipeline.\n\n", info.Name)
+				fmt.Printf("  %s FAILED -- stopping pipeline.\n\n", info.Name)
 				break
 			}
 		}
@@ -707,7 +677,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		for j := failedAt + 1; j < len(phases); j++ {
 			runs = append(runs, phaseRunResult{
 				Info:  phases[j].Info(),
-				Error: fmt.Errorf("Skipped — %s failed", failedName),
+				Error: fmt.Errorf("Skipped -- %s failed", failedName),
 			})
 		}
 	}
@@ -816,7 +786,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 	allFWHashes := map[string]string{}
 
 	stationTest := SetupResult("station_validate", "PASS",
-		fmt.Sprintf("Station %s (%s) — %s", StationID, StationLocation, StationOperator), 0)
+		fmt.Sprintf("Station %s (%s) -- %s", StationID, StationLocation, StationOperator), 0)
 	stationTest.Phase = "Setup"
 	stationTest.Group = "Setup > Setup"
 	allTests = append(allTests, stationTest)
@@ -1006,7 +976,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 				fmt.Fprintf(os.Stderr, "  WARNING: legacy upload also failed: %v\n", uploadErr)
 			}
 		} else {
-			fmt.Printf("  Uploaded: run %s — %s\n", run.RunID, run.Verdict)
+			fmt.Printf("  Uploaded: run %s -- %s\n", run.RunID, run.Verdict)
 			if run.HasLog {
 				fmt.Println("  Log attached")
 			}
@@ -1026,7 +996,7 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 }
 
 func multiInfoV2(binaryName string, phases []Phase) {
-	fmt.Printf("%s — %s Manufacturing Station\n", binaryName, productShortName())
+	fmt.Printf("%s -- %s Manufacturing Station\n", binaryName, productShortName())
 	fmt.Printf("Station: %s\n\n", StationVersionString())
 
 	if StationID != "" {
@@ -1056,7 +1026,7 @@ func multiInfoV2(binaryName string, phases []Phase) {
 		if len(pk) > 20 {
 			pk = pk[:20] + "..."
 		}
-		fmt.Printf("  Encryption: age (X25519) — %s\n", pk)
+		fmt.Printf("  Encryption: age (X25519) -- %s\n", pk)
 	} else {
 		fmt.Println("  Encryption: (no age key)")
 	}
@@ -1072,14 +1042,14 @@ func printSingleUsage(info PhaseInfo) {
 	}
 	bin := info.BinaryName
 	name := productShortName()
-	fmt.Printf(`%s — %s %s
+	fmt.Printf(`%s -- %s %s
 Station: %s
 
 Usage:
   %s <command> [options]
 
 Commands:
-  run         Full pipeline: flash → test → encrypt → upload
+  run         Full pipeline: flash -> test -> encrypt -> upload
   upload      Upload encrypted .age run to server
   config      Show config file location, search paths, and settings
   describe    Show embedded firmware details
@@ -1125,7 +1095,7 @@ func printMultiUsageV2(binaryName string, phases []Phase) {
 	for i, p := range phases {
 		phaseNames[i] = p.Info().Name
 	}
-	pipelineStr := strings.Join(phaseNames, " → ")
+	pipelineStr := strings.Join(phaseNames, " -> ")
 	name := productShortName()
 
 	sid := StationID
@@ -1133,7 +1103,7 @@ func printMultiUsageV2(binaryName string, phases []Phase) {
 		sid = "(NOT SET)"
 	}
 
-	fmt.Printf(`%s — %s Manufacturing Station
+	fmt.Printf(`%s -- %s Manufacturing Station
 Station: %s | Version: %s
 
 Usage:
@@ -1221,7 +1191,7 @@ func PrintInfo() {
 			if len(pk) > 20 {
 				pk = pk[:20] + "..."
 			}
-			fmt.Printf("  Encrypt:  age (X25519) — %s\n", pk)
+			fmt.Printf("  Encrypt:  age (X25519) -- %s\n", pk)
 		}
 	} else {
 		fmt.Println("  Mode:     Local (development)")
