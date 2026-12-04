@@ -482,8 +482,20 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		os.WriteFile(logPath, logData, 0644)
 	}
 
-	if !ctx.NoUpload && IsPlatformMode() && Platform() != nil && ANFStationUUID != "" {
-		fmt.Println("\nUploading to platform via SDK...")
+	if !ctx.NoUpload && Platform() != nil && ANFPublicKey != "" {
+		fmt.Println("\nEncrypting and uploading to platform...")
+		result, err := Platform().EncryptAndUpload(context.Background(), ctx.RunDir, ANFPublicKey)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "  encrypt+upload failed: %v\n", err)
+			fmt.Println("  (run dir preserved for manual upload)")
+		} else {
+			fmt.Printf("  Uploaded: run %s -- %s\n", result.RunID, result.Status)
+			if result.ReportURL != "" {
+				fmt.Printf("  Report: %s\n", result.ReportURL)
+			}
+		}
+	} else if !ctx.NoUpload && Platform() != nil && ANFStationUUID != "" {
+		fmt.Println("\nUploading to platform (unencrypted)...")
 		manifestPath := filepath.Join(ctx.RunDir, "manifest.json")
 		opts := &anf.UploadRunOptions{
 			ResultsPath: filepath.Join(ctx.RunDir, fmt.Sprintf("%s_results.json", info.ID)),
@@ -499,27 +511,6 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 			fmt.Println("  (run dir preserved for manual upload)")
 		} else {
 			fmt.Printf("  Uploaded: run %s -- %s\n", run.RunID, run.Verdict)
-			if run.HasLog {
-				fmt.Println("  Log attached")
-			}
-		}
-	} else if !ctx.NoUpload && IsPlatformMode() {
-		fmt.Println("\nUploading to server (legacy)...")
-		if !ctx.NoEncrypt && ANFPublicKey != "" {
-			agePath, err := EncryptRunDir(ctx.RunDir)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "encrypt: %v\n", err)
-				return
-			}
-			os.RemoveAll(ctx.RunDir)
-			uploadArgs := []string{"--file", agePath}
-			if ctx.ServerURL != "" {
-				uploadArgs = append(uploadArgs, "--server", ctx.ServerURL)
-			}
-			if err := CmdUpload(uploadArgs); err != nil {
-				fmt.Fprintf(os.Stderr, "  upload failed: %v\n", err)
-			}
-			return
 		}
 	}
 
@@ -599,7 +590,10 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 
 		if i > 0 {
 			cleanupJLinkProcesses()
-			ctx.Instruments.PhaseTeardown(bgCtx())
+			if ctx.Instruments.BLE != nil {
+				ToggleBluetooth()
+				time.Sleep(2 * time.Second)
+			}
 		}
 
 		if len(info.AppHex()) > 0 {
@@ -948,8 +942,20 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		os.WriteFile(logPath, logData, 0644)
 	}
 
-	if IsPlatformMode() && Platform() != nil && ANFStationUUID != "" {
-		fmt.Println("\n  Uploading to platform via SDK...")
+	if Platform() != nil && ANFPublicKey != "" {
+		fmt.Println("\n  Encrypting and uploading to platform...")
+		result, err := Platform().EncryptAndUpload(context.Background(), runDir, ANFPublicKey)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "  WARNING: encrypt+upload failed: %v\n", err)
+			fmt.Println("  (run dir preserved for manual upload)")
+		} else {
+			fmt.Printf("  Uploaded: run %s -- %s\n", result.RunID, result.Status)
+			if result.ReportURL != "" {
+				fmt.Printf("  Report: %s\n", result.ReportURL)
+			}
+		}
+	} else if Platform() != nil && ANFStationUUID != "" {
+		fmt.Println("\n  Uploading to platform (unencrypted)...")
 		opts := &anf.UploadRunOptions{
 			ResultsPath: filepath.Join(runDir, "manufacturing_results.json"),
 			LogPath:     logPath,
@@ -964,32 +970,10 @@ func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict 
 		}
 		run, err := Platform().UploadRun(context.Background(), ANFStationUUID, filepath.Join(runDir, "manifest.json"), opts)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "  WARNING: SDK upload failed: %v\n", err)
-			fmt.Fprintf(os.Stderr, "  Falling back to legacy upload...\n")
-			agePath, encErr := EncryptRunDir(runDir)
-			if encErr != nil {
-				fmt.Fprintf(os.Stderr, "  WARNING: encrypt failed: %v\n", encErr)
-				return runDir
-			}
-			os.RemoveAll(runDir)
-			if uploadErr := UploadFile(agePath, EffectiveBaseURL()+"/api/v1/upload", ANFToken); uploadErr != nil {
-				fmt.Fprintf(os.Stderr, "  WARNING: legacy upload also failed: %v\n", uploadErr)
-			}
+			fmt.Fprintf(os.Stderr, "  WARNING: upload failed: %v\n", err)
+			fmt.Println("  (run dir preserved for manual upload)")
 		} else {
 			fmt.Printf("  Uploaded: run %s -- %s\n", run.RunID, run.Verdict)
-			if run.HasLog {
-				fmt.Println("  Log attached")
-			}
-		}
-	} else if IsPlatformMode() {
-		agePath, err := EncryptRunDir(runDir)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "  WARNING: encrypt failed: %v\n", err)
-			return runDir
-		}
-		os.RemoveAll(runDir)
-		if err := UploadFile(agePath, EffectiveBaseURL()+"/api/v1/upload", ANFToken); err != nil {
-			fmt.Fprintf(os.Stderr, "  WARNING: upload failed: %v\n", err)
 		}
 	}
 	return runDir
@@ -1030,7 +1014,7 @@ func multiInfoV2(binaryName string, phases []Phase) {
 	} else {
 		fmt.Println("  Encryption: (no age key)")
 	}
-	if IsPlatformMode() {
+	if HasCredentials() {
 		fmt.Printf("  Platform:   %s\n", EffectiveBaseURL())
 	}
 }
@@ -1178,7 +1162,7 @@ func PrintInfo() {
 	fmt.Println()
 
 	fmt.Println("Build Mode:")
-	if IsPlatformMode() {
+	if HasCredentials() {
 		fmt.Println("  Mode:     Platform (factory deployment)")
 		fmt.Printf("  Base URL: %s\n", EffectiveBaseURL())
 		if ANFProgramID != "" {

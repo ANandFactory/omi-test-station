@@ -274,19 +274,14 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 	// Companion auto-reconnect may block scanning; fall back to native bleak bridge
 	// to verify the device IS advertising, then restart companion for a quick scan
 	// to get the Android MAC address (bleak returns macOS UUID, unusable by companion).
-	if found == nil {
+	// Only for companion mode — native BLE already uses bleak, a second bridge conflicts.
+	if found == nil && !st.isNativeBLE() {
 		fmt.Println("  Companion scan found 0 Omi — falling back to bleak bridge scan...")
 		bleakDev := bleakFallbackScan(st.ctx.ProbeSerial)
 		if bleakDev != nil {
 			fmt.Println("  Device confirmed advertising — restarting companion for Android scan...")
-			// Close stale BLE WebSocket (bleakFallbackScan killed companion)
-			st.ble.Close()
 			restartCompanion()
 			time.Sleep(2 * time.Second)
-			// Reopen BLE host with fresh WebSocket to new companion
-			if err := st.ble.Open(context.Background()); err != nil {
-				fmt.Printf("  BLE reopen failed: %v\n", err)
-			}
 			// Quick companion scan before auto-reconnect kicks in
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			devices, err := st.ble.Scan(ctx, 10)
@@ -377,7 +372,6 @@ func (st *NativeSystemTest) testBLEConnect() {
 				}
 			} else {
 				exec.Command("adb", "shell", "am", "force-stop", CompanionPackage).Run()
-				st.ble.Close()
 				time.Sleep(1 * time.Second)
 				if st.ctx.ProbeSerial != "" {
 					RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
@@ -385,9 +379,7 @@ func (st *NativeSystemTest) testBLEConnect() {
 					time.Sleep(3 * time.Second)
 				}
 				restartCompanion()
-				if err := st.ble.Open(context.Background()); err != nil {
-					fmt.Printf("  BLE reopen failed: %v\n", err)
-				}
+				time.Sleep(2 * time.Second)
 				scanCtx, scanCancel := context.WithTimeout(context.Background(), 20*time.Second)
 				retryDevs, scanErr := st.ble.Scan(scanCtx, 15)
 				scanCancel()
@@ -960,16 +952,7 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
 	}
 
-	fmt.Println("  Restarting BLE bridge...")
-	if st.ble != nil {
-		st.ble.Close()
-		time.Sleep(1 * time.Second)
-		if err := st.ble.Open(context.Background()); err != nil {
-			fmt.Printf("  WARNING: bridge restart failed: %v\n", err)
-		}
-	}
-
-	fmt.Println("  Reconnecting BLE via fresh bridge...")
+	fmt.Println("  Reconnecting BLE after bleak capture...")
 	for attempt := 1; attempt <= 3; attempt++ {
 		if st.reconnect() {
 			break
@@ -1068,7 +1051,6 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 		}
 		if !st.isNativeBLE() && st.ctx.Instruments.CompanionPhone != "" {
 			StopCompanionApp(st.ctx.Instruments.CompanionPhone)
-			st.ble.Close()
 			time.Sleep(1 * time.Second)
 		}
 		if st.ctx.ProbeSerial != "" {
@@ -1078,7 +1060,6 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 		}
 		if !st.isNativeBLE() && st.ctx.Instruments.CompanionPhone != "" {
 			EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
-			st.ble.Open(context.Background())
 			time.Sleep(1 * time.Second)
 		}
 		if st.reconnect() {
@@ -1309,33 +1290,15 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		return
 	}
 
-	if st.isNativeBLE() {
-		fmt.Println("  Waiting for SD flush (4s)...")
-		time.Sleep(4 * time.Second)
+	fmt.Println("  Waiting for SD flush (4s)...")
+	time.Sleep(4 * time.Second)
 
-		fmt.Println("  Restarting BLE bridge...")
-		time.Sleep(500 * time.Millisecond)
-		if err := st.ble.Open(context.Background()); err != nil {
-			r.Verdict = "FAIL"
-			r.Detail = fmt.Sprintf("Bridge restart failed: %v", err)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
-			st.addResult(r)
-			return
-		}
-	} else {
-		fmt.Println("  Waiting for SD flush (4s)...")
-		time.Sleep(4 * time.Second)
-
-		if !st.ble.IsOpen() {
-			fmt.Println("  Reopening BLE host...")
-			if err := st.ble.Open(context.Background()); err != nil {
-				r.Verdict = "FAIL"
-				r.Detail = fmt.Sprintf("BLE host reopen failed: %v", err)
-				r.DurationMs = int(time.Since(t0).Milliseconds())
-				st.addResult(r)
-				return
-			}
-		}
+	if !st.ble.IsOpen() {
+		r.Verdict = "FAIL"
+		r.Detail = "BLE host is not running"
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
 	}
 
 	// Try direct connect to known address first — avoids 10-30s scan
@@ -1475,60 +1438,21 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	// Wait for SD remount after AAD wake
 	time.Sleep(3 * time.Second)
 
-	// Try instrument-based ring sync first (keeps BLE connection alive).
-	// Fall back to standalone bleak only when no instrument connection.
-	if st.conn != nil {
-		rawBytes, syncReadSeq, syncPktSize, syncErr := st.instrumentRingSync()
-		if syncErr == nil {
-			st.finishOfflineSync(t0, r, rawBytes, syncReadSeq, syncPktSize)
-			return
-		}
-		fmt.Printf("  [SYNC] Instrument ring sync failed: %v — falling back to bleak\n", syncErr)
-	}
-
-	fmt.Println("  [SYNC] Disconnecting bridge for standalone bleak sync...")
-	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
-
-	if st.conn != nil {
-		st.conn.Disconnect()
-		st.conn = nil
-	}
-	if st.ble != nil {
-		st.ble.Close()
-	}
-
-	EnsureBluetoothOn()
-	time.Sleep(2 * time.Second)
-
-	rawBytes, syncReadSeq, _, syncPktSize, syncErr := bleakRingSync(st.deviceName, st.runDir)
-	if syncErr != nil {
+	if st.conn == nil {
 		r.Verdict = "FAIL"
-		r.Detail = fmt.Sprintf("Bleak ring sync failed: %v", syncErr)
+		r.Detail = "No BLE connection for ring sync"
 		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
-		// Restart bridge for subsequent tests
-		if st.ble != nil {
-			st.ble.Open(context.Background())
-			st.reconnect()
-		}
 		return
 	}
-	fmt.Printf("  [SYNC] Synced %d bytes from SD card (via bleak)\n", len(rawBytes))
 
-	// Restart bridge after bleak sync
-	fmt.Println("  [SYNC] Restarting bridge...")
-	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
-	time.Sleep(1 * time.Second)
-	if st.ble != nil {
-		st.ble.Open(context.Background())
-		for attempt := 1; attempt <= 3; attempt++ {
-			if st.reconnect() {
-				break
-			}
-			if attempt < 3 {
-				time.Sleep(3 * time.Second)
-			}
-		}
+	rawBytes, syncReadSeq, syncPktSize, syncErr := st.instrumentRingSync()
+	if syncErr != nil {
+		r.Verdict = "FAIL"
+		r.Detail = fmt.Sprintf("Ring sync failed: %v", syncErr)
+		r.DurationMs = int(time.Since(t0).Milliseconds())
+		st.addResult(r)
+		return
 	}
 
 	st.finishOfflineSync(t0, r, rawBytes, syncReadSeq, syncPktSize)
@@ -2377,21 +2301,13 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 	time.Sleep(15 * time.Second)
 
 	// Step 6: Verify OTA via DIS version — this is the app-level check.
-	// Close BLE, toggle Bluetooth to clear GATT cache, then reopen fresh.
+	// Toggle Bluetooth to clear GATT cache, then read DIS via the phase-owned BLE host.
 	t0 = time.Now()
 	ble = ctx.Instruments.BLE
-	if ble != nil {
-		fmt.Println("  [OTA] Closing BLE before GATT cache clear...")
-		ble.Close()
-	}
 	fmt.Println("  [OTA] Toggling Bluetooth to clear GATT cache...")
 	toggleBLEForGATTCacheClear()
 	fmt.Println("  [OTA] Waiting 5s for device to settle after OTA swap...")
 	time.Sleep(5 * time.Second)
-	if ble != nil {
-		fmt.Println("  [OTA] Reopening BLE host...")
-		ble.Open(context.Background())
-	}
 	var disVer string
 	for attempt := 0; attempt < 3; attempt++ {
 		fmt.Printf("  [OTA] Reading DIS firmware revision (attempt %d/3)...\n", attempt+1)
@@ -2403,14 +2319,8 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		}
 		if attempt < 2 {
 			fmt.Printf("  DIS reads %q, expected %q — retrying...\n", disVer, cleanMock)
-			if ble != nil {
-				ble.Close()
-			}
 			toggleBLEForGATTCacheClear()
 			time.Sleep(5 * time.Second)
-			if ble != nil {
-				ble.Open(context.Background())
-			}
 		}
 	}
 	dur = int(time.Since(t0).Milliseconds())

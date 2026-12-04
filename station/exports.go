@@ -86,6 +86,7 @@ var RegisterCommand = sdk.RegisterCommand
 var RegisterDoctorHook = sdk.RegisterDoctorHook
 var RegisterTuneHook = sdk.RegisterTuneHook
 var IsPlatformMode = sdk.IsPlatformMode
+var HasCredentials = sdk.HasCredentials
 var VersionString = sdk.VersionString
 var PrintInfo = sdk.PrintInfo
 var InitViper = sdk.InitViper

@@ -1,7 +1,6 @@
 package station
 
 import (
-	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -15,32 +14,21 @@ var (
 	platformClient *anf.Client
 )
 
+// IsPlatformMode returns true when BuildMode was set to "platform" at compile time.
+// This is metadata only — use HasCredentials() or Platform() to gate behavior.
 func IsPlatformMode() bool {
 	return BuildMode == "platform"
 }
 
-// ValidatePlatformVars checks that all required ANF_ vars are set in platform mode.
-// Call at startup before any platform operations. Exits with error if any are missing.
-func ValidatePlatformVars() {
-	if !IsPlatformMode() {
-		return
-	}
-	required := map[string]string{
-		"ANF_TOKEN":      ANFToken,
-		"ANF_PUBLIC_KEY": ANFPublicKey,
-		"ANF_PROGRAM_ID": ANFProgramID,
-	}
-	var missing []string
-	for name, val := range required {
-		if val == "" {
-			missing = append(missing, name)
-		}
-	}
-	if len(missing) > 0 {
-		fmt.Fprintf(os.Stderr, "FATAL: platform mode requires these vars (got empty): %s\n", strings.Join(missing, ", "))
-		os.Exit(1)
-	}
+// HasCredentials returns true when the binary has platform credentials baked in
+// (via ldflags, env, or CLI config). This gates upload/encrypt behavior — not BuildMode.
+func HasCredentials() bool {
+	return Platform() != nil
 }
+
+// ValidatePlatformVars is a no-op kept for backward compatibility.
+// Credentials are validated lazily when Platform() is called.
+func ValidatePlatformVars() {}
 
 func EffectiveBaseURL() string {
 	if ANFBaseURL != "" {

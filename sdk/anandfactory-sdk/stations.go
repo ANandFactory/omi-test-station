@@ -149,6 +149,11 @@ func (c *Client) GetBuildConfig(ctx context.Context, stationID string) (*BuildCo
 	return decode[BuildConfig](data)
 }
 
+func (c *Client) GetDevEnv(ctx context.Context, stationID, program string) ([]byte, error) {
+	path := "/stations/" + stationID + "/dev-env?program=" + program
+	return c.get(ctx, path)
+}
+
 func (c *Client) UploadBuild(ctx context.Context, stationID, filePath, target string) (json.RawMessage, error) {
 	fields := map[string]string{"target": target}
 	data, err := c.uploadFile(ctx, "/stations/"+stationID+"/builds", "binary", filePath, fields)

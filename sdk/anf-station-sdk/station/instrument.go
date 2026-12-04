@@ -3,7 +3,6 @@ package station
 import (
 	"context"
 	"fmt"
-	"time"
 )
 
 // Instrument is the base interface for all test instruments.
@@ -202,32 +201,6 @@ func (s *InstrumentSet) OpenAll(ctx context.Context) error {
 	return nil
 }
 
-// PhaseTeardown resets BLE state between sequential pipeline phases.
-// Mac: toggles Bluetooth to clear CoreBluetooth cache, then reopens BLE.
-// Android: re-establishes ADB port forwarding (drops during J-Link USB activity).
-func (s *InstrumentSet) PhaseTeardown(ctx context.Context) {
-	if s.BLE == nil {
-		return
-	}
-
-	fmt.Println("  Phase teardown: resetting BLE state...")
-
-	if s.BLE.IsOpen() {
-		s.BLE.Close()
-	}
-
-	ToggleBluetooth()
-
-	if err := s.BLE.Open(ctx); err != nil {
-		fmt.Printf("  WARNING: BLE reopen after teardown: %v\n", err)
-	}
-
-	if s.CompanionPhone != "" {
-		EnsureCompanionAlive(s.CompanionPhone)
-	}
-
-	time.Sleep(2 * time.Second)
-}
 
 // EnsureCompanion verifies the companion app is healthy and restarts it if not.
 func (s *InstrumentSet) EnsureCompanion() bool {

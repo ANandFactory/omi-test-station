@@ -221,9 +221,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 								st.conn.Disconnect()
 								st.conn = nil
 							}
-							if st.isNativeBLE() {
-								st.ble.Close()
-							} else if st.ctx.Instruments.CompanionPhone != "" {
+							if !st.isNativeBLE() && st.ctx.Instruments.CompanionPhone != "" {
 								StopCompanionApp(st.ctx.Instruments.CompanionPhone)
 							}
 							fmt.Println("  BLE disconnected — device records offline to ring buffer")

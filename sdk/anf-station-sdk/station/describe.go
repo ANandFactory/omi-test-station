@@ -76,7 +76,7 @@ func CmdDescribe() {
 	if ANFBuildTime != "" {
 		fmt.Printf("  Built:       %s\n", ANFBuildTime)
 	}
-	if IsPlatformMode() {
+	if HasCredentials() {
 		if ANFPublicKey != "" {
 			fmt.Printf("  Encryption:  age X25519 (%s...)\n", ANFPublicKey[:20])
 		} else {

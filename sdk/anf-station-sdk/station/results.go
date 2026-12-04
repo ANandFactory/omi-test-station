@@ -382,7 +382,7 @@ func StationVersionString() string {
 }
 
 func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
-	if !IsPlatformMode() {
+	if !HasCredentials() || ANFStationUUID == "" {
 		return
 	}
 
@@ -431,27 +431,23 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
 	}
 
 	fmt.Printf("\nUploading error report to platform...\n")
-	if Platform() != nil && ANFStationUUID != "" {
+	if Platform() != nil && ANFPublicKey != "" {
+		result, err := Platform().EncryptAndUpload(context.Background(), runDir, ANFPublicKey)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error-report: encrypt+upload failed: %v\n", err)
+		} else {
+			fmt.Printf("Error report uploaded: %s\n", result.RunID)
+			return
+		}
+	} else if Platform() != nil && ANFStationUUID != "" {
 		opts := &anf.UploadRunOptions{LogPath: logPath}
 		run, err := Platform().UploadRun(context.Background(), ANFStationUUID, filepath.Join(runDir, "manifest.json"), opts)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error-report: SDK upload failed: %v\n", err)
+			fmt.Fprintf(os.Stderr, "error-report: upload failed: %v\n", err)
 		} else {
 			fmt.Printf("Error report uploaded: %s (log: %v)\n", run.RunID, run.HasLog)
 			return
 		}
 	}
-
-	agePath, err := EncryptRunDir(runDir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error-report: encrypt: %v\n", err)
-		return
-	}
-	os.RemoveAll(runDir)
-
-	if err := UploadFile(agePath, EffectiveBaseURL()+"/api/v1/upload", ANFToken); err != nil {
-		fmt.Fprintf(os.Stderr, "error-report: upload: %v\n", err)
-		return
-	}
-	fmt.Printf("Error report uploaded: %s\n", runName)
+	fmt.Println("  (run dir preserved for manual upload)")
 }

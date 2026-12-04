@@ -78,6 +78,7 @@ type provisionState struct {
 	prog             station.Programmer
 	existingSerial   string
 	existingBoardRev string
+	deviceAccessible bool
 	chipUID          string
 	ficrInfo         station.HardwareIDs
 	serial           string
@@ -105,6 +106,8 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 
 			st.existingSerial = station.ReadUICRSerialViaInstrument(st.prog)
 			st.existingBoardRev = station.ReadUICRBoardRevViaInstrument(st.prog)
+			testUID := station.ReadChipUIDViaInstrument(st.prog)
+			st.deviceAccessible = testUID != ""
 			return nil
 		},
 		Teardown: func(nc *station.NodeCtx) {
@@ -139,11 +142,19 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 				},
 			},
 
-			// Step 2: Recover APP core
+			// Step 2: Recover APP core (skip if device is already accessible)
 			{
 				ID:   "recover",
 				Name: "Recover APP Core",
 				Run: func(nc *station.NodeCtx) {
+					if st.deviceAccessible {
+						fmt.Println("Device accessible — skipping recover")
+						nc.AddResult(station.TestResult{
+							TestID: "recover", Verdict: "PASS", Group: "Tests",
+							Detail: "device accessible, recover skipped",
+						})
+						return
+					}
 					t0 := time.Now()
 					fmt.Println("Recovering application core...")
 					err := st.prog.Recover("CP_APPLICATION")
