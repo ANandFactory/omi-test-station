@@ -204,3 +204,26 @@ func ListJLinksWithPorts() ([]JLinkInfo, error) {
 	}
 	return probes, nil
 }
+
+// ListJLinkVCOMPorts returns all COM ports belonging to SEGGER J-Link probes.
+// Uses Windows PnP device enumeration (VID 1366) — no nrfjprog needed.
+func ListJLinkVCOMPorts() []string {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	psCmd := `Get-PnpDevice -Class Ports -Status OK -ErrorAction SilentlyContinue | ` +
+		`Where-Object { $_.InstanceId -like 'USB\VID_1366*' -and $_.FriendlyName -match 'COM\d+' } | ` +
+		`ForEach-Object { if ($_.FriendlyName -match '(COM\d+)') { $Matches[1] } }`
+	out, err := exec.Command("powershell", "-NoProfile", "-Command", psCmd).Output()
+	if err != nil {
+		return nil
+	}
+	var ports []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		p := strings.TrimSpace(line)
+		if p != "" {
+			ports = append(ports, p)
+		}
+	}
+	return ports
+}

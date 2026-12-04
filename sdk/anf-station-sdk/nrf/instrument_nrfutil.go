@@ -129,14 +129,16 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 		out, err := RunNrfutil(args...)
 		if err != nil {
 			if strings.Contains(out, "Timed out") || strings.Contains(out, "Cannot connect") {
-				fmt.Printf("  %s: probe timeout — recovering J-Link and retrying...\n", t.label)
+				fmt.Printf("  %s: nrfutil probe timeout — recovering and retrying...\n", t.label)
 				KillJLink()
 				n.Recover(t.recoverAP)
 				KillJLink()
 				time.Sleep(2 * time.Second)
 				out, err = RunNrfutil(args...)
 				if err != nil {
-					return fmt.Errorf("flash %s (after recover): %w\nOutput: %s", t.label, err, out)
+					return fmt.Errorf("flash %s: nrfutil probe timeout after recover\n"+
+						"  J-Link VCOM conflicts with SWD — use --uart <port> to select the FTDI port (e.g. --uart COM4)\n"+
+						"  If still stuck, unplug and replug the J-Link USB cable", t.label)
 				}
 				fmt.Printf("  %s: Verified OK (after probe recover)\n", t.label)
 				KillJLink()

@@ -59,9 +59,9 @@ instrument_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(
 # Override for production: make dev PROGRAM=fct STATION_ID=FCT-SZ-01
 STATION_ID       ?= $(or $(ANF_STATION_ID),$(call station_cfg,name))
 STATION_ID       := $(or $(STATION_ID),DEV)
-STATION_LOCATION ?= $(call station_cfg,location)
+STATION_LOCATION ?= $(or $(ANF_STATION_LOCATION),$(call station_cfg,location))
 STATION_LOCATION := $(or $(STATION_LOCATION),local)
-STATION_OPERATOR ?= $(call station_cfg,operator)
+STATION_OPERATOR ?= $(or $(ANF_STATION_OPERATOR),$(call station_cfg,operator))
 STATION_OPERATOR := $(or $(STATION_OPERATOR),dev)
 BOARD_REV        ?= $(call station_cfg,board_revision)
 HWREV_SUFFIX     := $(if $(BOARD_REV),-hwrev$(BOARD_REV),)

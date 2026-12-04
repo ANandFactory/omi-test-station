@@ -70,9 +70,16 @@ func AutoDetectUART() (string, error) {
 		return "", err
 	}
 
+	// macOS: prefer usbserial (external FTDI/CH340) over usbmodem (J-Link VCOM)
 	for _, p := range ports {
 		lower := strings.ToLower(p)
-		if strings.Contains(lower, "usbmodem") || strings.Contains(lower, "jlink") {
+		if strings.Contains(lower, "usbserial") {
+			return p, nil
+		}
+	}
+	for _, p := range ports {
+		lower := strings.ToLower(p)
+		if strings.Contains(lower, "usbmodem") {
 			return p, nil
 		}
 	}
@@ -82,8 +89,34 @@ func AutoDetectUART() (string, error) {
 	}
 
 	if len(ports) > 1 {
-		if probes, err := ListJLinksWithPorts(); err == nil && len(probes) == 1 && probes[0].UARTPort != "(no UART)" {
-			return probes[0].UARTPort, nil
+		// Identify J-Link VCOM ports to exclude them
+		jlinkPorts := make(map[string]bool)
+		if probes, err := ListJLinksWithPorts(); err == nil {
+			for _, p := range probes {
+				if p.UARTPort != "(no UART)" {
+					jlinkPorts[strings.ToUpper(p.UARTPort)] = true
+				}
+			}
+		}
+		// Fallback: Windows PnP SEGGER VID detection (no nrfjprog needed)
+		if len(jlinkPorts) == 0 {
+			for _, p := range ListJLinkVCOMPorts() {
+				jlinkPorts[strings.ToUpper(p)] = true
+			}
+		}
+		if len(jlinkPorts) > 0 {
+			var external []string
+			for _, p := range ports {
+				if !jlinkPorts[strings.ToUpper(p)] {
+					external = append(external, p)
+				}
+			}
+			if len(external) == 1 {
+				return external[0], nil
+			}
+			if len(external) > 1 {
+				return "", fmt.Errorf("multiple non-J-Link serial ports found, specify --uart:\n  %s", strings.Join(external, "\n  "))
+			}
 		}
 		return "", fmt.Errorf("multiple serial ports found, specify --uart:\n  %s", strings.Join(ports, "\n  "))
 	}

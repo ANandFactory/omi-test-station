@@ -192,6 +192,13 @@ func ParseRunFlags(args []string) *RunContext {
 }
 
 func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) {
+	if ctx.RunDir == "" {
+		if err := ctx.CreateRunDir(info.ID); err != nil {
+			fmt.Fprintf(os.Stderr, "  cannot create run dir: %v\n", err)
+			return
+		}
+	}
+
 	p := GetProduct()
 	summary := result.Summary()
 

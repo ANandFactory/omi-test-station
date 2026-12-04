@@ -96,14 +96,45 @@ func extractFirmware() (string, error) {
 
 func KillJLink() {
 	if runtime.GOOS == "windows" {
-		exec.Command("taskkill", "/F", "/IM", "nrfjprog.exe").Run()
-		exec.Command("taskkill", "/F", "/IM", "JLinkGUIServerCL.exe").Run()
+		for _, proc := range []string{
+			"nrfjprog.exe",
+			"JLinkGUIServerCL.exe",
+			"JLink.exe",
+			"JLinkARM.exe",
+		} {
+			exec.Command("taskkill", "/F", "/IM", proc).Run()
+		}
+		// nrfutil device server holds the J-Link DLL between invocations.
+		// Kill by wildcard since the binary name includes the platform triple.
+		killNrfutilDeviceServer()
 	} else {
-		for _, proc := range []string{"nrfjprog", "jlinkarm", "JLink", "JLinkGUIServer"} {
+		for _, proc := range []string{"nrfjprog", "jlinkarm", "JLink", "JLinkGUIServer", "nrfutil"} {
 			exec.Command("pkill", "-9", "-f", proc).Run()
 		}
 	}
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(300 * time.Millisecond)
+}
+
+func killNrfutilDeviceServer() {
+	out, err := exec.Command("tasklist", "/FO", "CSV", "/NH").Output()
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		lower := strings.ToLower(line)
+		if !strings.Contains(lower, "nrfutil") {
+			continue
+		}
+		// CSV format: "process.exe","PID","Session","SessionNum","MemUsage"
+		parts := strings.SplitN(line, ",", 3)
+		if len(parts) < 2 {
+			continue
+		}
+		pid := strings.Trim(parts[1], `" `)
+		if pid != "" {
+			exec.Command("taskkill", "/F", "/PID", pid).Run()
+		}
+	}
 }
 
 func FlashDevice(serial, appHexPath, netHexPath string, opts station.FlashOpts) error {
