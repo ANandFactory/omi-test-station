@@ -22,10 +22,5 @@ func ActiveProgram() ProgramConfig {
 	return currentProgram
 }
 
-// ActivePhase is a backward-compatible alias for ActiveProgram.
-func ActivePhase() ProgramConfig {
-	return currentProgram
-}
-
 func AppHex() []byte { return appHex }
 func NetHex() []byte { return netHex }

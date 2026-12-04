@@ -10,6 +10,3 @@ type ProgramConfig struct {
 	Purpose    string
 	BinaryName string
 }
-
-// PhaseConfig is an alias kept for backward compatibility during migration.
-type PhaseConfig = ProgramConfig

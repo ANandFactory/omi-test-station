@@ -78,10 +78,10 @@ The Makefile is the single interface for all development, deployment, and mainte
 ### Layer 1 — Daily Workflow (3 commands)
 
 ```bash
-make dev PHASE=fct                    # build + run on hardware + report
-make dev PHASE=fct NO_FLASH=1         # re-run without flashing
-make deploy PHASE=fct                 # push → build → test on hardware (draft)
-make promote PHASE=fct                # publish draft to manufacturers
+make dev PROGRAM=fct                    # build + run on hardware + report
+make dev PROGRAM=fct NO_FLASH=1         # re-run without flashing
+make deploy PROGRAM=fct                 # push → build → test on hardware (draft)
+make promote PROGRAM=fct                # publish draft to manufacturers
 ```
 
 This is what you type 95% of the time. `dev` for local iteration, `deploy` to ship to platform, `promote` to publish.
@@ -91,7 +91,7 @@ This is what you type 95% of the time. `dev` for local iteration, `deploy` to sh
 ```bash
 make doctor                           # check Go, Python, J-Link, UART
 make mode                             # show build mode + station config
-make status PHASE=fct                 # show latest platform release for a phase
+make status PROGRAM=fct                 # show latest platform release
 make report-preview                   # preview report from latest run
 ```
 
@@ -108,8 +108,8 @@ make companion-build                  # build companion APK (requires VPS)
 ### Design Principles
 
 - **`config.yaml` is the only file you edit** — versions, program IDs, instruments, station identity. Makefile reads everything from there.
-- **Phase name everywhere, UUID nowhere** — `PHASE=fct` maps to the program UUID internally. You never type a UUID.
-- **Guard rails built into deploy** — uncommitted changes? blocked. Phase not in config.yaml? blocked. Version exists? error with guidance.
+- **Program name everywhere, UUID nowhere** — `PROGRAM=fct` maps to the program UUID internally. You never type a UUID.
+- **Guard rails built into deploy** — uncommitted changes? blocked. Program not in config.yaml? blocked. Version exists? error with guidance.
 - **Internal targets prefixed with `_`** — `_deploy-push`, `_deploy-build` etc. exist but aren't in `make help`.
 
 ## AnandFactory Platform
@@ -123,8 +123,8 @@ anandfactory configure --org gettop --token <token>
 
 ### Programs
 
-| Phase | Program ID |
-|-------|-----------|
+| Program | Program ID |
+|---------|-----------|
 | Provision | `f7dc6a58-d754-4699-9890-207fd65735f5` |
 | FCT | `8b2b4615-a514-49a0-9913-8035af1ce623` |
 | RF | `e096e63c-ee86-421d-a8f1-7894396ac479` |
@@ -147,18 +147,18 @@ The primary workflow for shipping firmware test binaries (see Makefile Layer 1).
 
 ```bash
 # 1. Develop locally — build + run on hardware + auto-generate WATS report
-make dev PHASE=fct
-make dev PHASE=fct NO_FLASH=1          # skip flash, test only
+make dev PROGRAM=fct
+make dev PROGRAM=fct NO_FLASH=1          # skip flash, test only
 
 # 2. Deploy to platform — push → draft release → build → download → run on hardware
 #    Release stays DRAFT (invisible to manufacturers) until you promote.
-make deploy PHASE=mfg
+make deploy PROGRAM=mfg
 
 # 3. After verifying the report, publish to manufacturers
-make promote PHASE=mfg
+make promote PROGRAM=mfg
 
 # Check release status anytime
-make status PHASE=fct
+make status PROGRAM=fct
 ```
 
 ### Deploy Details
@@ -174,19 +174,19 @@ make status PHASE=fct
 | 5 | `_deploy-run` | Run on hardware with `OMI_CONFIG` pointing to local `config.yaml` |
 
 **Before running `make deploy`:**
-- `config.yaml` must have the phase under `programs.<phase>` with `id` + `version` — this is where `deploy` reads the program UUID and version from
+- `config.yaml` must have the program under `programs.<program>` with `id` + `version` — this is where `deploy` reads the program UUID and version from
 - Code must be committed and pushed to VPS. `_deploy-push` does this, but stale local tags can cause conflicts (fix: `git tag -d <stale-tag>` first)
-- The version in `programs.<phase>.version` must be new for that program. The platform rejects duplicate versions. To redo a deploy: bump the version in config.yaml, or delete the existing draft via `anandfactory releases delete <id>`
+- The version in `programs.<program>.version` must be new for that program. The platform rejects duplicate versions. To redo a deploy: bump the version in config.yaml, or delete the existing draft via `anandfactory releases delete <id>`
 
 **If deploy failed:**
 - **Version exists (409):** Delete the stale draft, then re-run full `make deploy`
   ```bash
   anandfactory releases list <program-id> --limit 3   # find the draft ID
   anandfactory releases delete <draft-id>              # delete it
-  make deploy PHASE=fct                                # re-run
+  make deploy PROGRAM=fct                                # re-run
   ```
 - **Push rejected:** `git pull --rebase` then re-run `make deploy`
-- **Runtime crash:** Fix the code, bump version in `programs.<phase>.version`, commit, re-deploy
+- **Runtime crash:** Fix the code, bump version in `programs.<program>.version`, commit, re-deploy
 - **Build error:** Check with `anandfactory tasks get <task-id>` to see the full error
 
 Always re-run the full `make deploy` chain — don't call `_deploy-*` steps individually.
@@ -194,7 +194,7 @@ Always re-run the full `make deploy` chain — don't call `_deploy-*` steps indi
 ### Other Platform Operations
 
 ```bash
-make status PHASE=fct                  # show latest release for a phase
+make status PROGRAM=fct                  # show latest release for a program
 make programs-sync                     # sync build configs to platform
 make report-preview RUN_DIR=runs/...   # preview ANF report locally
 ```
@@ -206,11 +206,11 @@ Builder runs on triassic-4, fetches from VPS bare repo (`ssh://vps/home/claude/g
 | Change | Edit | Rebuild |
 |--------|------|---------|
 | Test threshold (FCT) | `firmware/omi-fct-firmware/src/bom.h` | `make firmware-build-fct && make build-fct` |
-| UART test logic | `firmware/omi-<phase>-firmware/src/` | `make firmware-build-<phase> && make build-<phase>` |
+| UART test logic | `firmware/omi-<phase>-firmware/src/` | `make firmware-build-<phase> && make build-<program>` |
 | BLE host tests (RF) | `phases/rf/embed/scripts/ble_mfg_suite.py` | `make build-rf` |
 | System test scripts | `phases/system/embed/scripts/` | `make build-system` |
-| Phase logic (Go) | `phases/<phase>/phase.go` | `make build-<phase>` |
-| Station library (Go) | `station/*.go` | `make build-<phase>` |
+| Phase logic (Go) | `phases/<phase>/phase.go` | `make build-<program>` |
+| Station library (Go) | `station/*.go` | `make build-<program>` |
 | Golden firmware | `phases/flashgolden/embed/` | `make update-golden-fw VERSION=x.y.z` |
 
 ### Firmware Submodules
@@ -265,7 +265,7 @@ APPROTECT-safe nRF5340 flash:
 
 | File | Contents | Who edits |
 |------|----------|-----------|
-| `config.yaml` | **Source of truth** — station-first schema. Programs (`programs.<phase>.id` + `programs.<phase>.version`), station identity + platform refs (`station.*`), instruments, calibration. `make deploy` reads program UUID and version from here. When adding a new phase: add a `programs.<phase>` entry with `id` + `version`. | Dev (bump versions on release), Platform ops (program IDs) |
+| `config.yaml` | **Source of truth** — station-first schema. Programs (`programs.<program>.id` + `programs.<program>.version`), station identity + platform refs (`station.*`), instruments, calibration. `make deploy` reads program UUID and version from here. When adding a new program: add a `programs.<program>` entry with `id` + `version`. | Dev (bump versions on release), Platform ops (program IDs) |
 | `docs/ble-protocol.md` | Omi CV1 BLE protocol spec — all 12 services, online/offline audio paths, ring buffer sync, AAD, connection lifecycle. Line-by-line firmware source citations. Source of truth for system tests. | Dev (update on FW version bump) |
 | `docs/hardware-protocol.md` | Omi CV1 hardware protocol — schematics, BOM, FICR/UICR memory map, J-Link/SWD, UART autotest protocol, component test map, power architecture. Citations to `omi/hardware/consumer/` schematics, BOM, and nRF5340 datasheet. | Dev (update on HW revision) |
 

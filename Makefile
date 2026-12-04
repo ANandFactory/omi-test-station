@@ -3,15 +3,15 @@
 # Workflow:
 #
 #   1. Develop locally:
-#      make dev PHASE=mfg                         Build + run + report (local)
+#      make dev PROGRAM=mfg                         Build + run + report (local)
 #
 #   2. Test via platform (release stays draft — manufacturers can't see it):
-#      make deploy PHASE=mfg                      Push → build → test → report
+#      make deploy PROGRAM=mfg                      Push → build → test → report
 #
 #   3. After verifying the report, publish to manufacturers:
-#      make promote PHASE=mfg                     Publish the draft release
+#      make promote PROGRAM=mfg                     Publish the draft release
 #
-# Phases: fct, rf, acoustic, slt, system, flash-golden, mfg (full pipeline), mfg-fast (provision+fct+flash-golden)
+# Programs: fct, rf, acoustic, slt, system, flash-golden, mfg (full pipeline), mfg-fast (provision+fct+flash-golden)
 
 CONFIG_FILE  := $(firstword $(wildcard config.yaml) config.yaml.example)
 GOMOD        := omi-test-station
@@ -20,12 +20,12 @@ OUTPUT_PATH  ?= $(ANF_OUTPUT_PATH)
 GOOS         ?=
 GOARCH       ?=
 
-# Load per-phase platform env vars for local dev (optional — contains tokens, gitignored)
-# Generate with: make dev-env PHASE=mfg → .local.mfg.env
--include .local.$(PHASE).env
+# Load per-program platform env vars for local dev (optional — contains tokens, gitignored)
+# Generate with: make dev-env PROGRAM=mfg → .local.mfg.env
+-include .local.$(PROGRAM).env
 
 # GoCV/OpenCV support (board detection, camera alignment)
-# Set GOCV=1 to build with OpenCV support: make dev PHASE=fct GOCV=1
+# Set GOCV=1 to build with OpenCV support: make dev PROGRAM=fct GOCV=1
 OPENCV4_PREFIX := $(shell brew --prefix opencv@4 2>/dev/null)
 ifeq ($(GOCV),1)
   GO_TAGS       := -tags gocv
@@ -36,17 +36,17 @@ else
   GO_TAGS       :=
 endif
 
-# Read per-phase version: $(call phase_ver,<phase>)
-phase_ver = $(shell python3 -c "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('programs',{}).get('$(1)',{}).get('version','dev'))" 2>/dev/null || echo "dev")
+# Read per-program version: $(call program_ver,<program>)
+program_ver = $(shell python3 -c "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('programs',{}).get('$(1)',{}).get('version','dev'))" 2>/dev/null || echo "dev")
 
 # Companion app version + hash
 COMPANION_VERSION := 1.3.0
 COMPANION_APK     := station/embed/companion/anf-instrument.apk
 COMPANION_HASH    := $(shell shasum -a 256 $(COMPANION_APK) 2>/dev/null | cut -d' ' -f1)
 
-# Read per-phase program ID: $(call program_id,<phase>)
+# Read program ID: $(call program_id,<program>)
 program_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('programs',{}).get('$(1)',{}).get('id',''))" 2>/dev/null)
-# Read per-phase program name: $(call program_name,<phase>)
+# Read program name: $(call program_name,<program>)
 program_name = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('programs',{}).get('$(1)',{}).get('name',''))" 2>/dev/null)
 
 # Read station config: $(call station_cfg,<field>)
@@ -55,8 +55,8 @@ station_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CON
 instrument_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('instruments',{}).get('$(1)',''))" 2>/dev/null)
 
 # Station identity — injected at build time via -ldflags
-# Defaults enable zero-friction local dev: `make dev PHASE=fct` just works.
-# Override for production: make dev PHASE=fct STATION_ID=FCT-SZ-01 ...
+# Defaults enable zero-friction local dev: `make dev PROGRAM=fct` just works.
+# Override for production: make dev PROGRAM=fct STATION_ID=FCT-SZ-01
 STATION_ID       ?= $(or $(ANF_STATION_ID),$(call station_cfg,name))
 STATION_ID       := $(or $(STATION_ID),DEV)
 STATION_LOCATION ?= $(call station_cfg,location)
@@ -116,7 +116,7 @@ BASE_LDFLAGS := -s -w \
 ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.ANFProgramID=$(if $(ANF_PROGRAM_ID),$(ANF_PROGRAM_ID),$(call program_id,$(1)))' \
   -X '$(GOMOD)/station.ANFProgramName=$(if $(ANF_PROGRAM_NAME),$(ANF_PROGRAM_NAME),$(call program_name,$(1)))' \
-  -X '$(GOMOD)/station.Version=$(call phase_ver,$(1))'
+  -X '$(GOMOD)/station.Version=$(call program_ver,$(1))'
 
 
 .PHONY: help clean setup doctor mode dev-env status dev deploy promote report-preview programs-sync \
@@ -140,20 +140,20 @@ help:
 	@echo ""
 	@echo "─── Daily Workflow (3 commands) ───"
 	@echo ""
-	@echo "  make dev PHASE=fct                           Build + run + report (local)"
-	@echo "  make dev PHASE=fct NO_FLASH=1                Re-run without flashing"
-	@echo "  make deploy PHASE=fct                        Push → build → test (draft)"
-	@echo "  make promote PHASE=fct                       Publish draft to manufacturers"
+	@echo "  make dev PROGRAM=fct                           Build + run + report (local)"
+	@echo "  make dev PROGRAM=fct NO_FLASH=1                Re-run without flashing"
+	@echo "  make deploy PROGRAM=fct                        Push → build → test (draft)"
+	@echo "  make promote PROGRAM=fct                       Publish draft to manufacturers"
 	@echo ""
-	@echo "  Phases: provision, fct, rf, acoustic, slt, system, flash-golden,"
-	@echo "          mfg, mfg-fast, power-profile"
+	@echo "  Programs: provision, fct, rf, acoustic, slt, system, flash-golden,"
+	@echo "            mfg, mfg-fast, power-profile"
 	@echo ""
 	@echo "─── Diagnostics ───"
 	@echo ""
 	@echo "  make doctor                                  Check Go, Python, J-Link, UART"
 	@echo "  make mode                                    Show build mode + station config"
-	@echo "  make dev-env PHASE=mfg                       Pull platform env for local dev"
-	@echo "  make status PHASE=fct                        Show latest platform release"
+	@echo "  make dev-env PROGRAM=mfg                       Pull platform env for local dev"
+	@echo "  make status PROGRAM=fct                        Show latest platform release"
 	@echo "  make report-preview                          Preview report from latest run"
 	@echo ""
 	@echo "─── Maintenance ───"
@@ -184,13 +184,13 @@ help:
 #            The release stays draft — manufacturers cannot see or download it.
 #            After verifying the report, run `make promote` to publish.
 #
-#  promote — Publish the latest draft release for a phase.
+#  promote — Publish the latest draft release for a program.
 #            Only after this can manufacturers download the firmware.
 #
-# Phase-to-binary mapping: all phases → omi-$(PHASE)
+# Program-to-binary mapping: omi-$(PROGRAM)
 
-_BIN = omi-$(PHASE)$(HWREV_SUFFIX)
-_BUILD = build-$(PHASE)
+_BIN = omi-$(PROGRAM)$(HWREV_SUFFIX)
+_BUILD = build-$(PROGRAM)
 NO_FLASH  ?=
 DEV_ARGS  ?=
 
@@ -208,18 +208,18 @@ dev: $(_BUILD)
 # deploy: push → draft release → platform build → download → test on hardware
 # Release stays DRAFT until you explicitly run `make promote`.
 #
-# DO:  commit + add phase to config.yaml programs section (id + version) before deploy
+# DO:  commit + add program to config.yaml programs section (id + version) before deploy
 # DO:  bump version in config.yaml before each deploy — platform rejects duplicates
 # DO:  delete stale local tags first if push fails: git tag -d <tag>
-# DO:  resume mid-chain if a step fails: make _deploy-build PHASE=x VERSION=vy.z.w
+# DO:  resume mid-chain if a step fails: make _deploy-build PROGRAM=x VERSION=vy.z.w
 # DON'T: reuse a version that already exists — bump or delete the draft first
 # DON'T: run promote before verifying the report from deploy
 deploy:
-	@test -n "$(PHASE)" || { echo "Usage: make deploy PHASE=fct"; exit 1; }
-	@pid=$(call program_id,$(PHASE)); \
-	test -n "$$pid" || { echo "ERROR: PHASE=$(PHASE) not in config.yaml programs"; exit 1; }
-	$(eval _VER := $(or $(VERSION),v$(call phase_ver,$(PHASE))))
-	@test "$(_VER)" != "vdev" || { echo "ERROR: no version for $(PHASE) in config.yaml"; exit 1; }
+	@test -n "$(PROGRAM)" || { echo "Usage: make deploy PROGRAM=fct"; exit 1; }
+	@pid=$(call program_id,$(PROGRAM)); \
+	test -n "$$pid" || { echo "ERROR: PROGRAM=$(PROGRAM) not in config.yaml programs"; exit 1; }
+	$(eval _VER := $(or $(VERSION),v$(call program_ver,$(PROGRAM))))
+	@test "$(_VER)" != "vdev" || { echo "ERROR: no version for $(PROGRAM) in config.yaml"; exit 1; }
 	@if [ -n "$$(git status --porcelain 2>/dev/null)" ]; then \
 		echo "ERROR: uncommitted changes — commit before deploy"; \
 		git status --short; \
@@ -227,31 +227,31 @@ deploy:
 	fi
 	$(MAKE) _deploy-push
 	$(MAKE) programs-sync
-	$(MAKE) _deploy-release PHASE=$(PHASE) VERSION=$(_VER)
-	$(MAKE) _deploy-build PHASE=$(PHASE) VERSION=$(_VER)
-	$(MAKE) _deploy-download PHASE=$(PHASE)
+	$(MAKE) _deploy-release PROGRAM=$(PROGRAM) VERSION=$(_VER)
+	$(MAKE) _deploy-build PROGRAM=$(PROGRAM) VERSION=$(_VER)
+	$(MAKE) _deploy-download PROGRAM=$(PROGRAM)
 	@echo ""
 	@echo "=== Running platform binary on hardware ==="
-	@$(MAKE) --no-print-directory _deploy-run PHASE=$(PHASE); \
+	@$(MAKE) --no-print-directory _deploy-run PROGRAM=$(PROGRAM); \
 	_rc=$$?; \
 	$(MAKE) --no-print-directory report-preview || true; \
 	echo ""; \
 	if [ $$_rc -eq 0 ]; then \
 		echo "✓ Deploy complete — release is DRAFT (not visible to manufacturers)"; \
-		echo "  To publish: make promote PHASE=$(PHASE)"; \
+		echo "  To publish: make promote PROGRAM=$(PROGRAM)"; \
 	else \
 		echo "✗ Tests failed — release stays DRAFT"; \
 		echo "  Fix issues and re-deploy, or delete the draft release"; \
 	fi; \
 	exit $$_rc
 
-# promote: find the latest draft release for a phase and publish it.
+# promote: find the latest draft release for a program and publish it.
 # After this, manufacturers can download the firmware.
 promote:
-	@test -n "$(PHASE)" || { echo "Usage: make promote PHASE=mfg"; exit 1; }
-	@pid=$(call program_id,$(PHASE)); \
-	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
-	echo "=== Publishing latest draft for $(PHASE) ==="; \
+	@test -n "$(PROGRAM)" || { echo "Usage: make promote PROGRAM=mfg"; exit 1; }
+	@pid=$(call program_id,$(PROGRAM)); \
+	test -n "$$pid" || { echo "Unknown PROGRAM=$(PROGRAM)"; exit 1; }; \
+	echo "=== Publishing latest draft for $(PROGRAM) ==="; \
 	RID=$$($(ANF_CLI) releases latest "$$pid" --json 2>/dev/null \
 		| python3 -Ic "import sys,json; d=json.load(sys.stdin); print(d['id']) if d.get('status')=='draft' else (print('No draft release — latest is already published (' + d.get('version','?') + ')') or exit(1))" 2>/dev/null); \
 	if [ -z "$$RID" ]; then \
@@ -259,7 +259,7 @@ promote:
 		RID=$$($(ANF_CLI) releases list "$$pid" --json 2>/dev/null \
 			| python3 -Ic "import sys,json; rs=[r for r in json.load(sys.stdin) if r.get('status')=='draft']; print(rs[0]['id']) if rs else (print('No draft releases found') or exit(1))" 2>/dev/null); \
 	fi; \
-	test -n "$$RID" || { echo "  ERROR: No draft release found for $(PHASE)"; exit 1; }; \
+	test -n "$$RID" || { echo "  ERROR: No draft release found for $(PROGRAM)"; exit 1; }; \
 	VER=$$($(ANF_CLI) releases get "$$RID" --json 2>/dev/null \
 		| python3 -Ic "import sys,json; print(json.load(sys.stdin).get('version','?'))" 2>/dev/null); \
 	echo "  Release: $$RID ($$VER)"; \
@@ -271,8 +271,8 @@ promote:
 
 mode:
 	@echo "=== Build Mode ==="
-	@if [ -f .local.$(PHASE).env ]; then \
-		echo "  Env:      .local.$(PHASE).env loaded"; \
+	@if [ -f .local.$(PROGRAM).env ]; then \
+		echo "  Env:      .local.$(PROGRAM).env loaded"; \
 	fi
 	@if [ -n "$(BUILD_MODE)" ]; then \
 		echo "  Mode:     PLATFORM ($(BUILD_MODE))"; \
@@ -292,24 +292,24 @@ mode:
 # ============================================================================
 #
 #  Pulls the same env vars the platform builder would inject, saves to .local.env.
-#  After this, `make dev PHASE=mfg` builds a platform-mode binary locally —
+#  After this, `make dev PROGRAM=mfg` builds a platform-mode binary locally —
 #  same encrypt/upload/auth paths as factory, zero deploy round-trip.
 #
 #  Usage:
-#    make dev-env PHASE=mfg                       Pull for HAL station (default)
-#    make dev-env PHASE=mfg STATION=12321560-...  Pull for Gettop station
+#    make dev-env PROGRAM=mfg                       Pull for HAL station (default)
+#    make dev-env PROGRAM=mfg STATION=12321560-...  Pull for Gettop station
 #
-#  Creates .local.<phase>.env — `make dev PHASE=<phase>` auto-loads it.
-#  Each phase gets its own file (different program IDs/versions).
+#  Creates .local.<program>.env — `make dev PROGRAM=<program>` auto-loads it.
+#  Each program gets its own file (different program IDs/versions).
 
 DEV_ENV_STATION ?= $(ANF_STATION_UUID)
 
 dev-env:
-	@test -n "$(PHASE)" || { echo "Usage: make dev-env PHASE=mfg"; exit 1; }
-	@PNAME=$(call program_name,$(PHASE)); \
-	test -n "$$PNAME" || { echo "ERROR: PHASE=$(PHASE) not in config.yaml programs"; exit 1; }; \
-	ENVFILE=.local.$(PHASE).env; \
-	echo "=== Pulling dev env for $(PHASE) ($$PNAME) ==="; \
+	@test -n "$(PROGRAM)" || { echo "Usage: make dev-env PROGRAM=mfg"; exit 1; }
+	@PNAME=$(call program_name,$(PROGRAM)); \
+	test -n "$$PNAME" || { echo "ERROR: PROGRAM=$(PROGRAM) not in config.yaml programs"; exit 1; }; \
+	ENVFILE=.local.$(PROGRAM).env; \
+	echo "=== Pulling dev env for $(PROGRAM) ($$PNAME) ==="; \
 	$(ANF_CLI) stations dev-env "$(DEV_ENV_STATION)" --program "$$PNAME" > .local.env.tmp 2>&1; \
 	rc=$$?; \
 	if [ $$rc -ne 0 ]; then \
@@ -317,26 +317,26 @@ dev-env:
 		rm -f .local.env.tmp; \
 		exit 1; \
 	fi; \
-	echo "# Generated by: make dev-env PHASE=$(PHASE)" > $$ENVFILE; \
+	echo "# Generated by: make dev-env PROGRAM=$(PROGRAM)" > $$ENVFILE; \
 	echo "# Station: $(DEV_ENV_STATION)  Program: $$PNAME" >> $$ENVFILE; \
 	echo "# $(shell date -u +%Y-%m-%dT%H:%M:%SZ)" >> $$ENVFILE; \
 	grep -E '^(BUILD_MODE|ANF_[A-Z_]*)=' .local.env.tmp >> $$ENVFILE; \
 	rm -f .local.env.tmp; \
 	VARS=$$(grep -c '=' $$ENVFILE); \
 	echo "  Saved $$VARS vars to $$ENVFILE"; \
-	echo "  Now: make dev PHASE=$(PHASE) → platform-mode binary"
+	echo "  Now: make dev PROGRAM=$(PROGRAM) → platform-mode binary"
 
 # ============================================================================
-#  Status — show latest release for a phase on the platform
+#  Status — show latest release for a program on the platform
 # ============================================================================
 
 status:
-	@test -n "$(PHASE)" || { echo "Usage: make status PHASE=fct"; exit 1; }
-	@pid=$(call program_id,$(PHASE)); \
-	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE) — not in config.yaml"; exit 1; }; \
-	echo "=== $(PHASE) — platform status ==="; \
+	@test -n "$(PROGRAM)" || { echo "Usage: make status PROGRAM=fct"; exit 1; }
+	@pid=$(call program_id,$(PROGRAM)); \
+	test -n "$$pid" || { echo "Unknown PROGRAM=$(PROGRAM) — not in config.yaml"; exit 1; }; \
+	echo "=== $(PROGRAM) — platform status ==="; \
 	echo "  Program:  $$pid"; \
-	echo "  Version:  v$(call phase_ver,$(PHASE)) (config.yaml)"; \
+	echo "  Version:  v$(call program_ver,$(PROGRAM)) (config.yaml)"; \
 	echo ""; \
 	echo "  Latest releases:"; \
 	$(ANF_CLI) releases list "$$pid" 2>&1 | head -6 | sed 's/^/  /'
@@ -365,7 +365,7 @@ companion-embed:
 	@echo "  Version: $(COMPANION_VERSION)"
 	@echo "  Hash:    $$(shasum -a 256 $(COMPANION_APK) | cut -d' ' -f1)"
 
-PHASE ?= fct
+PROGRAM ?= fct
 
 # ============================================================================
 #  Build (internal — used by dev and deploy)
@@ -374,27 +374,27 @@ PHASE ?= fct
 build-provision:
 	@mkdir -p $(BUILDDIR)
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,provision)" -o $(BUILDDIR)/omi-provision$(HWREV_SUFFIX) ./cmd/omi-provision/
-	@echo "Built: $(BUILDDIR)/omi-provision$(HWREV_SUFFIX) (v$(call phase_ver,provision))"
+	@echo "Built: $(BUILDDIR)/omi-provision$(HWREV_SUFFIX) (v$(call program_ver,provision))"
 
 build-fct:
 	@mkdir -p $(BUILDDIR)
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,fct)" -o $(BUILDDIR)/omi-fct$(HWREV_SUFFIX) ./cmd/omi-fct/
-	@echo "Built: $(BUILDDIR)/omi-fct$(HWREV_SUFFIX) (v$(call phase_ver,fct))"
+	@echo "Built: $(BUILDDIR)/omi-fct$(HWREV_SUFFIX) (v$(call program_ver,fct))"
 
 build-rf:
 	@mkdir -p $(BUILDDIR)
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,rf)" -o $(BUILDDIR)/omi-rf$(HWREV_SUFFIX) ./cmd/omi-rf/
-	@echo "Built: $(BUILDDIR)/omi-rf$(HWREV_SUFFIX) (v$(call phase_ver,rf))"
+	@echo "Built: $(BUILDDIR)/omi-rf$(HWREV_SUFFIX) (v$(call program_ver,rf))"
 
 build-acoustic:
 	@mkdir -p $(BUILDDIR)
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,acoustic)" -o $(BUILDDIR)/omi-acoustic$(HWREV_SUFFIX) ./cmd/omi-acoustic/
-	@echo "Built: $(BUILDDIR)/omi-acoustic$(HWREV_SUFFIX) (v$(call phase_ver,acoustic))"
+	@echo "Built: $(BUILDDIR)/omi-acoustic$(HWREV_SUFFIX) (v$(call program_ver,acoustic))"
 
 build-slt:
 	@mkdir -p $(BUILDDIR)
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,slt)" -o $(BUILDDIR)/omi-slt$(HWREV_SUFFIX) ./cmd/omi-slt/
-	@echo "Built: $(BUILDDIR)/omi-slt$(HWREV_SUFFIX) (v$(call phase_ver,slt))"
+	@echo "Built: $(BUILDDIR)/omi-slt$(HWREV_SUFFIX) (v$(call program_ver,slt))"
 
 build-system:
 	@mkdir -p $(BUILDDIR)
@@ -407,7 +407,7 @@ build-system:
 	  -X '$(GOMOD)/station.AppHash=$$SYS_APP_HASH' \
 	  -X '$(GOMOD)/station.NetHash=$$SYS_NET_HASH'" \
 	  -o $(BUILDDIR)/omi-system$(HWREV_SUFFIX) ./cmd/omi-system/
-	@echo "Built: $(BUILDDIR)/omi-system$(HWREV_SUFFIX) (v$(call phase_ver,system))"
+	@echo "Built: $(BUILDDIR)/omi-system$(HWREV_SUFFIX) (v$(call program_ver,system))"
 
 build-flash-golden:
 	@mkdir -p $(BUILDDIR)
@@ -419,25 +419,25 @@ build-flash-golden:
 	  -X '$(GOMOD)/station.AppHash=$$FG_APP_HASH' \
 	  -X '$(GOMOD)/station.NetHash=$$FG_NET_HASH'" \
 	  -o $(BUILDDIR)/omi-flash-golden$(HWREV_SUFFIX) ./cmd/omi-flash-golden/
-	@echo "Built: $(BUILDDIR)/omi-flash-golden$(HWREV_SUFFIX) (v$(call phase_ver,flash-golden))"
+	@echo "Built: $(BUILDDIR)/omi-flash-golden$(HWREV_SUFFIX) (v$(call program_ver,flash-golden))"
 
 build-power-profile:
 	@mkdir -p $(BUILDDIR)
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,power-profile)" \
 		-o $(BUILDDIR)/omi-power-profile$(HWREV_SUFFIX) ./cmd/omi-power-profile/
-	@echo "Built: $(BUILDDIR)/omi-power-profile$(HWREV_SUFFIX) (v$(call phase_ver,power-profile))"
+	@echo "Built: $(BUILDDIR)/omi-power-profile$(HWREV_SUFFIX) (v$(call program_ver,power-profile))"
 
 build-mfg:
 	@mkdir -p $(BUILDDIR)
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,mfg)" \
 		-o $(BUILDDIR)/omi-mfg$(HWREV_SUFFIX) ./cmd/mfg/
-	@echo "Built: $(BUILDDIR)/omi-mfg$(HWREV_SUFFIX) (v$(call phase_ver,mfg))"
+	@echo "Built: $(BUILDDIR)/omi-mfg$(HWREV_SUFFIX) (v$(call program_ver,mfg))"
 
 build-mfg-fast:
 	@mkdir -p $(BUILDDIR)
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,mfg-fast)" \
 		-o $(BUILDDIR)/omi-mfg-fast$(HWREV_SUFFIX) ./cmd/mfg-fast/
-	@echo "Built: $(BUILDDIR)/omi-mfg-fast$(HWREV_SUFFIX) (v$(call phase_ver,mfg-fast))"
+	@echo "Built: $(BUILDDIR)/omi-mfg-fast$(HWREV_SUFFIX) (v$(call program_ver,mfg-fast))"
 
 build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-power-profile build-mfg build-mfg-fast
 	@echo ""
@@ -457,8 +457,8 @@ setup:
 
 doctor:
 	@echo "Checking Go builds..."
-	@for phase in provision fct rf acoustic slt system flash-golden; do \
-		go build -o /dev/null ./cmd/omi-$$phase/ && echo "  omi-$$phase: OK" || echo "  omi-$$phase: FAIL"; \
+	@for prog in provision fct rf acoustic slt system flash-golden; do \
+		go build -o /dev/null ./cmd/omi-$$prog/ && echo "  omi-$$prog: OK" || echo "  omi-$$prog: FAIL"; \
 	done
 	@echo "Checking Python deps..."
 	@python3 -c "import bleak; print('  bleak:', bleak.__version__)" 2>/dev/null || echo "  bleak: NOT INSTALLED"
@@ -574,11 +574,11 @@ DISPLAY_NAMES := darwin-arm64=macOS-Apple-Silicon darwin-amd64=macOS-Intel \
 
 os_display = $(or $(patsubst $(1)-$(2)=%,%,$(filter $(1)-$(2)=%,$(DISPLAY_NAMES))),$(1)-$(2))
 
-# $(call do_build,cmd_path,binary_name,goos,goarch,phase_id)
+# $(call do_build,cmd_path,binary_name,goos,goarch,program_id)
 define do_build
 	$(eval _suffix := $(if $(filter windows,$(3)),.exe,))
 	$(eval _display := $(call os_display,$(3),$(4)))
-	$(eval _pver := $(call phase_ver,$(5)))
+	$(eval _pver := $(call program_ver,$(5)))
 	$(eval _dirname := $(2)-$(_pver)-$(_display))
 	$(eval _binname := $(2)$(_suffix))
 	@echo "  Building $(_dirname)..."
@@ -650,9 +650,9 @@ define do_build
 	rm -rf "$$_tmp"
 endef
 
-# $(call package_phase,cmd_path,binary_name,phase_id)
-define package_phase
-	@echo "=== Packaging $(2) v$(call phase_ver,$(3)) ==="
+# $(call package_program,cmd_path,binary_name,program_id)
+define package_program
+	@echo "=== Packaging $(2) v$(call program_ver,$(3)) ==="
 	@echo "  Station: $(STATION_ID)"
 	@echo "  Mode: $(or $(BUILD_MODE),local)"
 	@echo ""
@@ -665,40 +665,40 @@ define package_phase
 endef
 
 platform-anf-package-provision:
-	$(call package_phase,./cmd/omi-provision,omi-provision$(HWREV_SUFFIX),provision)
+	$(call package_program,./cmd/omi-provision,omi-provision$(HWREV_SUFFIX),provision)
 
 platform-anf-package-fct:
-	$(call package_phase,./cmd/omi-fct,omi-fct$(HWREV_SUFFIX),fct)
+	$(call package_program,./cmd/omi-fct,omi-fct$(HWREV_SUFFIX),fct)
 
 platform-anf-package-rf:
-	$(call package_phase,./cmd/omi-rf,omi-rf$(HWREV_SUFFIX),rf)
+	$(call package_program,./cmd/omi-rf,omi-rf$(HWREV_SUFFIX),rf)
 
 platform-anf-package-acoustic:
-	$(call package_phase,./cmd/omi-acoustic,omi-acoustic$(HWREV_SUFFIX),acoustic)
+	$(call package_program,./cmd/omi-acoustic,omi-acoustic$(HWREV_SUFFIX),acoustic)
 
 platform-anf-package-slt:
-	$(call package_phase,./cmd/omi-slt,omi-slt$(HWREV_SUFFIX),slt)
+	$(call package_program,./cmd/omi-slt,omi-slt$(HWREV_SUFFIX),slt)
 
 platform-anf-package-system:
-	$(call package_phase,./cmd/omi-system,omi-system$(HWREV_SUFFIX),system)
+	$(call package_program,./cmd/omi-system,omi-system$(HWREV_SUFFIX),system)
 
 platform-anf-package-flash-golden:
-	$(call package_phase,./cmd/omi-flash-golden,omi-flash-golden$(HWREV_SUFFIX),flash-golden)
+	$(call package_program,./cmd/omi-flash-golden,omi-flash-golden$(HWREV_SUFFIX),flash-golden)
 
 platform-anf-package-power-profile:
-	$(call package_phase,./cmd/omi-power-profile,omi-power-profile$(HWREV_SUFFIX),power-profile)
+	$(call package_program,./cmd/omi-power-profile,omi-power-profile$(HWREV_SUFFIX),power-profile)
 
 platform-anf-package-mfg:
-	$(call package_phase,./cmd/mfg,omi-mfg$(HWREV_SUFFIX),mfg)
+	$(call package_program,./cmd/mfg,omi-mfg$(HWREV_SUFFIX),mfg)
 
 platform-anf-package-mfg-fast:
-	$(call package_phase,./cmd/mfg-fast,omi-mfg-fast$(HWREV_SUFFIX),mfg-fast)
+	$(call package_program,./cmd/mfg-fast,omi-mfg-fast$(HWREV_SUFFIX),mfg-fast)
 
 # ============================================================================
 #  Build config sync
 # ============================================================================
 
-ANF_ALL_PHASES := provision fct rf acoustic slt system flash-golden
+ANF_ALL_PROGRAMS := provision fct rf acoustic slt system flash-golden
 
 programs-sync:
 	@echo "=== Syncing build configs to platform ==="
@@ -715,10 +715,10 @@ programs-sync:
 		fi; \
 		echo "OK (v$$_ver → v$$(($$_ver + 1)))"; \
 	}; \
-	for phase in $(ANF_ALL_PHASES); do \
-		pid=$$(python3 -Ic "import yaml; c=yaml.safe_load(open('$(CONFIG_FILE)')); print(c.get('programs',{}).get('$$phase',{}).get('id',''))" 2>/dev/null); \
-		echo "  $$phase ($$pid):"; \
-		_sync "$$pid" "make platform-anf-package-$$phase BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
+	for prog in $(ANF_ALL_PROGRAMS); do \
+		pid=$$(python3 -Ic "import yaml; c=yaml.safe_load(open('$(CONFIG_FILE)')); print(c.get('programs',{}).get('$$prog',{}).get('id',''))" 2>/dev/null); \
+		echo "  $$prog ($$pid):"; \
+		_sync "$$pid" "make platform-anf-package-$$prog BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
 	done; \
 	pid=$$(python3 -Ic "import yaml; c=yaml.safe_load(open('$(CONFIG_FILE)')); print(c.get('programs',{}).get('mfg',{}).get('id',''))" 2>/dev/null); \
 	if [ -n "$$pid" ]; then \
@@ -754,10 +754,10 @@ _deploy-push:
 # Creates a DRAFT release. Fails if VERSION already exists for this program.
 # To redo: bump VERSION, or delete the draft: anandfactory releases delete <id>
 _deploy-release:
-	@test -n "$(VERSION)" || { echo "Usage: make _deploy-release PHASE=fct VERSION=v3.0.0"; exit 1; }
-	@pid=$(call program_id,$(PHASE)); \
-	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
-	echo "=== Releasing $(PHASE) $(VERSION) ==="; \
+	@test -n "$(VERSION)" || { echo "Usage: make _deploy-release PROGRAM=fct VERSION=v3.0.0"; exit 1; }
+	@pid=$(call program_id,$(PROGRAM)); \
+	test -n "$$pid" || { echo "Unknown PROGRAM=$(PROGRAM)"; exit 1; }; \
+	echo "=== Releasing $(PROGRAM) $(VERSION) ==="; \
 	REF=$$(ssh vps "cd $(ANF_VPS_BARE) && git rev-parse refs/heads/main" 2>/dev/null); \
 	test -n "$$REF" || { echo "  ERROR: cannot resolve HEAD on VPS — push first"; exit 1; }; \
 	echo "  Commit: $$REF"; \
@@ -768,9 +768,9 @@ _deploy-release:
 
 # Triggers cross-compile on triassic-4. Clones from VPS bare repo.
 _deploy-build:
-	@pid=$(call program_id,$(PHASE)); \
-	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
-	echo "=== Building $(PHASE) $(VERSION) on $(STATION) ($(TARGET_OS)) ==="; \
+	@pid=$(call program_id,$(PROGRAM)); \
+	test -n "$$pid" || { echo "Unknown PROGRAM=$(PROGRAM)"; exit 1; }; \
+	echo "=== Building $(PROGRAM) $(VERSION) on $(STATION) ($(TARGET_OS)) ==="; \
 	$(ANF_CLI) --org $(ANF_ORG) stations build "$(ANF_STATION)" "$(TARGET_OS)" --program "$$pid" \
 		$(if $(VERSION),--version "$(VERSION)",) \
 		&& echo "  Done." || { echo "  FAILED"; exit 1; }
@@ -778,26 +778,26 @@ _deploy-build:
 # Downloads the built binary zip from platform.
 _deploy-download:
 	@mkdir -p $(ANF_DL_DIR)
-	@pid=$(call program_id,$(PHASE)); \
-	test -n "$$pid" || { echo "Unknown PHASE=$(PHASE)"; exit 1; }; \
-	echo "=== Downloading $(PHASE) ($(TARGET_OS)) ==="; \
+	@pid=$(call program_id,$(PROGRAM)); \
+	test -n "$$pid" || { echo "Unknown PROGRAM=$(PROGRAM)"; exit 1; }; \
+	echo "=== Downloading $(PROGRAM) ($(TARGET_OS)) ==="; \
 	$(ANF_CLI) --org $(ANF_ORG) stations download "$(ANF_STATION)" "$(TARGET_OS)" --program "$$pid" 2>&1 | tail -1; \
 	DL=$$(ls -t omi-*.zip station-*.zip 2>/dev/null | head -1); \
 	test -n "$$DL" || { echo "  ERROR: no download — run platform-anf-build first"; exit 1; }; \
-	mv -f "$$DL" $(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip \
-		&& echo "  Saved: $(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"
+	mv -f "$$DL" $(ANF_DL_DIR)/$(PROGRAM)-$(TARGET_OS).zip \
+		&& echo "  Saved: $(ANF_DL_DIR)/$(PROGRAM)-$(TARGET_OS).zip"
 
 # Extracts binary to a fresh temp dir and runs standalone — same as a manufacturer.
 # Instruments are passed via env vars from local config.yaml, not via OMI_CONFIG.
 _deploy-run:
 	@ORIG="$$(pwd)"; \
-	ZIP="$$ORIG/$(ANF_DL_DIR)/$(PHASE)-$(TARGET_OS).zip"; \
-	test -f "$$ZIP" || { echo "No build. Run: make platform-anf-download PHASE=$(PHASE)"; exit 1; }; \
+	ZIP="$$ORIG/$(ANF_DL_DIR)/$(PROGRAM)-$(TARGET_OS).zip"; \
+	test -f "$$ZIP" || { echo "No build. Run: make platform-anf-download PROGRAM=$(PROGRAM)"; exit 1; }; \
 	DIR=$$(mktemp -d /tmp/anf-deploy-run.XXXXXX); \
 	echo "=== Manufacturer simulation ==="; \
 	echo "  Temp dir: $$DIR (clean — no config.yaml)"; \
 	unzip -qo "$$ZIP" -d "$$DIR"; \
-	BIN=$$(find "$$DIR" -type f \( -name "omi-$(PHASE)*" -o -name "omi-mfg*" \) | head -1); \
+	BIN=$$(find "$$DIR" -type f \( -name "omi-$(PROGRAM)*" -o -name "omi-mfg*" \) | head -1); \
 	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; rm -rf "$$DIR"; exit 1; }; \
 	chmod +x "$$BIN"; \
 	echo "  Binary:  $$(basename $$BIN)"; \
