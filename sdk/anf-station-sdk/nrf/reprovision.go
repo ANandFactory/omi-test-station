@@ -8,7 +8,7 @@ import (
 )
 
 // ReProvision recovers a device and restores its UICR serial cache.
-// Used by the orchestrator when a previous phase enabled APPROTECT
+// Used by the pipeline when a previous phase enabled APPROTECT
 // and the next phase needs debug access + UICR intact.
 func ReProvision(jlink, serial string) ([]station.TestResult, error) {
 	var results []station.TestResult

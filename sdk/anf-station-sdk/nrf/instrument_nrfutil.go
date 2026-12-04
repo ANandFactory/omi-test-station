@@ -141,7 +141,7 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 				KillJLink()
 				continue
 			}
-			if strings.Contains(out, "ap-protection") || strings.Contains(out, "NotAvailableBecauseProtection") {
+			if strings.Contains(out, "ap-protection") || strings.Contains(out, "NotAvailableBecauseProtection") || strings.Contains(out, "memory protection") {
 				fmt.Printf("  %s: APPROTECT blocks flash — recovering %s and retrying...\n", t.label, t.recoverAP)
 				KillJLink()
 				if recErr := n.Recover(t.recoverAP); recErr != nil {
@@ -188,12 +188,21 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 
 func (n *NrfutilProgrammer) Recover(coproc string) error {
 	core := nrfutilCore(coproc)
-	out, err := RunNrfutil("device", "recover", "--serial-number", n.serial, "--core", core)
-	if err != nil {
-		return fmt.Errorf("recover %s: %w\nOutput: %s", core, err, out)
+	var lastErr error
+	for attempt := 1; attempt <= 3; attempt++ {
+		if attempt > 1 {
+			fmt.Printf("  Recover attempt %d/3 (reset first)...\n", attempt)
+			RunNrfutil("device", "reset", "--serial-number", n.serial)
+			time.Sleep(1 * time.Second)
+		}
+		out, err := RunNrfutil("device", "recover", "--serial-number", n.serial, "--core", core)
+		if err == nil {
+			KillJLink()
+			return nil
+		}
+		lastErr = fmt.Errorf("recover %s: %w\nOutput: %s", core, err, out)
 	}
-	KillJLink()
-	return nil
+	return lastErr
 }
 
 func (n *NrfutilProgrammer) Reset() error {

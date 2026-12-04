@@ -183,5 +183,7 @@ func (st *sltState) buildTree() *station.TestNode {
 	}
 }
 
+func (p *sltPhase) Teardown() {}
+
 func (p *sltPhase) Doctor() {
 }

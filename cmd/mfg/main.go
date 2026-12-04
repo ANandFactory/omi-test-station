@@ -1,16 +1,10 @@
 package main
 
 import (
-	"omi-test-station/phases/flashgolden"
-	"omi-test-station/phases/provision"
-	"omi-test-station/phases/system"
+	"omi-test-station/phases/mfg"
 	"omi-test-station/station"
 )
 
 func main() {
-	station.RunMultiV2("omi-mfg", []station.Phase{
-		provision.New(),
-		system.New(),
-		flashgolden.New(),
-	})
+	station.RunSingle(mfg.New())
 }

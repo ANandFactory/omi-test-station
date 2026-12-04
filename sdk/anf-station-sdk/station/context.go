@@ -29,7 +29,7 @@ type RunContext struct {
 	Verbose        bool
 	ServerURL   string
 
-	// Pipeline identity propagation (set by orchestrator after Provision phase)
+	// Pipeline identity propagation (set by MFG phase after Provision step)
 	PipelineChipUID  string
 	PipelineSerial   string
 	PipelineBoardRev string

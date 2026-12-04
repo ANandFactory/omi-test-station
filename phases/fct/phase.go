@@ -220,6 +220,8 @@ func (st *fctState) buildTree() *station.TestNode {
 	}
 }
 
+func (p *fctPhase) Teardown() {}
+
 func (p *fctPhase) Doctor() {
 	// No extra checks beyond station-level doctor
 }

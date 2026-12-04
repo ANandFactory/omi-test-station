@@ -89,6 +89,11 @@ func (p *systemPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error)
 	return result, nil
 }
 
+func (p *systemPhase) Teardown() {
+	station.ToggleBluetooth()
+	station.CleanupJLinkProcesses()
+}
+
 func (p *systemPhase) Doctor() {
 	checkDeps()
 }

@@ -212,5 +212,7 @@ func enableBLEAdvertising(port string, baud int) {
 	station.SendUARTCommand(port, baud, "ble on")
 }
 
+func (p *rfPhase) Teardown() {}
+
 func (p *rfPhase) Doctor() {
 }

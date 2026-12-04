@@ -39,6 +39,7 @@ type UARTTransport = sdk.UARTTransport
 type Camera = sdk.Camera
 type Instrument = sdk.Instrument
 type CommandFunc = sdk.CommandFunc
+type PhaseRunResult = sdk.PhaseRunResult
 type Requirement = sdk.Requirement
 type PhaseConfig = sdk.PhaseConfig
 type StationYAML = sdk.StationYAML
@@ -153,6 +154,13 @@ var CheckPython = sdk.CheckPython
 var CheckJLink = sdk.CheckJLink
 var FatalExit = sdk.FatalExit
 var ToggleBluetooth = sdk.ToggleBluetooth
+var CleanupJLinkProcesses = sdk.CleanupJLinkProcesses
+var SavePipelineReport = sdk.SavePipelineReport
+var ValidateStation = sdk.ValidateStation
+var Init = sdk.Init
+var CopyMeta = sdk.CopyMeta
+var PrintVerdictBanner = sdk.PrintVerdictBanner
+var PrintNextSteps = sdk.PrintNextSteps
 var EnsureBluetoothOn = sdk.EnsureBluetoothOn
 var StartLogCapture = sdk.StartLogCapture
 var StopLogCapture = sdk.StopLogCapture
@@ -202,7 +210,7 @@ const Optional = sdk.Optional
 type BLEDevice = sdk.BLEDevice
 
 // Build-time variables. Set via ldflags at compile time (targeting omi-test-station/station.X).
-// init() syncs them into the SDK so its orchestrator/report/upload functions can read them.
+// init() syncs them into the SDK so its report/upload functions can read them.
 var (
 	StationID           string
 	StationLocation     string

@@ -271,5 +271,7 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 	return result, err
 }
 
+func (p *flashGoldenPhase) Teardown() {}
+
 func (p *flashGoldenPhase) Doctor() {
 }

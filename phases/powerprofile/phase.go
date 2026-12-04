@@ -1047,6 +1047,8 @@ func (p *powerProfilePhase) Run(ctx *station.RunContext) (*station.PhaseResult, 
 	return result, err
 }
 
+func (p *powerProfilePhase) Teardown() {}
+
 func (p *powerProfilePhase) Doctor() {
 	fmt.Println("=== Power Profile Prerequisites ===")
 	fmt.Println("  PPK2: checking ppk2_api...")

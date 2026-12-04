@@ -5,6 +5,7 @@ import "embed"
 type Phase interface {
 	Info() PhaseInfo
 	Run(ctx *RunContext) (*PhaseResult, error)
+	Teardown()
 	Doctor()
 }
 

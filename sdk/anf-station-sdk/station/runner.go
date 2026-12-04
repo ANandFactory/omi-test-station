@@ -581,7 +581,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		}
 	}
 
-	var runs []phaseRunResult
+	var runs []PhaseRunResult
 	allPass := true
 	failedAt := -1
 
@@ -589,11 +589,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 		info := p.Info()
 
 		if i > 0 {
-			cleanupJLinkProcesses()
-			if ctx.Instruments.BLE != nil {
-				ToggleBluetooth()
-				time.Sleep(2 * time.Second)
-			}
+			phases[i-1].Teardown()
 		}
 
 		if len(info.AppHex()) > 0 {
@@ -607,7 +603,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			fmt.Printf("  %s: %v -- stopping pipeline.\n\n", info.Name, err)
 			allPass = false
 			failedAt = i
-			runs = append(runs, phaseRunResult{Info: info, Error: err})
+			runs = append(runs, PhaseRunResult{Info: info, Error: err})
 			break
 		}
 
@@ -626,7 +622,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			PipelineBoardRev: ctx.PipelineBoardRev,
 			FWVersion:        ctx.FWVersion, ServerURL: ctx.ServerURL,
 			Pipeline: true, Verbose: ctx.Verbose,
-			Meta:        copyMeta(ctx.Meta),
+			Meta:        CopyMeta(ctx.Meta),
 			Instruments: ctx.Instruments,
 		}
 
@@ -645,7 +641,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 			}
 		}
 
-		run := phaseRunResult{Info: info, Result: result, Duration: dur, Error: err}
+		run := PhaseRunResult{Info: info, Result: result, Duration: dur, Error: err}
 		runs = append(runs, run)
 
 		if err != nil || (result != nil && result.Verdict() == "FAIL") {
@@ -669,7 +665,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 	if failedAt >= 0 && !ctx.ContinueOnFail {
 		failedName := phases[failedAt].Info().Name
 		for j := failedAt + 1; j < len(phases); j++ {
-			runs = append(runs, phaseRunResult{
+			runs = append(runs, PhaseRunResult{
 				Info:  phases[j].Info(),
 				Error: fmt.Errorf("Skipped -- %s failed", failedName),
 			})
@@ -704,7 +700,7 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 	}
 	fmt.Println()
 
-	runDir := savePipelineReportFromRuns(runs, ctx, verdict, elapsed)
+	runDir := SavePipelineReport(runs, ctx, verdict, elapsed)
 
 	serial := ""
 	if ctx.Identity != nil && ctx.Identity.Serial != "" {
@@ -730,14 +726,14 @@ func runPipelineV2(binaryName string, phases []Phase, args []string) {
 	}
 }
 
-type phaseRunResult struct {
+type PhaseRunResult struct {
 	Info     PhaseInfo
 	Result   *PhaseResult
 	Duration time.Duration
 	Error    error
 }
 
-func savePipelineReportFromRuns(runs []phaseRunResult, ctx *RunContext, verdict string, elapsed time.Duration) string {
+func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, elapsed time.Duration) string {
 	p := GetProduct()
 	now := time.Now().UTC()
 	tsStr := now.Format("20060102-150405")
@@ -1124,7 +1120,7 @@ Examples:
 `, binaryName)
 }
 
-func cleanupJLinkProcesses() {
+func CleanupJLinkProcesses() {
 	exec.Command("pkill", "-9", "-f", "nrfjprog").Run()
 	exec.Command("pkill", "-9", "-f", "jlinkarm").Run()
 	exec.Command("pkill", "-9", "-f", "JLinkGUIServer").Run()
@@ -1182,7 +1178,7 @@ func PrintInfo() {
 	}
 }
 
-func copyMeta(src map[string]string) map[string]string {
+func CopyMeta(src map[string]string) map[string]string {
 	dst := make(map[string]string, len(src))
 	for k, v := range src {
 		dst[k] = v
