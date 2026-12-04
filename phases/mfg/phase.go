@@ -65,13 +65,6 @@ func (p *mfgPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 			p.steps[i-1].Teardown()
 		}
 
-		if len(info.AppHex()) > 0 {
-			station.Init(station.PhaseConfig{
-				ID: info.ID, Name: info.Name, FullName: info.FullName,
-				Stage: info.Stage, BinaryName: "omi-mfg",
-			}, info.AppHex(), info.NetHex())
-		}
-
 		if err := ctx.Instruments.CheckCapabilities(info.Capabilities); err != nil {
 			fmt.Printf("  %s: %v -- stopping pipeline.\n\n", info.Name, err)
 			allPass = false
@@ -174,7 +167,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 	}
 	fmt.Println()
 
-	station.SavePipelineReport(runs, ctx, verdict, elapsed)
+	ctx.RunDir = station.SavePipelineReport(runs, ctx, verdict, elapsed)
 
 	result := &station.PhaseResult{
 		Meta: map[string]string{},
