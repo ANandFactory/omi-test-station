@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"sync"
+	"time"
 )
 
 type LogCapture struct {
@@ -91,7 +92,15 @@ func StopLogCapture() []byte {
 	os.Stderr = lc.origErr
 	lc.pipeOut.Close()
 	lc.pipeErr.Close()
-	<-lc.done
+	// Subprocesses (BLE bridge, etc.) may hold inherited pipe fds —
+	// close read ends after a grace period to unblock tee goroutines.
+	select {
+	case <-lc.done:
+	case <-time.After(2 * time.Second):
+		lc.readOut.Close()
+		lc.readErr.Close()
+		<-lc.done
+	}
 
 	lc.mu.Lock()
 	defer lc.mu.Unlock()
