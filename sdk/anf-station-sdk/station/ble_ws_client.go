@@ -158,23 +158,43 @@ func (c *bleWSClient) readLoop() {
 		}
 	}()
 
+	var notifRx int64
 	for {
 		var env WSEnvelope
 		if err := c.conn.ReadJSON(&env); err != nil {
+			fmt.Printf("  [ws] readLoop exit: %v (after %d notifications)\n", err, notifRx)
 			return
 		}
 
 		if env.Type == WSMsgNotification {
 			var notif WSNotificationData
-			if json.Unmarshal(env.Data, &notif) == nil {
-				key := notif.Handle + ":" + notif.UUID
-				c.notifyMu.RLock()
-				handler := c.notify[key]
-				c.notifyMu.RUnlock()
-				if handler != nil {
-					if decoded, err := base64.StdEncoding.DecodeString(notif.Data); err == nil {
-						handler(decoded)
+			if err := json.Unmarshal(env.Data, &notif); err != nil {
+				fmt.Printf("  [ws] notification unmarshal error: %v\n", err)
+				continue
+			}
+			notifRx++
+			key := notif.Handle + ":" + notif.UUID
+			c.notifyMu.RLock()
+			handler := c.notify[key]
+			c.notifyMu.RUnlock()
+			if handler != nil {
+				if decoded, err := base64.StdEncoding.DecodeString(notif.Data); err == nil {
+					if notifRx <= 3 || notifRx%100 == 0 {
+						fmt.Printf("  [ws] notify #%d: %d bytes (key=%s)\n", notifRx, len(decoded), key[:min(len(key), 40)])
 					}
+					handler(decoded)
+				} else {
+					fmt.Printf("  [ws] notify #%d: base64 decode error: %v\n", notifRx, err)
+				}
+			} else {
+				if notifRx <= 3 {
+					c.notifyMu.RLock()
+					var registered []string
+					for k := range c.notify {
+						registered = append(registered, k[:min(len(k), 40)])
+					}
+					c.notifyMu.RUnlock()
+					fmt.Printf("  [ws] notify #%d: NO HANDLER for key=%s (registered: %v)\n", notifRx, key[:min(len(key), 40)], registered)
 				}
 			}
 			continue

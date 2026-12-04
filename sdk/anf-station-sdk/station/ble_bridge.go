@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,15 +36,14 @@ func (b *BleakBridgeBLEHost) Open(ctx context.Context) error {
 		return nil
 	}
 
-	// Check if bridge is already running
-	if b.tryConnect() {
-		b.open = true
-		return nil
+	// Refuse to reuse an existing process on our port — it may be a stale/wrong version.
+	if b.isPortInUse() {
+		return fmt.Errorf("BLE bridge port %d is already in use -- kill the existing process and retry", b.port)
 	}
 
 	scriptPath := b.findBridgeScript()
 	if scriptPath == "" {
-		return fmt.Errorf("ble_bridge.py not found -- install bleak+websockets and ensure scripts/ble_bridge/ble_bridge.py exists")
+		return fmt.Errorf("ble_bridge.py not found -- embedded script could not be extracted")
 	}
 
 	pythonBin := FindPython()
@@ -65,6 +65,15 @@ func (b *BleakBridgeBLEHost) Open(ctx context.Context) error {
 	b.proc.Process.Kill()
 	b.proc = nil
 	return fmt.Errorf("BLE bridge did not become ready within 10s")
+}
+
+func (b *BleakBridgeBLEHost) isPortInUse() bool {
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", b.port), 500*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
 }
 
 func (b *BleakBridgeBLEHost) tryConnect() bool {
@@ -93,26 +102,6 @@ func (b *BleakBridgeBLEHost) Close() error {
 func (b *BleakBridgeBLEHost) IsOpen() bool { return b.open }
 
 func (b *BleakBridgeBLEHost) findBridgeScript() string {
-	candidates := []string{
-		"scripts/ble_bridge/ble_bridge.py",
-	}
-	home := os.Getenv("HOME")
-	if home == "" {
-		home = os.Getenv("USERPROFILE")
-	}
-	if home != "" {
-		candidates = append(candidates, filepath.Join(home, "omi-test-station", "scripts", "ble_bridge", "ble_bridge.py"))
-	}
-	if exe, err := os.Executable(); err == nil {
-		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "scripts", "ble_bridge", "ble_bridge.py"))
-	}
-	for _, p := range candidates {
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-
-	// Extract embedded script to temp file
 	if len(embeddedBLEBridge) > 0 {
 		tmp := filepath.Join(os.TempDir(), "omi-ble-bridge.py")
 		if err := os.WriteFile(tmp, embeddedBLEBridge, 0755); err == nil {

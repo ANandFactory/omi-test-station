@@ -1,6 +1,7 @@
 package station
 
 import (
+	"bufio"
 	"context"
 	"embed"
 	"fmt"
@@ -192,10 +193,48 @@ func installAPK(adb func(...string) *exec.Cmd) error {
 	return nil
 }
 
-
 // CompanionAPKSize returns the size of the embedded APK.
 func CompanionAPKSize() int {
 	return len(companionAPK)
+}
+
+// StartCompanionLogCapture starts a background adb logcat stream filtered to the
+// companion app's BLE instrument tags. Output is prefixed with [companion] and
+// printed to Go's stdout so it gets captured by LogCapture and uploaded to the
+// platform report. Call the returned stop function to end the capture.
+func StartCompanionLogCapture(phoneSerial string) func() {
+	adb := adbCmd(phoneSerial)
+
+	adb("logcat", "-c").CombinedOutput()
+
+	cmd := adb("logcat", "-v", "time", "-s",
+		"ANFBleInstrument:*", "ANFBleManager:*", "ANFInstrumentService:*", "ANFHttpServer:*", "InstrumentRegistry:*")
+
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return func() {}
+	}
+	cmd.Stderr = nil
+
+	if err := cmd.Start(); err != nil {
+		return func() {}
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		scanner := bufio.NewScanner(pipe)
+		scanner.Buffer(make([]byte, 8192), 8192)
+		for scanner.Scan() {
+			fmt.Printf("  [companion] %s\n", scanner.Text())
+		}
+	}()
+
+	return func() {
+		cmd.Process.Kill()
+		<-done
+		cmd.Wait()
+	}
 }
 
 // suppress unused embed import

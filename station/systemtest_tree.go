@@ -98,6 +98,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 							if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
 								fmt.Printf("  WARNING: companion restart failed: %v\n", err)
 							}
+							st.stopLogcat = StartCompanionLogCapture(st.ctx.Instruments.CompanionPhone)
 						}
 
 						if ctx.ProbeSerial != "" {
@@ -282,6 +283,10 @@ func RunNativeSystemTestTree(ctx *RunContext) ([]TestResult, map[string]string, 
 
 	tree := BuildSystemTestTree(st)
 	nr := Walk(tree, nc)
+
+	if st.stopLogcat != nil {
+		st.stopLogcat()
+	}
 
 	passed, failed, skipped := Summarize(nc.Results)
 	fmt.Printf("\nTestNode tree: %dP/%dF/%dS (verdict: %s, %s)\n",

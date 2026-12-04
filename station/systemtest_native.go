@@ -91,6 +91,7 @@ type NativeSystemTest struct {
 	meta               map[string]string
 	nodeCtx            *NodeCtx
 	failed             bool
+	stopLogcat         func()
 }
 
 func (st *NativeSystemTest) addResult(r TestResult) {
@@ -758,7 +759,12 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 	var timestamps []float64
 	startTime := time.Now()
 
+	var notifTotal int
 	notifyHandler := func(data []byte) {
+		notifTotal++
+		if notifTotal <= 3 || notifTotal%100 == 0 {
+			fmt.Printf("  [audio] notifyHandler #%d: %d bytes\n", notifTotal, len(data))
+		}
 		if len(data) > 3 {
 			opusData := make([]byte, len(data)-3)
 			copy(opusData, data[3:])
@@ -2109,22 +2115,6 @@ func restartCompanion() {
 }
 
 func findSpeechWAV() string {
-	candidates := []string{
-		"phases/system/embed/scripts/audio/conv_speech_10s.wav",
-		"phases/system/embed/scripts/audio/conv_speech_30s.wav",
-	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		candidates = append(candidates,
-			filepath.Join(dir, "audio", "conv_speech_10s.wav"),
-			filepath.Join(dir, "audio", "conv_speech_30s.wav"),
-		)
-	}
-	for _, p := range candidates {
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
 	if p := EmbeddedAudioPath("conv_speech_10s.wav"); p != "" {
 		return p
 	}
@@ -2132,20 +2122,6 @@ func findSpeechWAV() string {
 }
 
 func findAADWakeTone() string {
-	candidates := []string{
-		"phases/system/embed/scripts/audio/aad_wake_tone.wav",
-	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		candidates = append(candidates,
-			filepath.Join(dir, "audio", "aad_wake_tone.wav"),
-		)
-	}
-	for _, p := range candidates {
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
 	if p := EmbeddedAudioPath("aad_wake_tone.wav"); p != "" {
 		return p
 	}

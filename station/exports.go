@@ -113,6 +113,7 @@ var ActivePhase = sdk.ActivePhase
 var EnsureCompanionApp = sdk.EnsureCompanionApp
 var StopCompanionApp = sdk.StopCompanionApp
 var EnsureCompanionAlive = sdk.EnsureCompanionAlive
+var StartCompanionLogCapture = sdk.StartCompanionLogCapture
 var GetPhaseInfo = sdk.GetPhaseInfo
 var GetRegisteredPhases = sdk.GetRegisteredPhases
 var GetEmbeddedSpeechWAV = sdk.GetEmbeddedSpeechWAV
@@ -202,32 +203,32 @@ type BLEDevice = sdk.BLEDevice
 // Build-time variables. Set via ldflags at compile time (targeting omi-test-station/station.X).
 // init() syncs them into the SDK so its orchestrator/report/upload functions can read them.
 var (
-	StationID         string
-	StationLocation   string
-	StationOperator   string
-	BoardRev          string
-	Version           string
-	GitSHA            string
-	AppHash           string
-	NetHash           string
-	BuildMode         string
-	ANFBaseURL        string
-	ANFProgramID      string
-	ANFToken          string
-	ANFPublicKey      string
-	ANFProductID      string
-	ANFRevisionID     string
-	ANFStationUUID    string
-	ANFSTTProvider    string
-	ANFVisionProvider string
-	ANFProgramName    string
-	ANFProgramVersion string
-	ANFRevisionName   string
-	ANFProductName    string
-	ANFUploadURL      string
-	ANFBuildTime      string
+	StationID           string
+	StationLocation     string
+	StationOperator     string
+	BoardRev            string
+	Version             string
+	GitSHA              string
+	AppHash             string
+	NetHash             string
+	BuildMode           string
+	ANFBaseURL          string
+	ANFProgramID        string
+	ANFToken            string
+	ANFPublicKey        string
+	ANFProductID        string
+	ANFRevisionID       string
+	ANFStationUUID      string
+	ANFSTTProvider      string
+	ANFVisionProvider   string
+	ANFProgramName      string
+	ANFProgramVersion   string
+	ANFRevisionName     string
+	ANFProductName      string
+	ANFUploadURL        string
+	ANFBuildTime        string
 	ANFProgramReleaseID string
-	CompanionVersion  string
+	CompanionVersion    string
 )
 
 func init() {
