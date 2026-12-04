@@ -306,11 +306,12 @@ DEV_ENV_STATION ?= $(ANF_STATION_UUID)
 
 dev-env:
 	@test -n "$(PROGRAM)" || { echo "Usage: make dev-env PROGRAM=mfg"; exit 1; }
-	@PNAME=$(call program_name,$(PROGRAM)); \
-	test -n "$$PNAME" || { echo "ERROR: PROGRAM=$(PROGRAM) not in config.yaml programs"; exit 1; }; \
+	@PID="$(call program_id,$(PROGRAM))"; \
+	PNAME="$(call program_name,$(PROGRAM))"; \
+	test -n "$$PID" || { echo "ERROR: PROGRAM=$(PROGRAM) not in config.yaml programs"; exit 1; }; \
 	ENVFILE=.local.$(PROGRAM).env; \
 	echo "=== Pulling dev env for $(PROGRAM) ($$PNAME) ==="; \
-	$(ANF_CLI) stations dev-env "$(DEV_ENV_STATION)" --program "$$PNAME" > .local.env.tmp 2>&1; \
+	$(ANF_CLI) stations dev-env "$(DEV_ENV_STATION)" --program "$$PID" > .local.env.tmp 2>&1; \
 	rc=$$?; \
 	if [ $$rc -ne 0 ]; then \
 		echo "  ERROR: $$(cat .local.env.tmp)"; \
