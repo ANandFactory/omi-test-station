@@ -386,7 +386,7 @@ async def main() -> None:
 
     bridge = BLEBridge(asyncio.get_running_loop())
 
-    async with websockets.serve(bridge.handle_ws, '127.0.0.1', args.port):
+    async with websockets.serve(bridge.handle_ws, '127.0.0.1', args.port, reuse_address=True):
         print(f'BLE bridge listening on ws://127.0.0.1:{args.port}/ws', flush=True)
         await asyncio.Future()
 

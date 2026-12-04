@@ -108,30 +108,66 @@ func removeBridgePID() {
 func cleanupBridgePID() {
 	data, err := os.ReadFile(bridgePIDPath())
 	if err != nil {
+		cleanupBridgePort()
 		return
 	}
 	pid := strings.TrimSpace(string(data))
 	if pid == "" {
 		removeBridgePID()
+		cleanupBridgePort()
 		return
 	}
 
+	killed := false
 	switch runtime.GOOS {
 	case "windows":
 		out, _ := exec.Command("tasklist", "/FI", "PID eq "+pid, "/NH").Output()
 		if strings.Contains(string(out), pid) {
 			exec.Command("taskkill", "/F", "/PID", pid).Run()
 			fmt.Printf("  [ble-bridge] Killed orphaned bridge (PID %s)\n", pid)
-			time.Sleep(time.Second)
+			killed = true
 		}
 	default:
 		if err := exec.Command("kill", "-0", pid).Run(); err == nil {
 			exec.Command("kill", "-9", pid).Run()
 			fmt.Printf("  [ble-bridge] Killed orphaned bridge (PID %s)\n", pid)
-			time.Sleep(time.Second)
+			killed = true
 		}
 	}
 	removeBridgePID()
+	if killed {
+		time.Sleep(2 * time.Second)
+	}
+	cleanupBridgePort()
+}
+
+// cleanupBridgePort kills whatever process holds our known port.
+// This handles the case where PID file was removed but process survived.
+func cleanupBridgePort() {
+	port := fmt.Sprintf("%d", bleakBridgePort)
+	switch runtime.GOOS {
+	case "windows":
+		out, _ := exec.Command("netstat", "-ano", "-p", "TCP").Output()
+		for _, line := range strings.Split(string(out), "\n") {
+			if strings.Contains(line, "LISTENING") && strings.Contains(line, ":"+port+" ") {
+				fields := strings.Fields(strings.TrimSpace(line))
+				if len(fields) >= 5 {
+					pid := fields[len(fields)-1]
+					exec.Command("taskkill", "/F", "/PID", pid).Run()
+					fmt.Printf("  [ble-bridge] Killed process on port %s (PID %s)\n", port, pid)
+					time.Sleep(2 * time.Second)
+				}
+			}
+		}
+	default:
+		out, _ := exec.Command("lsof", "-ti", "tcp:"+port).Output()
+		pid := strings.TrimSpace(string(out))
+		if pid != "" {
+			exec.Command("kill", "-9", pid).Run()
+			fmt.Printf("  [ble-bridge] Killed process on port %s (PID %s)\n", port, pid)
+			time.Sleep(2 * time.Second)
+		}
+	}
 }
 
 func (b *BleakBridgeBLEHost) IsOpen() bool { return b.open }
