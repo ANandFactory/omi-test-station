@@ -67,6 +67,7 @@ func EncryptRunDir(runDir, publicKey, outputPath string) error {
 	gzWriter := gzip.NewWriter(ageWriter)
 	tarWriter := tar.NewWriter(gzWriter)
 
+	prefix := filepath.Base(runDir)
 	err = filepath.Walk(runDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -79,7 +80,7 @@ func EncryptRunDir(runDir, publicKey, outputPath string) error {
 			return err
 		}
 		if err := tarWriter.WriteHeader(&tar.Header{
-			Name: rel,
+			Name: prefix + "/" + rel,
 			Size: info.Size(),
 			Mode: int64(info.Mode()),
 		}); err != nil {
