@@ -317,10 +317,8 @@ func ParseRunFlags(args []string) *RunContext {
 	fs.String("output", "", "Output directory")
 	fs.Int("timeout", 0, "Test timeout in seconds")
 	fs.Int("baud", 0, "UART baud rate")
-	fs.Bool("no-encrypt", false, "Skip encryption")
 	fs.Bool("no-flash", false, "Skip flash step")
 	fs.Bool("preserve-uicr", false, "Preserve UICR during flash")
-	fs.Bool("no-upload", false, "Skip upload step")
 	fs.Bool("continue-on-fail", false, "Continue pipeline even if a phase fails")
 	fs.String("server", "", "Override upload server URL")
 	fs.String("fw-version", "", "Override firmware version string")
@@ -342,10 +340,8 @@ func ParseRunFlags(args []string) *RunContext {
 	viper.BindPFlag("run.board", fs.Lookup("board"))
 	viper.BindPFlag("run.output", fs.Lookup("output"))
 	viper.BindPFlag("run.timeout", fs.Lookup("timeout"))
-	viper.BindPFlag("run.no_encrypt", fs.Lookup("no-encrypt"))
 	viper.BindPFlag("run.no_flash", fs.Lookup("no-flash"))
 	viper.BindPFlag("run.preserve_uicr", fs.Lookup("preserve-uicr"))
-	viper.BindPFlag("run.no_upload", fs.Lookup("no-upload"))
 	viper.BindPFlag("run.continue_on_fail", fs.Lookup("continue-on-fail"))
 	viper.BindPFlag("run.server", fs.Lookup("server"))
 	viper.BindPFlag("run.fw_version", fs.Lookup("fw-version"))
@@ -1076,8 +1072,6 @@ Run options:
   --dut-id <id>         Device identifier (default: DUT001)
   --output <dir>        Output directory (default: ./runs)
   --no-flash            Skip flash step
-  --no-upload           Skip upload step
-  --no-encrypt          Skip encryption
   --preserve-uicr       Preserve UICR during flash
   --only <groups>       Run only these test groups (comma-separated)
   --skip <groups>       Skip these test groups (comma-separated)

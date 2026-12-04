@@ -82,8 +82,6 @@ type RunSection struct {
 	DutID          string `mapstructure:"dut_id"           yaml:"dut_id,omitempty"`
 	Board          string `mapstructure:"board"            yaml:"board,omitempty"`
 	NoFlash        bool   `mapstructure:"no_flash"         yaml:"no_flash,omitempty"`
-	NoUpload       bool   `mapstructure:"no_upload"        yaml:"no_upload,omitempty"`
-	NoEncrypt      bool   `mapstructure:"no_encrypt"       yaml:"no_encrypt,omitempty"`
 	PreserveState  bool   `mapstructure:"preserve_uicr"    yaml:"preserve_uicr,omitempty"`
 	ContinueOnFail bool   `mapstructure:"continue_on_fail" yaml:"continue_on_fail,omitempty"`
 	Verbose        bool   `mapstructure:"verbose"          yaml:"verbose,omitempty"`
@@ -177,8 +175,6 @@ func InitViper() {
 	viper.BindEnv("run.dut_id", prefix+"_DUT_ID")
 	viper.BindEnv("run.output", prefix+"_OUTPUT")
 	viper.BindEnv("run.no_flash", prefix+"_NO_FLASH")
-	viper.BindEnv("run.no_upload", prefix+"_NO_UPLOAD")
-	viper.BindEnv("run.no_encrypt", prefix+"_NO_ENCRYPT")
 	viper.BindEnv("run.verbose", prefix+"_VERBOSE")
 	viper.BindEnv("platform.mode", "BUILD_MODE")
 	viper.BindEnv("platform.base_url", "ANF_BASE_URL")
@@ -244,8 +240,6 @@ func ConfigToRunContext(fs *pflag.FlagSet) *RunContext {
 		Board:          viper.GetString("run.board"),
 		OutputDir:      viper.GetString("run.output"),
 		NoFlash:        viper.GetBool("run.no_flash"),
-		NoUpload:       viper.GetBool("run.no_upload"),
-		NoEncrypt:      viper.GetBool("run.no_encrypt"),
 		PreserveState:  viper.GetBool("run.preserve_uicr"),
 		ContinueOnFail: viper.GetBool("run.continue_on_fail"),
 		FWVersion:      viper.GetString("run.fw_version"),

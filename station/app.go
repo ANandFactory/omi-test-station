@@ -92,8 +92,6 @@ func CmdGuide() {
 	if info != nil && info.Capabilities.Programmer == Required {
 		fmt.Println("  --no-flash          Skip firmware flash")
 	}
-	fmt.Println("  --no-upload         Skip result upload")
-	fmt.Println("  --no-encrypt        Skip encryption")
 	if info != nil && (info.Capabilities.BLE != NotNeeded || info.Capabilities.AudioOutput != NotNeeded) {
 		fmt.Println("  --phone             Use phone for BLE + speaker + camera")
 	}
