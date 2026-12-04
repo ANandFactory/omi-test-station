@@ -186,12 +186,6 @@ func RegisterPhaseForDescribe(p Phase) {
 	registeredPhases = []Phase{p}
 }
 
-func RegisterAllPhasesForDescribe(phases []Phase) {
-	if len(phases) > 0 {
-		registeredPhase = phases[0]
-	}
-	registeredPhases = phases
-}
 
 func mergedCapabilities() Capabilities {
 	var merged Capabilities

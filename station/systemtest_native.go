@@ -91,7 +91,6 @@ type NativeSystemTest struct {
 	meta               map[string]string
 	nodeCtx            *NodeCtx
 	failed             bool
-	stopLogcat         func()
 }
 
 func (st *NativeSystemTest) addResult(r TestResult) {
@@ -106,11 +105,6 @@ func (st *NativeSystemTest) addResult(r TestResult) {
 
 func (st *NativeSystemTest) shouldStop() bool {
 	return st.failed && !st.ctx.ContinueOnFail
-}
-
-func (st *NativeSystemTest) isNativeBLE() bool {
-	_, ok := st.ble.(*BleakBridgeBLEHost)
-	return ok
 }
 
 func (st *NativeSystemTest) attachFile(testID, filename, mimeType, label string) {
@@ -228,31 +222,20 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 		return
 	}
 
-	if !st.isNativeBLE() {
-		disconnectCompanionBLE()
-	}
-
 	var found *BLEDevice
 	for attempt := 0; attempt < 4; attempt++ {
 		if attempt > 0 {
 			fmt.Printf("  Scan retry %d/4...\n", attempt+1)
-			if !st.isNativeBLE() {
-				disconnectCompanionBLE()
-			}
 			if st.ctx.ProbeSerial != "" && attempt >= 2 {
 				fmt.Println("  Resetting device to restart advertising...")
-				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+				RunNrfutil("device", "reset", "--serial-number", st.ctx.ProbeSerial)
 				KillJLink()
 				time.Sleep(5 * time.Second)
 			} else {
 				time.Sleep(3 * time.Second)
 			}
 		}
-		advScanTimeout := 15
-		if st.isNativeBLE() {
-			advScanTimeout = 8
-		}
-		devices, err := st.ble.Scan(context.Background(), advScanTimeout)
+		devices, err := st.ble.Scan(context.Background(), 8)
 		if err != nil {
 			r.Verdict = "FAIL"
 			r.Detail = fmt.Sprintf("BLE scan failed: %v", err)
@@ -268,39 +251,6 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 		}
 		if found != nil {
 			break
-		}
-	}
-
-	// Companion auto-reconnect may block scanning; fall back to native bleak bridge
-	// to verify the device IS advertising, then restart companion for a quick scan
-	// to get the Android MAC address (bleak returns macOS UUID, unusable by companion).
-	// Only for companion mode — native BLE already uses bleak, a second bridge conflicts.
-	if found == nil && !st.isNativeBLE() {
-		fmt.Println("  Companion scan found 0 Omi — falling back to bleak bridge scan...")
-		bleakDev := bleakFallbackScan(st.ctx.ProbeSerial)
-		if bleakDev != nil {
-			fmt.Println("  Device confirmed advertising — restarting companion for Android scan...")
-			restartCompanion()
-			time.Sleep(2 * time.Second)
-			// Quick companion scan before auto-reconnect kicks in
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			devices, err := st.ble.Scan(ctx, 10)
-			cancel()
-			if err == nil {
-				for i, d := range devices {
-					if productionBLENames[d.Name] {
-						found = &devices[i]
-						fmt.Printf("  Companion re-scan found '%s' addr=%s\n", d.Name, d.Address)
-						break
-					}
-				}
-			} else {
-				fmt.Printf("  Companion re-scan error: %v\n", err)
-			}
-			if found == nil {
-				fmt.Println("  Companion re-scan still 0 Omi — using bleak RSSI for PASS verdict")
-				found = bleakDev
-			}
 		}
 	}
 
@@ -341,55 +291,23 @@ func (st *NativeSystemTest) testBLEConnect() {
 	var connectErr error
 	for attempt := 1; attempt <= 3; attempt++ {
 		addr := st.deviceAddr
-		needRescan := attempt > 1
-		if !st.isNativeBLE() && isMacOSBLEUUID(addr) && attempt == 1 {
-			needRescan = true
-		}
-		if needRescan {
-			if attempt > 1 {
-				fmt.Printf("  Connect retry %d/3 (re-scanning)...\n", attempt)
-			} else {
-				fmt.Println("  Address is macOS UUID — companion scan for Android MAC...")
-			}
+		if attempt > 1 {
+			fmt.Printf("  Connect retry %d/3 (re-scanning)...\n", attempt)
 			if conn != nil {
 				conn.Disconnect()
 				conn = nil
 			}
-			if st.isNativeBLE() {
-				if st.ctx.ProbeSerial != "" {
-					RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-					KillJLink()
-					time.Sleep(3 * time.Second)
-				}
-				retryDevs, scanErr := st.ble.Scan(context.Background(), 15)
-				if scanErr == nil {
-					for _, d := range retryDevs {
-						if productionBLENames[d.Name] {
-							addr = d.Address
-							break
-						}
-					}
-				}
-			} else {
-				exec.Command("adb", "shell", "am", "force-stop", CompanionPackage).Run()
-				time.Sleep(1 * time.Second)
-				if st.ctx.ProbeSerial != "" {
-					RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-					KillJLink()
-					time.Sleep(3 * time.Second)
-				}
-				restartCompanion()
-				time.Sleep(2 * time.Second)
-				scanCtx, scanCancel := context.WithTimeout(context.Background(), 20*time.Second)
-				retryDevs, scanErr := st.ble.Scan(scanCtx, 15)
-				scanCancel()
-				if scanErr == nil {
-					for _, d := range retryDevs {
-						if productionBLENames[d.Name] {
-							addr = d.Address
-							fmt.Printf("  Companion found '%s' addr=%s\n", d.Name, d.Address)
-							break
-						}
+			if st.ctx.ProbeSerial != "" {
+				RunNrfutil("device", "reset", "--serial-number", st.ctx.ProbeSerial)
+				KillJLink()
+				time.Sleep(3 * time.Second)
+			}
+			retryDevs, scanErr := st.ble.Scan(context.Background(), 15)
+			if scanErr == nil {
+				for _, d := range retryDevs {
+					if productionBLENames[d.Name] {
+						addr = d.Address
+						break
 					}
 				}
 			}
@@ -437,7 +355,7 @@ func (st *NativeSystemTest) testGATTDiscovery() {
 		time.Sleep(1 * time.Second)
 
 		if st.ctx.ProbeSerial != "" {
-			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+			RunNrfutil("device", "reset", "--serial-number", st.ctx.ProbeSerial)
 			KillJLink()
 			time.Sleep(3 * time.Second)
 		}
@@ -719,14 +637,6 @@ func (st *NativeSystemTest) reconnect() bool {
 	return true
 }
 
-func (st *NativeSystemTest) adbCmd(args ...string) *exec.Cmd {
-	phone := st.ctx.Instruments.CompanionPhone
-	if phone != "" {
-		return exec.Command("adb", append([]string{"-s", phone}, args...)...)
-	}
-	return exec.Command("adb", args...)
-}
-
 func (st *NativeSystemTest) testBLEAudioStream() {
 	t0 := time.Now()
 	r := TestResult{TestID: "ble_audio_stream", Group: "Audio Path — Online"}
@@ -896,9 +806,8 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 }
 
 // testBLEAudioStreamBleak captures BLE audio via bleak/CoreBluetooth directly.
-// Disconnects the companion BLE connection first so the device is free for bleak.
 func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, audioS, collectS int) {
-	fmt.Println("  Using bleak/CoreBluetooth for audio capture (bypassing companion)")
+	fmt.Println("  Using bleak/CoreBluetooth for audio capture")
 
 	// Disconnect bridge BLE so device can accept standalone bleak connection
 	if st.conn != nil {
@@ -906,10 +815,6 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		st.conn = nil
 		time.Sleep(1 * time.Second)
 	}
-
-	// Ensure Android BLE is off — companion auto-reconnect blocks bleak scan.
-	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
-	time.Sleep(1 * time.Second)
 
 	// bleakCaptureAudio prints "READY" to stdout when subscribed.
 	// We start audio playback AFTER that so the full 10s WAV is captured.
@@ -936,20 +841,6 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 	if st.bleakPlayer != nil {
 		st.bleakPlayer.Stop()
 		st.bleakPlayer = nil
-	}
-
-	// Re-enable Android BLE now that bleak capture is done.
-	// It was kept off since LED red to prevent companion auto-reconnect
-	// during bleak scan.
-	fmt.Println("  Re-enabling Android BLE...")
-	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
-	time.Sleep(2 * time.Second)
-
-	// Restart companion so it picks up fresh BLE state after bleak capture
-	if st.ctx.Instruments.CompanionPhone != "" {
-		StopCompanionApp(st.ctx.Instruments.CompanionPhone)
-		time.Sleep(1 * time.Second)
-		EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
 	}
 
 	fmt.Println("  Reconnecting BLE after bleak capture...")
@@ -1049,18 +940,10 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 			st.conn.Disconnect()
 			st.conn = nil
 		}
-		if !st.isNativeBLE() && st.ctx.Instruments.CompanionPhone != "" {
-			StopCompanionApp(st.ctx.Instruments.CompanionPhone)
-			time.Sleep(1 * time.Second)
-		}
 		if st.ctx.ProbeSerial != "" {
-			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+			RunNrfutil("device", "reset", "--serial-number", st.ctx.ProbeSerial)
 			KillJLink()
 			time.Sleep(3 * time.Second)
-		}
-		if !st.isNativeBLE() && st.ctx.Instruments.CompanionPhone != "" {
-			EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
-			time.Sleep(1 * time.Second)
 		}
 		if st.reconnect() {
 			if _, discErr := st.conn.DiscoverServices(); discErr != nil {
@@ -1316,11 +1199,7 @@ func (st *NativeSystemTest) testBLEReconnect() {
 
 	// Fall back to scan if direct connect failed or no address cached
 	if conn == nil {
-		scanTimeout := 30
-		if st.isNativeBLE() {
-			scanTimeout = 10
-		}
-		devices, scanErr := st.ble.Scan(context.Background(), scanTimeout)
+		devices, scanErr := st.ble.Scan(context.Background(), 10)
 		if scanErr != nil {
 			r.Verdict = "FAIL"
 			r.Detail = fmt.Sprintf("Scan failed: %v", scanErr)
@@ -1337,10 +1216,10 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		}
 		if addr == "" && st.ctx.ProbeSerial != "" {
 			fmt.Println("  Device not found — resetting via J-Link for fresh advertising...")
-			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+			RunNrfutil("device", "reset", "--serial-number", st.ctx.ProbeSerial)
 			KillJLink()
 			time.Sleep(3 * time.Second)
-			devices, scanErr = st.ble.Scan(context.Background(), scanTimeout)
+			devices, scanErr = st.ble.Scan(context.Background(), 10)
 			if scanErr == nil {
 				for _, d := range devices {
 					if productionBLENames[d.Name] {
@@ -1981,63 +1860,6 @@ func toUint64(v interface{}) uint64 {
 	}
 }
 
-// isMacOSBLEUUID detects macOS CoreBluetooth UUIDs (e.g. "9AAA9F00-2393-7370-...")
-// vs Android MAC addresses (e.g. "AA:BB:CC:DD:EE:FF").
-func isMacOSBLEUUID(addr string) bool {
-	return len(addr) > 17 && strings.Count(addr, "-") >= 4
-}
-
-// disconnectCompanionBLE stops any app that may hold an auto-reconnect to the DUT.
-// Avoids toggling the BLE adapter (which breaks the companion's scan capability).
-func disconnectCompanionBLE() {
-	exec.Command("adb", "shell", "am", "force-stop", "com.friend.ios.dev").Run()
-	time.Sleep(2 * time.Second)
-}
-
-// bleakFallbackScan uses the native macOS bleak bridge to scan for Omi devices
-// after force-stopping the companion to prevent auto-reconnect interference.
-func bleakFallbackScan(jlinkSN string) *BLEDevice {
-	// Force-stop companion to release any GATT connection it holds.
-	// Do NOT toggle Android BLE — it breaks the companion's BluetoothAdapter.
-	exec.Command("adb", "shell", "am", "force-stop", CompanionPackage).Run()
-	time.Sleep(2 * time.Second)
-
-	if jlinkSN != "" {
-		fmt.Println("  Resetting device before BLE scan...")
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", jlinkSN, "--coprocessor", "CP_APPLICATION")
-		KillJLink()
-		time.Sleep(8 * time.Second)
-	}
-
-	bleak := NewBleakBridgeBLEHost()
-	if err := bleak.Open(context.Background()); err != nil {
-		fmt.Printf("  Bleak bridge open failed: %v\n", err)
-		return nil
-	}
-	defer bleak.Close()
-
-	devices, err := bleak.Scan(context.Background(), 12)
-	if err != nil {
-		fmt.Printf("  Bleak scan failed: %v\n", err)
-		return nil
-	}
-	for i, d := range devices {
-		if productionBLENames[d.Name] {
-			fmt.Printf("  Bleak found '%s' RSSI=%d dBm\n", d.Name, d.RSSI)
-			return &devices[i]
-		}
-	}
-	fmt.Printf("  Bleak scan: %d devices, 0 Omi\n", len(devices))
-	return nil
-}
-
-// restartCompanion relaunches the companion app and re-establishes ADB port forwarding.
-func restartCompanion() {
-	exec.Command("adb", "shell", "am", "start", "-n", CompanionActivity).Run()
-	exec.Command("adb", "forward", "tcp:8585", "tcp:8585").Run()
-	time.Sleep(5 * time.Second)
-}
-
 func findSpeechWAV() string {
 	if p := EmbeddedAudioPath("conv_speech_10s.wav"); p != "" {
 		return p
@@ -2100,13 +1922,9 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		Detail: fmt.Sprintf("Mock DFU: %s (%s)", mockVersion, filepath.Base(dfuPath)), DurationMs: 0,
 	})
 
-	// Step 1: BLE cleanup — disable companion, reset device for clean BLE state
+	// Step 1: Reset device for clean BLE state
 	t0 := time.Now()
 	fmt.Println("  [OTA] BLE cleanup for SMP...")
-	if ctx.Instruments != nil && ctx.Instruments.CompanionPhone != "" {
-		StopCompanionApp(ctx.Instruments.CompanionPhone)
-	}
-	exec.Command("adb", "shell", "cmd", "bluetooth_manager", "disable").Run()
 	if ctx.Instruments.Programmer != nil {
 		fmt.Println("  [OTA] Resetting device via programmer...")
 		ctx.Instruments.Programmer.Reset()
@@ -2121,13 +1939,6 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 		UpperLimit: 60000,
 		DurationMs: int(time.Since(t0).Milliseconds()),
 	})
-
-	defer func() {
-		exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
-		if ctx.Instruments != nil && ctx.Instruments.CompanionPhone != "" {
-			EnsureCompanionApp(ctx.Instruments.CompanionPhone)
-		}
-	}()
 
 	// Step 2: Connect via BLE instrument and start SMP
 	ble := ctx.Instruments.BLE
@@ -2448,16 +2259,9 @@ func readDISViaInstrument(ble BLEHost, knownAddr string) string {
 func toggleBLEForGATTCacheClear() {
 	ToggleBluetooth()
 	time.Sleep(2 * time.Second)
-	if adbPath, err := exec.LookPath("adb"); err == nil {
-		exec.Command(adbPath, "shell", "cmd", "bluetooth_manager", "disable").Run()
-		time.Sleep(3 * time.Second)
-		exec.Command(adbPath, "shell", "cmd", "bluetooth_manager", "enable").Run()
-		time.Sleep(8 * time.Second)
-	}
 }
 
-// bleakCaptureAudio uses bleak/CoreBluetooth to capture BLE audio notifications
-// directly, bypassing the companion app. Returns opus frames and timestamps.
+// bleakCaptureAudio uses bleak/CoreBluetooth to capture BLE audio notifications.
 // onReady is called when bleak has subscribed to notifications — the caller
 // should start audio playback at that point so the full WAV is captured.
 func bleakCaptureAudio(deviceName string, collectS int, outDir string, onReady func()) (frames [][]byte, timestamps []float64) {

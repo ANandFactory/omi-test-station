@@ -281,7 +281,7 @@ func ppk2SetupNode(st *ppState) *station.TestNode {
 			// PPK2 is already powered on from Open() — just reset for clean state
 			if st.ctx.ProbeSerial != "" {
 				fmt.Println("  Resetting device for clean start...")
-				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+				station.RunNrfutil("device", "reset", "--serial-number", st.ctx.ProbeSerial)
 				time.Sleep(3 * time.Second)
 			}
 
@@ -474,7 +474,7 @@ func measureStreamingNode(st *ppState) *station.TestNode {
 
 			// Reset device for clean BLE state
 			if st.ctx.ProbeSerial != "" {
-				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial)
+				station.RunNrfutil("device", "reset", "--serial-number", st.ctx.ProbeSerial)
 				time.Sleep(5 * time.Second)
 			}
 
@@ -578,7 +578,7 @@ func measureOfflineNode(st *ppState) *station.TestNode {
 			// Reset device so it boots with no BLE connection — this is offline mode
 			if st.ctx.ProbeSerial != "" {
 				fmt.Println("  Resetting device for offline mode (no BLE)...")
-				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial)
+				station.RunNrfutil("device", "reset", "--serial-number", st.ctx.ProbeSerial)
 				time.Sleep(5 * time.Second)
 			}
 
@@ -722,7 +722,7 @@ func measureDeepSleepNode(st *ppState) *station.TestNode {
 			// Reset device first so it's in a clean advertising state
 			if st.ctx.ProbeSerial != "" {
 				fmt.Println("  Resetting device for deep sleep test...")
-				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+				station.RunNrfutil("device", "reset", "--serial-number", st.ctx.ProbeSerial)
 				time.Sleep(5 * time.Second)
 			}
 

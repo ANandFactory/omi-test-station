@@ -1,9 +1,9 @@
 package nrf
 
 import (
+	station "anf-station-sdk/station"
 	"fmt"
 	"github.com/spf13/pflag"
-	station "anf-station-sdk/station"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -238,10 +238,10 @@ func FlashDevice(serial, appHexPath, netHexPath string, opts station.FlashOpts) 
 	}
 
 	fmt.Println("Resetting device...")
-	RunNrfjprog("--reset", "-f", "NRF53", "--snr", serial)
+	RunNrfutil("device", "reset", "--serial-number", serial)
 	KillJLink()
 
-	toggleBluetooth()
+	station.ToggleBluetooth()
 
 	fmt.Println("\n=== Flash complete ===")
 	return nil
@@ -683,39 +683,4 @@ func parseHex32(s string) (uint32, error) {
 	var val uint32
 	fmt.Sscanf(s, "%x", &val)
 	return val, nil
-}
-
-func toggleBluetooth() {
-	switch runtime.GOOS {
-	case "darwin":
-		if _, err := exec.LookPath("blueutil"); err == nil {
-			fmt.Println("Toggling macOS Bluetooth...")
-			exec.Command("blueutil", "--power", "0").Run()
-			time.Sleep(1 * time.Second)
-			exec.Command("blueutil", "--power", "1").Run()
-			time.Sleep(1 * time.Second)
-		}
-	case "windows":
-		fmt.Println("Toggling Windows Bluetooth...")
-		exec.Command("powershell", "-c",
-			"Get-PnpDevice -Class Bluetooth | Where-Object Status -eq OK | Disable-PnpDevice -Confirm:$false; "+
-				"Start-Sleep -Seconds 1; "+
-				"Get-PnpDevice -Class Bluetooth | Enable-PnpDevice -Confirm:$false").Run()
-		time.Sleep(1 * time.Second)
-	case "linux":
-		if _, err := exec.LookPath("bluetoothctl"); err == nil {
-			fmt.Println("Toggling Linux Bluetooth...")
-			exec.Command("bluetoothctl", "power", "off").Run()
-			time.Sleep(1 * time.Second)
-			exec.Command("bluetoothctl", "power", "on").Run()
-			time.Sleep(1 * time.Second)
-		}
-	}
-	toggleAndroidBluetooth()
-}
-
-func toggleAndroidBluetooth() {
-	// Intentionally empty: toggling Android BLE breaks the companion app's
-	// BluetoothAdapter, causing subsequent scans to return 0 devices.
-	// The Friend app (com.friend.ios.dev) is disabled via pm disable-user.
 }

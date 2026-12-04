@@ -180,7 +180,7 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 	RunNrfutil("device", "reset", "--serial-number", n.serial)
 	KillJLink()
 
-	toggleBluetooth()
+	station.ToggleBluetooth()
 
 	fmt.Println("\n=== Flash complete ===")
 	return nil

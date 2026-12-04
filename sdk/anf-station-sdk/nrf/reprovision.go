@@ -21,7 +21,7 @@ func ReProvision(jlink, serial string) ([]station.TestResult, error) {
 
 	// Step 1: Recover APP core — ERASEALL wipes flash+UICR for BOTH cores on nRF5340
 	fmt.Println("Recovering device (unlocking APPROTECT)...")
-	out, err := RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", "CP_APPLICATION", "--snr", jlink)
+	out, err := RunNrfutil("device", "recover", "--serial-number", jlink, "--core", "Application")
 	if err != nil {
 		results = append(results, station.TestResult{
 			TestID: "reprovision_recover", Verdict: "FAIL",

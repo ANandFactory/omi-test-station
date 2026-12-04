@@ -63,7 +63,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 					EnsureBluetoothOn()
 
 					if ctx.ProbeSerial != "" {
-						RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+						RunNrfutil("device", "reset", "--serial-number", ctx.ProbeSerial)
 						KillJLink()
 					}
 					time.Sleep(2 * time.Second)
@@ -86,27 +86,11 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 					fmt.Println("  Boot timeout — proceeding anyway")
 				treePrepDone:
 
-					if !st.isNativeBLE() {
-						fmt.Println("  Ensuring Android BLE is enabled...")
-						st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
-						time.Sleep(1 * time.Second)
-
-						if st.ctx.Instruments.CompanionPhone != "" {
-							fmt.Println("  Restarting companion app for fresh BLE stack...")
-							StopCompanionApp(st.ctx.Instruments.CompanionPhone)
-							time.Sleep(1 * time.Second)
-							if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
-								fmt.Printf("  WARNING: companion restart failed: %v\n", err)
-							}
-							st.stopLogcat = StartCompanionLogCapture(st.ctx.Instruments.CompanionPhone)
-						}
-
-						if ctx.ProbeSerial != "" {
-							fmt.Println("  Resetting device before BLE scan...")
-							RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-							KillJLink()
-							time.Sleep(3 * time.Second)
-						}
+					if ctx.ProbeSerial != "" {
+						fmt.Println("  Resetting device before BLE scan...")
+						RunNrfutil("device", "reset", "--serial-number", ctx.ProbeSerial)
+						KillJLink()
+						time.Sleep(3 * time.Second)
 					}
 				},
 			},
@@ -221,9 +205,6 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 								st.conn.Disconnect()
 								st.conn = nil
 							}
-							if !st.isNativeBLE() && st.ctx.Instruments.CompanionPhone != "" {
-								StopCompanionApp(st.ctx.Instruments.CompanionPhone)
-							}
 							fmt.Println("  BLE disconnected — device records offline to ring buffer")
 						},
 					},
@@ -281,10 +262,6 @@ func RunNativeSystemTestTree(ctx *RunContext) ([]TestResult, map[string]string, 
 
 	tree := BuildSystemTestTree(st)
 	nr := Walk(tree, nc)
-
-	if st.stopLogcat != nil {
-		st.stopLogcat()
-	}
 
 	passed, failed, skipped := Summarize(nc.Results)
 	fmt.Printf("\nTestNode tree: %dP/%dF/%dS (verdict: %s, %s)\n",

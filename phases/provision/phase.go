@@ -452,7 +452,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 }
 
 func checkDeps() {
-	station.CheckNrfjprogDoctor()
+	station.CheckNrfutilDoctor()
 	station.CheckPython()
 	station.CheckJLink()
 }

@@ -5,126 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	station "anf-station-sdk/station"
 )
-
-// JLinkProgrammer implements Programmer using nrfjprog + J-Link probe.
-type JLinkProgrammer struct {
-	serial string
-	open   bool
-}
-
-func NewJLinkProgrammer(serial string) *JLinkProgrammer {
-	return &JLinkProgrammer{serial: serial}
-}
-
-func (j *JLinkProgrammer) Name() string { return "jlink:" + j.serial }
-
-func (j *JLinkProgrammer) Open(ctx context.Context) error {
-	if j.open {
-		return nil
-	}
-	if err := CheckNrfjprog(); err != nil {
-		return err
-	}
-	if j.serial == "" {
-		detected, err := DetectJLink()
-		if err != nil {
-			return fmt.Errorf("no J-Link specified and auto-detect failed: %w", err)
-		}
-		j.serial = detected
-	}
-	j.open = true
-	return nil
-}
-
-func (j *JLinkProgrammer) Close() error {
-	if !j.open {
-		return nil
-	}
-	KillJLink()
-	j.open = false
-	return nil
-}
-
-func (j *JLinkProgrammer) IsOpen() bool { return j.open }
-
-func (j *JLinkProgrammer) ProbeSerial() string { return j.serial }
-
-func (j *JLinkProgrammer) Flash(images []string, opts station.FlashOpts) error {
-	appHex := ""
-	netHex := ""
-	if len(images) > 0 {
-		appHex = images[0]
-	}
-	if len(images) > 1 {
-		netHex = images[1]
-	}
-	return FlashDevice(j.serial, appHex, netHex, opts)
-}
-
-func (j *JLinkProgrammer) Recover(coproc string) error {
-	out, err := RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", coproc, "--snr", j.serial)
-	if err != nil {
-		return fmt.Errorf("recover %s: %w\nOutput: %s", coproc, err, out)
-	}
-	KillJLink()
-	return nil
-}
-
-func (j *JLinkProgrammer) Reset() error {
-	_, err := RunNrfjprog("--reset", "-f", "NRF53", "--snr", j.serial)
-	KillJLink()
-	return err
-}
-
-func (j *JLinkProgrammer) Verify(hexPath, coproc string) error {
-	out, err := RunNrfjprog("--verify", hexPath, "-f", "NRF53", "--coprocessor", coproc, "--snr", j.serial)
-	if err != nil {
-		return fmt.Errorf("verify: %w\nOutput: %s", err, out)
-	}
-	KillJLink()
-	return nil
-}
-
-func (j *JLinkProgrammer) ReadMemory(addr uint32, size int) ([]byte, error) {
-	out, err := RunNrfjprog("--memrd", fmt.Sprintf("0x%08X", addr), "--n", fmt.Sprintf("%d", size), "-f", "NRF53", "--snr", j.serial)
-	KillJLink()
-	if err != nil {
-		return nil, fmt.Errorf("memrd 0x%08X: %w", addr, err)
-	}
-	return parseMemrdOutput(out), nil
-}
-
-func (j *JLinkProgrammer) WriteMemory(addr uint32, val uint32) error {
-	out, err := RunNrfjprog("--memwr", fmt.Sprintf("0x%08X", addr), "--val", fmt.Sprintf("0x%08X", val), "-f", "NRF53", "--snr", j.serial)
-	KillJLink()
-	if err != nil {
-		return fmt.Errorf("memwr 0x%08X: %w\nOutput: %s", addr, err, out)
-	}
-	return nil
-}
-
-func parseMemrdOutput(out string) []byte {
-	var raw []byte
-	for _, line := range strings.Split(out, "\n") {
-		if !strings.Contains(line, ":") {
-			continue
-		}
-		parts := strings.Fields(strings.Split(strings.Split(line, ":")[1], "|")[0])
-		for _, p := range parts {
-			w, err := parseHex32(p)
-			if err != nil {
-				continue
-			}
-			raw = append(raw, byte(w), byte(w>>8), byte(w>>16), byte(w>>24))
-		}
-	}
-	return raw
-}
 
 // JLinkDUTIdentifier implements DUTIdentifier using J-Link memory reads.
 // Shares the J-Link probe with JLinkProgrammer.
@@ -257,15 +141,6 @@ func FlashWithInstruments(prog station.Programmer, app, net []byte, opts station
 	}
 
 	return prog.Flash([]string{appPath, netPath}, opts)
-}
-
-// NewJLinkInstrumentSet creates an InstrumentSet for Config A/B (J-Link based station).
-func NewJLinkInstrumentSet(jlinkSerial string, baud int) *station.InstrumentSet {
-	return &station.InstrumentSet{
-		Programmer:    NewJLinkProgrammer(jlinkSerial),
-		DUTIdentifier: NewJLinkDUTIdentifier(jlinkSerial),
-		UART:          NewJLinkUART(jlinkSerial, baud),
-	}
 }
 
 // WaitAfterFlash pauses for hardware to stabilize after flash.

@@ -22,11 +22,6 @@ func init() {
 
 func main() { station.RunSingle(fct.New()) }
 
-// For a multi-phase manufacturing pipeline (Provision → FCT → System → Flash Golden):
-//
-//   func main() {
-//       station.RunMultiV2("my-mfg", []station.Phase{
-//           provision.New(), fct.New(), system.New(), flashgolden.New(),
-//       })
-//   }
+// For a multi-phase manufacturing pipeline, create a composite Phase
+// (see phases/mfg/phase.go) and use station.RunSingle(mfg.New()).
 
