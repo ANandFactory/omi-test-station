@@ -14,8 +14,8 @@ import (
 )
 
 func CmdDoctor() {
-	phase := ActivePhase()
-	fmt.Printf("=== %s doctor (%s) ===\n\n", phase.BinaryName, phase.FullName)
+	prog := ActiveProgram()
+	fmt.Printf("=== %s doctor (%s) ===\n\n", prog.BinaryName, prog.FullName)
 
 	pass, warn, fail := 0, 0, 0
 

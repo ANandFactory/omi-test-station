@@ -107,8 +107,8 @@ func KillJLink() {
 }
 
 func FlashDevice(serial, appHexPath, netHexPath string, opts station.FlashOpts) error {
-	phase := station.ActivePhase()
-	fmt.Printf("=== Flash nRF5340 (%s firmware) ===\n", phase.Name)
+	prog := station.ActiveProgram()
+	fmt.Printf("=== Flash nRF5340 (%s firmware) ===\n", prog.Name)
 	fmt.Printf("  J-Link:  %s\n", serial)
 	fmt.Printf("  APP hex: %s\n", appHexPath)
 	fmt.Printf("  NET hex: %s\n", netHexPath)

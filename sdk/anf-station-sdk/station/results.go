@@ -347,8 +347,8 @@ func FirstNonEmpty(vals ...string) string {
 func ProgramVersionString() string {
 	name := ANFProgramName
 	if name == "" {
-		phase := ActivePhase()
-		name = fmt.Sprintf("anf-%s", phase.ID)
+		prog := ActiveProgram()
+		name = fmt.Sprintf("anf-%s", prog.ID)
 	}
 	ver := ANFProgramVersion
 	if ver == "" {
@@ -386,7 +386,7 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
 		return
 	}
 
-	phase := ActivePhase()
+	prog := ActiveProgram()
 	now := time.Now().UTC()
 	tsStr := now.Format("20060102-150405")
 	runName := fmt.Sprintf("ERROR-%s_%s", strings.ToUpper(strings.ReplaceAll(dutID, " ", "-")), tsStr)
@@ -400,8 +400,8 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
 		RunID:       runName,
 		Timestamp:   now.Format(time.RFC3339),
 		ProgramID:   ANFProgramID,
-		Stage:       phase.Stage,
-		Purpose:     phase.Purpose,
+		Stage:       prog.Stage,
+		Purpose:     prog.Purpose,
 		DeviceID:    dutID,
 		Board:       board,
 		Firmware:    ProgramVersionString(),
@@ -423,8 +423,8 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
 	logData := GetCapturedLog()
 	if len(logData) > 0 {
 		logName := "run_log.txt"
-		if phase.Stage != "" {
-			logName = phase.Stage + "_log.txt"
+		if prog.Stage != "" {
+			logName = prog.Stage + "_log.txt"
 		}
 		logPath = filepath.Join(runDir, logName)
 		os.WriteFile(logPath, logData, 0644)

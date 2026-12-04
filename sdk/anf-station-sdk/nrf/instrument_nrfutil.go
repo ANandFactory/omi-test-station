@@ -65,8 +65,8 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 	if len(images) > 1 {
 		netHex = images[1]
 	}
-	phase := station.ActivePhase()
-	fmt.Printf("=== Flash nRF5340 (%s firmware) via nrfutil ===\n", phase.Name)
+	prog := station.ActiveProgram()
+	fmt.Printf("=== Flash nRF5340 (%s firmware) via nrfutil ===\n", prog.Name)
 	fmt.Printf("  J-Link:  %s\n", n.serial)
 	fmt.Printf("  APP hex: %s\n", appHex)
 	fmt.Printf("  NET hex: %s\n", netHex)

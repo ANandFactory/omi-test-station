@@ -2,18 +2,18 @@
 
 ## Overview
 
-Omi CV1 manufacturing test station. One repo, 8 binaries — each is a standalone CLI for one phase. All share the `station/` Go library.
+Omi CV1 manufacturing test station. One repo, 8 binaries. Each binary maps 1:1 to an ANF platform program. Phases are reusable test logic — a binary can compose multiple phases. All share the `station/` Go library.
 
-| Binary | Phase | Test Method |
-|--------|-------|-------------|
-| `omi-provision` | Provision | J-Link recover → chip UID → mint serial → UICR write |
-| `omi-fct` | FCT | UART autotest (28 HW tests) |
-| `omi-rf` | RF | UART rf_test + BLE host suite |
-| `omi-acoustic` | Acoustic | UART acoustic + speaker playback |
-| `omi-slt` | SLT | UART SLT (mic→SD, mic→BLE, SD→BLE) |
-| `omi-system` | System | BLE host tests (GATT, audio, DIS, OTA) on production FW |
-| `omi-flash-golden` | Flash Golden | J-Link flash APP+NET, verify UICR preserved |
-| `omi-1` | Manufacturing | Single binary: Provision → FCT → System → Flash Golden |
+| Binary | ANF Program | Phases | Test Method |
+|--------|------------|--------|-------------|
+| `omi-provision` | Provision | provision | J-Link recover → chip UID → mint serial → UICR write |
+| `omi-fct` | FCT | fct | UART autotest (28 HW tests) |
+| `omi-rf` | RF | rf | UART rf_test + BLE host suite |
+| `omi-acoustic` | Acoustic | acoustic | UART acoustic + speaker playback |
+| `omi-slt` | SLT | slt | UART SLT (mic→SD, mic→BLE, SD→BLE) |
+| `omi-system` | System | system | BLE host tests (GATT, audio, DIS, OTA) on production FW |
+| `omi-flash-golden` | Flash Golden | flashgolden | J-Link flash APP+NET, verify UICR preserved |
+| `omi-mfg` | Manufacturing | provision → system → flashgolden | Composite program: runs 3 phases, uploads one merged report |
 
 ## CLI
 

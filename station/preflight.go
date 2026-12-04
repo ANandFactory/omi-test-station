@@ -46,8 +46,8 @@ func PreflightProvisioningFor(jlinkSerial string) error {
 }
 
 func PreflightProvisioning(jlinkSerial string) error {
-	phase := ActivePhase()
-	if phase.ID == "provision" {
+	prog := ActiveProgram()
+	if prog.ID == "provision" {
 		return nil
 	}
 	return PreflightProvisioningFor(jlinkSerial)

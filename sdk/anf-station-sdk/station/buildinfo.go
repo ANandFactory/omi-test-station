@@ -20,11 +20,11 @@ type BuildManifest struct {
 }
 
 func GetBuildManifest() BuildManifest {
-	phase := ActivePhase()
+	prog := ActiveProgram()
 	return BuildManifest{
 		Version:     Version,
 		GitSHA:      GitSHA,
-		Phase:       phase.ID,
+		Phase:       prog.ID,
 		StationID:   StationID,
 		Location:    StationLocation,
 		Operator:    StationOperator,

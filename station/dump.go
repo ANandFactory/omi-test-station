@@ -60,8 +60,8 @@ func collectEmbeddedAssets() []EmbeddedAsset {
 }
 
 func dumpEmbedded(outputDir string) error {
-	phase := ActivePhase()
-	dirName := phase.BinaryName + "-dump"
+	prog := ActiveProgram()
+	dirName := prog.BinaryName + "-dump"
 	if dirName == "-dump" {
 		dirName = "omi-dump"
 	}
@@ -339,8 +339,8 @@ func CmdReleases(args []string) error {
 		if err != nil {
 			return fmt.Errorf("SDK list releases: %w", err)
 		}
-		phase := ActivePhase()
-		fmt.Printf("%s releases:\n", phase.Name)
+		prog := ActiveProgram()
+		fmt.Printf("%s releases:\n", prog.Name)
 		for _, r := range releases {
 			flags := ""
 			if r.BinaryPath != "" {
@@ -391,8 +391,8 @@ func CmdReleases(args []string) error {
 		return fmt.Errorf("parse response: %w", err)
 	}
 
-	phase := ActivePhase()
-	fmt.Printf("%s releases:\n", phase.Name)
+	prog := ActiveProgram()
+	fmt.Printf("%s releases:\n", prog.Name)
 	for _, r := range releases {
 		flags := ""
 		if r.HasBin {

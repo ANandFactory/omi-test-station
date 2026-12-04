@@ -10,8 +10,8 @@ import (
 )
 
 func CmdDescribe() {
-	phase := ActivePhase()
-	fmt.Printf("=== %s describe ===\n\n", phase.BinaryName)
+	prog := ActiveProgram()
+	fmt.Printf("=== %s describe ===\n\n", prog.BinaryName)
 
 	// Build
 	fmt.Println("Build:")

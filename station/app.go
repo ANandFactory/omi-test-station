@@ -6,8 +6,8 @@ import (
 )
 
 func CmdGuide() {
-	phase := ActivePhase()
-	bin := phase.BinaryName
+	prog := ActiveProgram()
+	bin := prog.BinaryName
 	if bin == "" {
 		bin = "omi-fct"
 	}
@@ -33,7 +33,7 @@ func CmdGuide() {
 		}
 		fmt.Printf("  %s\n", strings.Join(names, " → "))
 	} else {
-		fmt.Printf("  %s\n", phase.FullName)
+		fmt.Printf("  %s\n", prog.FullName)
 	}
 	if info != nil {
 		fmt.Print("  Requires: ")

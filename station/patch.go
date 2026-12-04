@@ -122,8 +122,8 @@ func patchUpload(patches []string) error {
 
 	writer.Close()
 
-	phase := ActivePhase()
-	fmt.Printf("Uploading %d patch(es) for %s...\n", len(patches), phase.Name)
+	prog := ActiveProgram()
+	fmt.Printf("Uploading %d patch(es) for %s...\n", len(patches), prog.Name)
 
 	headers := map[string]string{
 		"Content-Type": writer.FormDataContentType(),

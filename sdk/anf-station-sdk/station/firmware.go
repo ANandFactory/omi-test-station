@@ -1,13 +1,13 @@
 package station
 
 var (
-	appHex       []byte
-	netHex       []byte
-	currentPhase PhaseConfig
+	appHex         []byte
+	netHex         []byte
+	currentProgram ProgramConfig
 )
 
-func Init(phase PhaseConfig, app, net []byte) {
-	currentPhase = phase
+func Init(prog ProgramConfig, app, net []byte) {
+	currentProgram = prog
 	appHex = app
 	netHex = net
 }
@@ -17,8 +17,14 @@ func SetFirmware(app, net []byte) {
 	netHex = net
 }
 
-func ActivePhase() PhaseConfig {
-	return currentPhase
+// ActiveProgram returns the program identity set by RunSingle at startup.
+func ActiveProgram() ProgramConfig {
+	return currentProgram
+}
+
+// ActivePhase is a backward-compatible alias for ActiveProgram.
+func ActivePhase() ProgramConfig {
+	return currentProgram
 }
 
 func AppHex() []byte { return appHex }

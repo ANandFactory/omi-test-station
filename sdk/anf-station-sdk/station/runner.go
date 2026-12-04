@@ -36,7 +36,7 @@ func RunSingle(phase Phase) {
 	InitViper()
 	ValidatePlatformVars()
 
-	Init(PhaseConfig{
+	Init(ProgramConfig{
 		ID: info.ID, Name: info.Name, FullName: info.FullName,
 		Stage: info.Stage, Purpose: info.Purpose, BinaryName: info.BinaryName,
 	}, info.AppHex(), info.NetHex())
@@ -314,10 +314,10 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 
 	logPath := ""
 	if len(logData) > 0 && ctx.RunDir != "" {
-		phase := ActivePhase()
+		prog := ActiveProgram()
 		logName := "run_log.txt"
-		if phase.Stage != "" {
-			logName = phase.Stage + "_log.txt"
+		if prog.Stage != "" {
+			logName = prog.Stage + "_log.txt"
 		}
 		logPath = filepath.Join(ctx.RunDir, logName)
 		os.WriteFile(logPath, logData, 0644)
