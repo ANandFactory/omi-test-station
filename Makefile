@@ -122,7 +122,7 @@ ldflags_for = $(BASE_LDFLAGS) \
 .PHONY: help clean setup doctor mode dev-env status dev deploy promote report-preview programs-sync \
         companion-build companion-embed \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
-        build-power-profile build-mfg build-mfg-fast build-all \
+        build-power-profile build-mfg build-all \
         embed-system-firmware update-golden-fw \
         platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
@@ -433,13 +433,7 @@ build-mfg:
 		-o $(BUILDDIR)/omi-mfg$(HWREV_SUFFIX) ./cmd/mfg/
 	@echo "Built: $(BUILDDIR)/omi-mfg$(HWREV_SUFFIX) (v$(call program_ver,mfg))"
 
-build-mfg-fast:
-	@mkdir -p $(BUILDDIR)
-	go build $(GO_TAGS) -ldflags "$(call ldflags_for,mfg-fast)" \
-		-o $(BUILDDIR)/omi-mfg-fast$(HWREV_SUFFIX) ./cmd/mfg-fast/
-	@echo "Built: $(BUILDDIR)/omi-mfg-fast$(HWREV_SUFFIX) (v$(call program_ver,mfg-fast))"
-
-build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-power-profile build-mfg build-mfg-fast
+build-all: build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden build-power-profile build-mfg
 	@echo ""
 	@echo "All binaries:"
 	@ls -lh $(BUILDDIR)/omi-*

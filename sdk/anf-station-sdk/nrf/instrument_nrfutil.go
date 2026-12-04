@@ -122,6 +122,7 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 			"--firmware", t.hex,
 			"--serial-number", n.serial,
 			"--core", t.core,
+			"--family", "nrf53",
 			"--options", fmt.Sprintf("chip_erase_mode=%s,verify=VERIFY_READ", eraseMode),
 		}
 
@@ -177,7 +178,7 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 	}
 
 	fmt.Println("Resetting device...")
-	RunNrfutil("device", "reset", "--serial-number", n.serial)
+	RunNrfutil("device", "reset", "--serial-number", n.serial, "--family", "nrf53")
 	KillJLink()
 
 	station.ToggleBluetooth()
@@ -188,25 +189,121 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 
 func (n *NrfutilProgrammer) Recover(coproc string) error {
 	core := nrfutilCore(coproc)
-	var lastErr error
-	for attempt := 1; attempt <= 3; attempt++ {
-		if attempt > 1 {
-			fmt.Printf("  Recover attempt %d/3 (reset first)...\n", attempt)
-			RunNrfutil("device", "reset", "--serial-number", n.serial)
-			time.Sleep(1 * time.Second)
-		}
-		out, err := RunNrfutil("device", "recover", "--serial-number", n.serial, "--core", core)
-		if err == nil {
-			KillJLink()
-			return nil
-		}
-		lastErr = fmt.Errorf("recover %s: %w\nOutput: %s", core, err, out)
+
+	// Try standard recover first. Even if it fails, the CTRL-AP ERASEALL
+	// part often succeeds, leaving the debug port temporarily open.
+	out, err := RunNrfutil("device", "recover", "--serial-number", n.serial, "--core", core, "--family", "nrf53")
+	if err == nil {
+		KillJLink()
+		return nil
 	}
-	return lastErr
+	recoverErr := fmt.Errorf("recover %s: %w\nOutput: %s", core, err, out)
+
+	// Don't kill J-Link — the CTRL-AP override may still be active.
+	// Immediately erase + write APPROTECT disable values.
+	fmt.Printf("  Recover failed — erasing+unlocking %s...\n", core)
+	if err := n.eraseAndUnlockOpen(core); err == nil {
+		fmt.Printf("  Erase+unlock %s: OK\n", core)
+		KillJLink()
+		return nil
+	}
+
+	// DLL may be corrupted. Kill J-Link, wait, retry with fresh session.
+	KillJLink()
+	time.Sleep(2 * time.Second)
+	fmt.Printf("  Retrying recover %s with fresh J-Link session...\n", core)
+	out, err = RunNrfutil("device", "recover", "--serial-number", n.serial, "--core", core, "--family", "nrf53")
+	if err == nil {
+		KillJLink()
+		return nil
+	}
+	// One more try: erase after fresh recover opened CTRL-AP
+	if err := n.eraseAndUnlockOpen(core); err == nil {
+		fmt.Printf("  Erase+unlock %s: OK (retry)\n", core)
+		KillJLink()
+		return nil
+	}
+
+	// Last resort: batch approach
+	KillJLink()
+	time.Sleep(2 * time.Second)
+	if err := n.batchEraseAndUnlock(core); err == nil {
+		fmt.Printf("  Batch erase+unlock %s: OK (fallback)\n", core)
+		KillJLink()
+		return nil
+	}
+	return fmt.Errorf("recover+erase %s all failed: %w", core, recoverErr)
+}
+
+// eraseAndUnlockOpen erases the chip and writes APPROTECT disable values.
+// Must be called while the debug port is still open (e.g. right after a failed
+// recover, before KillJLink). Each nrfutil invocation reuses the J-Link DLL's
+// cached CTRL-AP override.
+func (n *NrfutilProgrammer) eraseAndUnlockOpen(core string) error {
+	out, err := RunNrfutil("device", "erase", "--all",
+		"--serial-number", n.serial, "--core", core, "--family", "nrf53")
+	if err != nil {
+		return fmt.Errorf("erase: %w\nOutput: %s", err, out)
+	}
+	// Write CTRLAP registers to keep debug port open (best-effort — secure register may fail)
+	for _, addr := range []string{"0x50004000", "0x50004004"} {
+		RunNrfutil("device", "write", "--address", addr, "--value", "0x50FA50FA",
+			"--direct", "--serial-number", n.serial, "--family", "nrf53")
+	}
+	// Write UICR APPROTECT + SECUREAPPROTECT so protection stays disabled after reset.
+	// nRF5340 UICR_S: APPROTECT at offset 0x000, SECUREAPPROTECT at offset 0x01C.
+	for _, addr := range []string{"0x00FF8000", "0x00FF801C"} {
+		out, werr := RunNrfutil("device", "write", "--address", addr, "--value", "0x50FA50FA",
+			"--serial-number", n.serial, "--family", "nrf53")
+		if werr != nil {
+			fmt.Printf("  UICR write %s: %s\n", addr, strings.TrimSpace(out))
+		}
+	}
+	return nil
+}
+
+// batchEraseAndUnlock erases the chip and disables APPROTECT+SECUREAPPROTECT
+// in a single J-Link session via nrfutil batch-execute. Keeping one session
+// ensures the CTRL-AP override persists for the UICR writes.
+func (n *NrfutilProgrammer) batchEraseAndUnlock(core string) error {
+	batchFile, err := os.CreateTemp("", "nrf-batch-*.json")
+	if err != nil {
+		return fmt.Errorf("create batch file: %w", err)
+	}
+	batchPath := batchFile.Name()
+	batchFile.Close()
+	defer os.Remove(batchPath)
+
+	// Build batch: erase + write APPROTECT disable values to UICR
+	type batchStep struct {
+		args []string
+	}
+	steps := []batchStep{
+		{[]string{"device", "erase", "--all", "--core", core, "--append-batch", batchPath}},
+		{[]string{"device", "write", "--address", "0x50004000", "--value", "0x50FA50FA", "--direct", "--append-batch", batchPath}},
+		{[]string{"device", "write", "--address", "0x50004004", "--value", "0x50FA50FA", "--direct", "--append-batch", batchPath}},
+		{[]string{"device", "write", "--address", "0x00FF8000", "--value", "0x50FA50FA", "--append-batch", batchPath}},
+		{[]string{"device", "write", "--address", "0x00FF801C", "--value", "0x50FA50FA", "--append-batch", batchPath}},
+	}
+	for _, s := range steps {
+		if _, err := RunNrfutil(s.args...); err != nil {
+			return fmt.Errorf("batch append: %w", err)
+		}
+	}
+
+	out, err := RunNrfutil("device", "batch-execute",
+		"--batch-file", batchPath,
+		"--serial-number", n.serial,
+		"--family", "nrf53",
+		"--swd-clock-frequency", "4000")
+	if err != nil {
+		return fmt.Errorf("batch erase+unlock: %w\nOutput: %s", err, out)
+	}
+	return nil
 }
 
 func (n *NrfutilProgrammer) Reset() error {
-	_, err := RunNrfutil("device", "reset", "--serial-number", n.serial)
+	_, err := RunNrfutil("device", "reset", "--serial-number", n.serial, "--family", "nrf53")
 	KillJLink()
 	return err
 }
@@ -218,6 +315,7 @@ func (n *NrfutilProgrammer) Verify(hexPath, coproc string) error {
 		"--firmware", hexPath,
 		"--serial-number", n.serial,
 		"--core", core,
+		"--family", "nrf53",
 		"--options", "chip_erase_mode=ERASE_NONE,verify=VERIFY_READ",
 	}
 	out, err := RunNrfutil(args...)
@@ -234,6 +332,7 @@ func (n *NrfutilProgrammer) ReadMemory(addr uint32, size int) ([]byte, error) {
 		"--bytes", fmt.Sprintf("%d", size),
 		"--direct",
 		"--serial-number", n.serial,
+		"--family", "nrf53",
 		"--json")
 	if err != nil {
 		return nil, fmt.Errorf("nrfutil read 0x%08X: %w\nOutput: %s", addr, err, out)
@@ -245,7 +344,8 @@ func (n *NrfutilProgrammer) WriteMemory(addr uint32, val uint32) error {
 	args := []string{"device", "write",
 		"--address", fmt.Sprintf("0x%08X", addr),
 		"--value", fmt.Sprintf("0x%08X", val),
-		"--serial-number", n.serial}
+		"--serial-number", n.serial,
+		"--family", "nrf53"}
 	// Peripheral registers (>= 0x40000000) need --direct; UICR/flash need NVMC setup
 	if addr >= 0x40000000 {
 		args = append(args, "--direct")

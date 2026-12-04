@@ -238,7 +238,7 @@ func FlashDevice(serial, appHexPath, netHexPath string, opts station.FlashOpts) 
 	}
 
 	fmt.Println("Resetting device...")
-	RunNrfutil("device", "reset", "--serial-number", serial)
+	RunNrfutil("device", "reset", "--serial-number", serial, "--family", "nrf53")
 	KillJLink()
 
 	station.ToggleBluetooth()
