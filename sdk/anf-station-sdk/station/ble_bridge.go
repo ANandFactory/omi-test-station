@@ -4,11 +4,11 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -36,10 +36,8 @@ func (b *BleakBridgeBLEHost) Open(ctx context.Context) error {
 		return nil
 	}
 
-	// Refuse to reuse an existing process on our port — it may be a stale/wrong version.
-	if b.isPortInUse() {
-		return fmt.Errorf("BLE bridge port %d is already in use -- kill the existing process and retry", b.port)
-	}
+	// Kill orphaned bridge from a previous crashed run using our PID file.
+	cleanupBridgePID()
 
 	scriptPath := b.findBridgeScript()
 	if scriptPath == "" {
@@ -53,6 +51,9 @@ func (b *BleakBridgeBLEHost) Open(ctx context.Context) error {
 		return fmt.Errorf("start BLE bridge: %w", err)
 	}
 
+	// We own this PID — write it so we can clean up after a crash.
+	writeBridgePID(b.proc.Process.Pid)
+
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if b.tryConnect() {
@@ -64,16 +65,8 @@ func (b *BleakBridgeBLEHost) Open(ctx context.Context) error {
 
 	b.proc.Process.Kill()
 	b.proc = nil
+	removeBridgePID()
 	return fmt.Errorf("BLE bridge did not become ready within 10s")
-}
-
-func (b *BleakBridgeBLEHost) isPortInUse() bool {
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", b.port), 500*time.Millisecond)
-	if err != nil {
-		return false
-	}
-	conn.Close()
-	return true
 }
 
 func (b *BleakBridgeBLEHost) tryConnect() bool {
@@ -95,8 +88,50 @@ func (b *BleakBridgeBLEHost) Close() error {
 		b.proc.Wait()
 		b.proc = nil
 	}
+	removeBridgePID()
 	b.open = false
 	return nil
+}
+
+func bridgePIDPath() string {
+	return filepath.Join(os.TempDir(), "omi-ble-bridge.pid")
+}
+
+func writeBridgePID(pid int) {
+	os.WriteFile(bridgePIDPath(), []byte(fmt.Sprintf("%d", pid)), 0644)
+}
+
+func removeBridgePID() {
+	os.Remove(bridgePIDPath())
+}
+
+func cleanupBridgePID() {
+	data, err := os.ReadFile(bridgePIDPath())
+	if err != nil {
+		return
+	}
+	pid := strings.TrimSpace(string(data))
+	if pid == "" {
+		removeBridgePID()
+		return
+	}
+
+	switch runtime.GOOS {
+	case "windows":
+		out, _ := exec.Command("tasklist", "/FI", "PID eq "+pid, "/NH").Output()
+		if strings.Contains(string(out), pid) {
+			exec.Command("taskkill", "/F", "/PID", pid).Run()
+			fmt.Printf("  [ble-bridge] Killed orphaned bridge (PID %s)\n", pid)
+			time.Sleep(time.Second)
+		}
+	default:
+		if err := exec.Command("kill", "-0", pid).Run(); err == nil {
+			exec.Command("kill", "-9", pid).Run()
+			fmt.Printf("  [ble-bridge] Killed orphaned bridge (PID %s)\n", pid)
+			time.Sleep(time.Second)
+		}
+	}
+	removeBridgePID()
 }
 
 func (b *BleakBridgeBLEHost) IsOpen() bool { return b.open }
