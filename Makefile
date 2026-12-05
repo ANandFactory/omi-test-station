@@ -125,7 +125,7 @@ ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.Version=$(call program_ver,$(1))'
 
 
-.PHONY: help clean setup doctor mode dev-env status dev deploy promote report-preview programs-sync \
+.PHONY: help clean setup doctor dev-env status dev deploy promote report-preview programs-sync \
         companion-build companion-embed \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-power-profile build-mfg build-all \
@@ -157,7 +157,6 @@ help:
 	@echo "─── Diagnostics ───"
 	@echo ""
 	@echo "  make doctor                                  Check Go, Python, J-Link, UART"
-	@echo "  make mode                                    Show build mode + station config"
 	@echo "  make dev-env PROGRAM=mfg                       Pull platform env for local dev"
 	@echo "  make status PROGRAM=fct                        Show latest platform release"
 	@echo "  make report-preview                          Preview report from latest run"
@@ -270,28 +269,6 @@ promote:
 		| python3 -Ic "import sys,json; print(json.load(sys.stdin).get('version','?'))" 2>/dev/null); \
 	echo "  Release: $$RID ($$VER)"; \
 	$(ANF_CLI) releases publish "$$RID" && echo "  Published — manufacturers can now download $$VER"
-
-# ============================================================================
-#  Mode — show current build config
-# ============================================================================
-
-mode:
-	@echo "=== Build Mode ==="
-	@if [ -f .local.$(PROGRAM).env ]; then \
-		echo "  Env:      .local.$(PROGRAM).env loaded"; \
-	fi
-	@if [ -n "$(BUILD_MODE)" ]; then \
-		echo "  Mode:     PLATFORM ($(BUILD_MODE))"; \
-		echo "  Token:    $(if $(ANF_TOKEN),$(shell echo $(ANF_TOKEN) | cut -c1-8)...,MISSING)"; \
-		echo "  Key:      $(if $(ANF_PUBLIC_KEY),set,MISSING)"; \
-		echo "  Station:  $(STATION_ID)"; \
-		echo "  Program:  $(ANF_PROGRAM_ID)"; \
-	else \
-		echo "  Mode:     LOCAL (dev)"; \
-		echo "  Station:  $(STATION_ID)"; \
-		echo "  Encrypt:  skipped"; \
-		echo "  Upload:   skipped"; \
-	fi
 
 # ============================================================================
 #  dev-env — pull platform env vars for local dev
