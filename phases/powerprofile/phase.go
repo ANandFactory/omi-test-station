@@ -175,12 +175,6 @@ func buildTree(st *ppState) *station.TestNode {
 			st.measurements = make(map[string]*station.PowerSamples)
 			return nil
 		},
-		Teardown: func(nc *station.NodeCtx) {
-			if st.conn != nil {
-				st.conn.Disconnect()
-				st.conn = nil
-			}
-		},
 		Children: []*station.TestNode{
 			preflightNode(st),
 			flashNode(st),
@@ -198,6 +192,7 @@ func buildTree(st *ppState) *station.TestNode {
 			batteryProfileNode(st, customerProfiles[3]),
 			shelfLifeNode(st),
 			overviewNode(st),
+			ppk2TeardownNode(st),
 		},
 	}
 }
@@ -1003,6 +998,20 @@ func shelfLifeNode(st *ppState) *station.TestNode {
 
 			fmt.Printf("  Shipping Shelf Life: %.1f days (deep sleep at %.0f uA)\n", shelfDays, ds.MeanUA)
 			nc.AddResult(r)
+		},
+	}
+}
+
+func ppk2TeardownNode(st *ppState) *station.TestNode {
+	return &station.TestNode{
+		ID:   "ppk2_teardown",
+		Name: "PPK2 Teardown",
+		Run: func(nc *station.NodeCtx) {
+			if st.conn != nil {
+				st.conn.Disconnect()
+				st.conn = nil
+			}
+			// PPK2 stays powered — instrument Close() handles shutdown
 		},
 	}
 }
