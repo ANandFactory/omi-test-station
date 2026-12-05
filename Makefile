@@ -13,9 +13,9 @@
 #
 # Programs: fct, rf, acoustic, slt, system, flash-golden, mfg (full pipeline), mfg-fast (provision+fct+flash-golden)
 #
-# Windows: requires GNU make + Git for Windows (scoop install make git)
+# Windows: scoop install make git msys2
+#   Then: pacman -S mingw-w64-x86_64-opus mingw-w64-x86_64-gcc mingw-w64-x86_64-pkg-config mingw-w64-x86_64-opusfile
 #   Run: $env:PATH = "$(scoop prefix git)\usr\bin;$env:PATH"  before make
-#   Or add to your PowerShell profile for persistence.
 
 SHELL := bash
 
@@ -40,6 +40,19 @@ ifeq ($(GOCV),1)
   export CGO_LDFLAGS=-L$(OPENCV4_PREFIX)/lib
 else
   GO_TAGS       :=
+endif
+
+# CGo + libopus: auto-detect per platform (needed for Opus decode, WER, keyword tests)
+MINGW64_PREFIX := $(wildcard $(subst \,/,$(HOME))/scoop/apps/msys2/current/mingw64)
+ifeq ($(CGO_ENABLED),)
+  ifneq ($(shell pkg-config --exists opus 2>/dev/null && echo yes),)
+    export CGO_ENABLED=1
+  else ifneq ($(MINGW64_PREFIX),)
+    export CGO_ENABLED=1
+    export CC=$(MINGW64_PREFIX)/bin/gcc
+    export PKG_CONFIG_PATH=$(MINGW64_PREFIX)/lib/pkgconfig
+    export PATH:=$(MINGW64_PREFIX)/bin:$(PATH)
+  endif
 endif
 
 # Read per-program version: $(call program_ver,<program>)
