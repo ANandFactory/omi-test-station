@@ -43,15 +43,19 @@ else
 endif
 
 # CGo + libopus: auto-detect per platform (needed for Opus decode, WER, keyword tests)
+# Static linking on all platforms so the binary is self-contained.
 MINGW64_PREFIX := $(wildcard $(subst \,/,$(HOME))/scoop/apps/msys2/current/mingw64)
 ifeq ($(CGO_ENABLED),)
   ifneq ($(shell pkg-config --exists opus 2>/dev/null && echo yes),)
     export CGO_ENABLED=1
+    GO_TAGS += -tags nolibopusfile
   else ifneq ($(MINGW64_PREFIX),)
     export CGO_ENABLED=1
     export CC=$(MINGW64_PREFIX)/bin/gcc
     export PKG_CONFIG_PATH=$(MINGW64_PREFIX)/lib/pkgconfig
     export PATH:=$(MINGW64_PREFIX)/bin:$(PATH)
+    export CGO_LDFLAGS=-static -L$(MINGW64_PREFIX)/lib -lopus -logg
+    GO_TAGS += -tags nolibopusfile
   endif
 endif
 
@@ -465,8 +469,15 @@ setup:
 		;; \
 	MINGW*|MSYS*) \
 		echo "  Platform: Windows"; \
+		which scoop >/dev/null 2>&1 || { echo "  ERROR: scoop not found. See https://scoop.sh"; exit 1; }; \
+		for pkg in make git msys2; do \
+			if ! scoop list 2>/dev/null | grep -q "$$pkg"; then \
+				echo "  Installing $$pkg..."; \
+				scoop install $$pkg; \
+			fi; \
+		done; \
 		if [ -z "$(MINGW64_PREFIX)" ]; then \
-			echo "  ERROR: MSYS2 not found. Run: scoop install msys2"; \
+			echo "  ERROR: MSYS2 not found after install. Re-run make setup."; \
 			exit 1; \
 		fi; \
 		if ! "$(MINGW64_PREFIX)/bin/pkg-config" --exists opus 2>/dev/null; then \
