@@ -856,7 +856,7 @@ _deploy-download:
 		&& echo "  Saved: $(ANF_DL_DIR)/$(PROGRAM)-$(TARGET_OS).zip"
 
 # Extracts binary to a fresh temp dir and runs standalone — same as a manufacturer.
-# Instruments are passed via env vars from local config.yaml, not via OMI_CONFIG.
+# Binary is fully self-contained: ldflags for identity/tokens, auto-detect for instruments.
 _deploy-run:
 	@ORIG="$$(pwd)"; \
 	ZIP="$$ORIG/$(ANF_DL_DIR)/$(PROGRAM)-$(TARGET_OS).zip"; \
@@ -869,10 +869,9 @@ _deploy-run:
 	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; rm -rf "$$DIR"; exit 1; }; \
 	chmod +x "$$BIN"; \
 	echo "  Binary:  $$(basename $$BIN)"; \
-	echo "  Config via --config $$ORIG/config.yaml"; \
 	echo ""; \
 	( cd "$$(dirname $$BIN)" && \
-		"./$$(basename $$BIN)" run --config "$$ORIG/config.yaml" ); \
+		"./$$(basename $$BIN)" run ); \
 	_rc=$$?; \
 	mkdir -p "$$ORIG/runs"; \
 	cp -r "$$DIR"/*/runs/* "$$ORIG/runs/" 2>/dev/null || true; \
