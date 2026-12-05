@@ -142,7 +142,7 @@ ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.Version=$(call program_ver,$(1))'
 
 
-.PHONY: help clean setup doctor dev-env status dev deploy promote report-preview programs-sync \
+.PHONY: help clean setup doctor dev-env status dev deploy promote report-preview programs-sync vet fmt lint test \
         companion-build companion-embed \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-power-profile build-mfg build-all \
@@ -177,6 +177,13 @@ help:
 	@echo "  make dev-env PROGRAM=mfg                       Pull platform env for local dev"
 	@echo "  make status PROGRAM=fct                        Show latest platform release"
 	@echo "  make report-preview                          Preview report from latest run"
+	@echo ""
+	@echo "─── Lint / Test ───"
+	@echo ""
+	@echo "  make vet                                     Go vet (static analysis)"
+	@echo "  make fmt                                     Format Go + Python"
+	@echo "  make lint                                    Vet + lint check"
+	@echo "  make test                                    Build all + vet"
 	@echo ""
 	@echo "─── Maintenance ───"
 	@echo ""
@@ -438,6 +445,26 @@ build-all: build-provision build-fct build-rf build-acoustic build-slt build-sys
 	@echo ""
 	@echo "All binaries:"
 	@ls -lh $(BUILDDIR)/omi-*
+
+# ============================================================================
+#  Lint / Format / Test
+# ============================================================================
+
+vet:
+	go vet ./...
+
+fmt:
+	gofmt -w .
+	@if command -v black >/dev/null 2>&1; then \
+		black --line-length 120 --skip-string-normalization scripts/ sdk/ station/ *.py 2>/dev/null || true; \
+	fi
+
+lint: vet
+	@echo "Lint OK"
+
+test: build-all vet
+	@echo "All binaries built + vet passed"
+	@echo "Hardware tests: make dev PROGRAM=<program>"
 
 # ============================================================================
 #  Setup / Doctor / Clean
