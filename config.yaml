@@ -24,7 +24,7 @@ instruments:
   speaker: "native"
   phone: ""
   power: "none"
-  uart: "COM4"
+  uart: "COM3"
   baud: 230400
 
 calibration:
