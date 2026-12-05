@@ -22,7 +22,7 @@ func PreflightProvisioningFor(jlinkSerial string) error {
 
 	id := nrf.NewJLinkDUTIdentifier(jlinkSerial)
 	identity, err := ResolveIdentity(id, "", "")
-	RunNrfutil("device", "reset", "--serial-number", jlinkSerial)
+	RunNrfjprog("--reset", "-f", "NRF53", "--snr", jlinkSerial)
 	KillJLink()
 	time.Sleep(1 * time.Second)
 

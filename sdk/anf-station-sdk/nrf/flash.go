@@ -1,9 +1,9 @@
 package nrf
 
 import (
-	station "anf-station-sdk/station"
 	"fmt"
 	"github.com/spf13/pflag"
+	station "anf-station-sdk/station"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -96,45 +96,14 @@ func extractFirmware() (string, error) {
 
 func KillJLink() {
 	if runtime.GOOS == "windows" {
-		for _, proc := range []string{
-			"nrfjprog.exe",
-			"JLinkGUIServerCL.exe",
-			"JLink.exe",
-			"JLinkARM.exe",
-		} {
-			exec.Command("taskkill", "/F", "/IM", proc).Run()
-		}
-		// nrfutil device server holds the J-Link DLL between invocations.
-		// Kill by wildcard since the binary name includes the platform triple.
-		killNrfutilDeviceServer()
+		exec.Command("taskkill", "/F", "/IM", "nrfjprog.exe").Run()
+		exec.Command("taskkill", "/F", "/IM", "JLinkGUIServerCL.exe").Run()
 	} else {
-		for _, proc := range []string{"nrfjprog", "jlinkarm", "JLink", "JLinkGUIServer", "nrfutil"} {
+		for _, proc := range []string{"nrfjprog", "jlinkarm", "JLink", "JLinkGUIServer"} {
 			exec.Command("pkill", "-9", "-f", proc).Run()
 		}
 	}
-	time.Sleep(300 * time.Millisecond)
-}
-
-func killNrfutilDeviceServer() {
-	out, err := exec.Command("tasklist", "/FO", "CSV", "/NH").Output()
-	if err != nil {
-		return
-	}
-	for _, line := range strings.Split(string(out), "\n") {
-		lower := strings.ToLower(line)
-		if !strings.Contains(lower, "nrfutil") {
-			continue
-		}
-		// CSV format: "process.exe","PID","Session","SessionNum","MemUsage"
-		parts := strings.SplitN(line, ",", 3)
-		if len(parts) < 2 {
-			continue
-		}
-		pid := strings.Trim(parts[1], `" `)
-		if pid != "" {
-			exec.Command("taskkill", "/F", "/PID", pid).Run()
-		}
-	}
+	time.Sleep(100 * time.Millisecond)
 }
 
 func FlashDevice(serial, appHexPath, netHexPath string, opts station.FlashOpts) error {
@@ -269,10 +238,10 @@ func FlashDevice(serial, appHexPath, netHexPath string, opts station.FlashOpts) 
 	}
 
 	fmt.Println("Resetting device...")
-	RunNrfutil("device", "reset", "--serial-number", serial, "--family", "nrf53")
+	RunNrfjprog("--reset", "-f", "NRF53", "--snr", serial)
 	KillJLink()
 
-	station.ToggleBluetooth()
+	toggleBluetooth()
 
 	fmt.Println("\n=== Flash complete ===")
 	return nil
@@ -714,4 +683,39 @@ func parseHex32(s string) (uint32, error) {
 	var val uint32
 	fmt.Sscanf(s, "%x", &val)
 	return val, nil
+}
+
+func toggleBluetooth() {
+	switch runtime.GOOS {
+	case "darwin":
+		if _, err := exec.LookPath("blueutil"); err == nil {
+			fmt.Println("Toggling macOS Bluetooth...")
+			exec.Command("blueutil", "--power", "0").Run()
+			time.Sleep(1 * time.Second)
+			exec.Command("blueutil", "--power", "1").Run()
+			time.Sleep(1 * time.Second)
+		}
+	case "windows":
+		fmt.Println("Toggling Windows Bluetooth...")
+		exec.Command("powershell", "-c",
+			"Get-PnpDevice -Class Bluetooth | Where-Object Status -eq OK | Disable-PnpDevice -Confirm:$false; "+
+				"Start-Sleep -Seconds 1; "+
+				"Get-PnpDevice -Class Bluetooth | Enable-PnpDevice -Confirm:$false").Run()
+		time.Sleep(1 * time.Second)
+	case "linux":
+		if _, err := exec.LookPath("bluetoothctl"); err == nil {
+			fmt.Println("Toggling Linux Bluetooth...")
+			exec.Command("bluetoothctl", "power", "off").Run()
+			time.Sleep(1 * time.Second)
+			exec.Command("bluetoothctl", "power", "on").Run()
+			time.Sleep(1 * time.Second)
+		}
+	}
+	toggleAndroidBluetooth()
+}
+
+func toggleAndroidBluetooth() {
+	// Intentionally empty: toggling Android BLE breaks the companion app's
+	// BluetoothAdapter, causing subsequent scans to return 0 devices.
+	// The Friend app (com.friend.ios.dev) is disabled via pm disable-user.
 }

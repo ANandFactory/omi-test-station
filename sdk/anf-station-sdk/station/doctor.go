@@ -7,30 +7,34 @@ import (
 	"strings"
 )
 
-func CheckNrfutilDoctor() {
-	path, err := exec.LookPath("nrfutil")
+func CheckNrfjprogDoctor() {
+	path, err := exec.LookPath("nrfjprog")
 	if err != nil {
-		fmt.Println("  [FAIL] nrfutil: NOT FOUND")
-		fmt.Println("         Install nrfutil v9:")
+		fmt.Println("  [FAIL] nrfjprog: NOT FOUND")
+		fmt.Println("         Install nRF Command Line Tools v10.24+:")
 		switch runtime.GOOS {
 		case "windows":
-			fmt.Println("         https://www.nordicsemi.com/Products/Development-tools/nRF-Util")
-			fmt.Println("         Download nrfutil.exe, add to PATH, then: nrfutil install device")
+			fmt.Println("         https://www.nordicsemi.com/Products/Development-tools/nRF-Command-Line-Tools/Download")
+			fmt.Println("         Run the .exe installer, then reopen your terminal.")
 		case "darwin":
-			fmt.Println("         brew install --cask nrfutil && nrfutil install device")
+			fmt.Println("         https://www.nordicsemi.com/Products/Development-tools/nRF-Command-Line-Tools/Download")
+			fmt.Println("         Or: brew install --cask nordic-nrf-command-line-tools")
 		default:
-			fmt.Println("         https://www.nordicsemi.com/Products/Development-tools/nRF-Util")
-			fmt.Println("         Then: nrfutil install device")
+			fmt.Println("         https://www.nordicsemi.com/Products/Development-tools/nRF-Command-Line-Tools/Download")
 		}
 		return
 	}
 	out, err := exec.Command(path, "--version").Output()
 	if err != nil {
-		fmt.Printf("  [FAIL] nrfutil: found at %s but cannot run\n", path)
+		fmt.Printf("  [FAIL] nrfjprog: found at %s but cannot run\n", path)
+		if runtime.GOOS == "windows" {
+			fmt.Println("         J-Link driver may be missing. Install SEGGER J-Link:")
+			fmt.Println("         https://www.segger.com/downloads/jlink/")
+		}
 		return
 	}
 	ver := strings.TrimSpace(strings.Split(string(out), "\n")[0])
-	fmt.Printf("  [OK]   nrfutil: %s\n", ver)
+	fmt.Printf("  [OK]   nrfjprog: %s\n", ver)
 }
 
 func CheckPython() {

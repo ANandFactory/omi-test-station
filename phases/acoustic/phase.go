@@ -181,7 +181,5 @@ func (st *acousticState) buildTree() *station.TestNode {
 	}
 }
 
-func (p *acousticPhase) Teardown() {}
-
 func (p *acousticPhase) Doctor() {
 }

@@ -8,7 +8,7 @@ import (
 )
 
 // ReProvision recovers a device and restores its UICR serial cache.
-// Used by the pipeline when a previous phase enabled APPROTECT
+// Used by the orchestrator when a previous phase enabled APPROTECT
 // and the next phase needs debug access + UICR intact.
 func ReProvision(jlink, serial string) ([]station.TestResult, error) {
 	var results []station.TestResult
@@ -21,7 +21,7 @@ func ReProvision(jlink, serial string) ([]station.TestResult, error) {
 
 	// Step 1: Recover APP core — ERASEALL wipes flash+UICR for BOTH cores on nRF5340
 	fmt.Println("Recovering device (unlocking APPROTECT)...")
-	out, err := RunNrfutil("device", "recover", "--serial-number", jlink, "--core", "Application", "--family", "nrf53")
+	out, err := RunNrfjprog("--recover", "-f", "NRF53", "--coprocessor", "CP_APPLICATION", "--snr", jlink)
 	if err != nil {
 		results = append(results, station.TestResult{
 			TestID: "reprovision_recover", Verdict: "FAIL",

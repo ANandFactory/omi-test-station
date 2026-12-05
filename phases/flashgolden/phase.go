@@ -75,6 +75,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 				ID:   "golden_manifest",
 				Name: "Golden Manifest",
 				Run: func(nc *station.NodeCtx) {
+					station.SetFirmware(st.info.AppHex(), st.info.NetHex())
 					fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
 					nc.AddResult(station.TestResult{
 						TestID: "golden_manifest", Verdict: "PASS",
@@ -269,8 +270,6 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 	}
 	return result, err
 }
-
-func (p *flashGoldenPhase) Teardown() {}
 
 func (p *flashGoldenPhase) Doctor() {
 }

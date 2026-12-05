@@ -44,39 +44,38 @@ func CmdDoctor() {
 	})
 
 	check("Build mode", func() (string, int) {
-		if HasCredentials() {
-			mode := BuildMode
-			if mode == "" {
-				mode = "dev"
-			}
-			return fmt.Sprintf("%s (credentials present)", mode), 0
+		if IsPlatformMode() {
+			return "platform", 0
 		}
-		return "local (no credentials)", 0
+		return "local (dev)", 0
 	})
 
 	check("Program ID", func() (string, int) {
 		if ANFProgramID == "" {
-			if HasCredentials() {
+			if IsPlatformMode() {
 				return "not set — build with ANF_PROGRAM_ID=<uuid>", 2
 			}
-			return "not set (no credentials)", 3
+			return "local mode (not required)", 3
 		}
 		return ANFProgramID, 0
 	})
 
 	check("Encryption key", func() (string, int) {
 		if ANFPublicKey == "" {
-			if HasCredentials() {
+			if IsPlatformMode() {
 				return "not set — results will NOT be encrypted", 2
 			}
-			return "not set (no credentials)", 3
+			return "local mode (platform builds encrypt automatically)", 3
 		}
 		return fmt.Sprintf("age X25519 (%s...)", ANFPublicKey[:20]), 0
 	})
 
 	check("Auth token", func() (string, int) {
 		if ANFToken == "" {
-			return "not set — uploads disabled", 3
+			if IsPlatformMode() {
+				return "not set — uploads will be rejected", 2
+			}
+			return "local mode (platform builds include auth)", 3
 		}
 		return fmt.Sprintf("%s...%s", ANFToken[:8], ANFToken[len(ANFToken)-4:]), 0
 	})
@@ -174,9 +173,12 @@ func CmdDoctor() {
 	})
 
 	check("Platform connectivity", func() (string, int) {
+		if !IsPlatformMode() {
+			return "local mode (no server needed)", 3
+		}
 		c := Platform()
 		if c == nil {
-			return "no credentials (uploads disabled)", 3
+			return "SDK client not initialized", 2
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -190,7 +192,10 @@ func CmdDoctor() {
 	check("Platform AI (transcription)", func() (string, int) {
 		c := Platform()
 		if c == nil {
-			return "no credentials — transcription will be skipped", 1
+			if IsPlatformMode() {
+				return "SDK client not initialized", 2
+			}
+			return "no ANF_TOKEN — transcription will be skipped (set ANF_TOKEN env to enable)", 1
 		}
 		provider := ANFSTTProvider
 		if provider == "" {

@@ -12,6 +12,19 @@ type DoctorCheck struct {
 	Status int // 0=OK, 1=WARN, 2=FAIL, 3=SKIP
 }
 
+func CheckNrfjprogInstalled() DoctorCheck {
+	path, err := exec.LookPath("nrfjprog")
+	if err != nil {
+		return DoctorCheck{"nrfjprog", "NOT FOUND -- install Nordic nRF Command Line Tools v10.24+", 2}
+	}
+	out, err := exec.Command("nrfjprog", "--version").Output()
+	if err != nil {
+		return DoctorCheck{"nrfjprog", fmt.Sprintf("found at %s but --version failed", path), 1}
+	}
+	ver := strings.TrimSpace(strings.Split(string(out), "\n")[0])
+	return DoctorCheck{"nrfjprog", ver, 0}
+}
+
 func CheckNrfutilInstalled() DoctorCheck {
 	path, err := exec.LookPath("nrfutil")
 	if err != nil {
@@ -63,6 +76,7 @@ func CheckUARTPort() DoctorCheck {
 
 func RunDoctorChecks() []DoctorCheck {
 	return []DoctorCheck{
+		CheckNrfjprogInstalled(),
 		CheckNrfutilInstalled(),
 		CheckJLinkProbe(),
 		CheckUARTPort(),

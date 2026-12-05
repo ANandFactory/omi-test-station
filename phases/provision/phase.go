@@ -68,8 +68,6 @@ func (p *provisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult, err
 	return result, nil
 }
 
-func (p *provisionPhase) Teardown() {}
-
 func (p *provisionPhase) Doctor() {
 	checkDeps()
 }
@@ -167,45 +165,24 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			},
 
 			// Step 3: Disable SECUREAPPROTECT + APPROTECT in UICR
-			// nRF5340 UICR_S: APPROTECT at offset 0x000, SECUREAPPROTECT at offset 0x01C
 			{
 				ID:   "disable_approtect",
 				Name: "Disable APPROTECT",
 				Run: func(nc *station.NodeCtx) {
-					// Check if UICR already has the disable values (erase+unlock sets them)
-					alreadyDone := true
-					for _, addr := range []uint32{0x00FF8000, 0x00FF801C} {
-						data, err := st.prog.ReadMemory(addr, 4)
-						if err != nil || len(data) < 4 {
-							alreadyDone = false
-							break
-						}
-						val := uint32(data[0]) | uint32(data[1])<<8 | uint32(data[2])<<16 | uint32(data[3])<<24
-						if val != 0x50FA50FA {
-							alreadyDone = false
-							break
+					for _, addr := range []uint32{0x50004000, 0x50004004} {
+						if err := st.prog.WriteMemory(addr, 0x50FA50FA); err != nil {
+							nc.AddResult(station.TestResult{
+								TestID: "disable_approtect", Verdict: "FAIL", Group: "Tests",
+								Detail: fmt.Sprintf("SECUREAPPROTECT disable at 0x%08X failed: %v", addr, err),
+							})
+							return
 						}
 					}
-					if alreadyDone {
-						fmt.Println("  APPROTECT already disabled in UICR — skipping writes")
-					} else {
-						// CTRLAP registers — temporarily unlock debug port (best-effort)
-						for _, addr := range []uint32{0x50004000, 0x50004004} {
-							st.prog.WriteMemory(addr, 0x50FA50FA)
-						}
-						// UICR registers — persist across reset
-						for _, addr := range []uint32{0x00FF8000, 0x00FF801C} {
-							if err := st.prog.WriteMemory(addr, 0x50FA50FA); err != nil {
-								nc.AddResult(station.TestResult{
-									TestID: "disable_approtect", Verdict: "FAIL", Group: "Tests",
-									Detail: fmt.Sprintf("UICR APPROTECT disable at 0x%08X failed: %v", addr, err),
-								})
-								return
-							}
-						}
-						st.prog.Reset()
-						time.Sleep(1 * time.Second)
+					for _, addr := range []uint32{0x00FF8000, 0x00FF8004} {
+						st.prog.WriteMemory(addr, 0x50FA50FA)
 					}
+					st.prog.Reset()
+					time.Sleep(1 * time.Second)
 				},
 			},
 
@@ -473,7 +450,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 }
 
 func checkDeps() {
-	station.CheckNrfutilDoctor()
+	station.CheckNrfjprogDoctor()
 	station.CheckPython()
 	station.CheckJLink()
 }

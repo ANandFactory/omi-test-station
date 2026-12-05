@@ -3,7 +3,7 @@ package nrf
 import "anf-station-sdk/station"
 
 func init() {
-	for _, backend := range []string{"jlink", "nrfutil", "auto"} {
+	for _, backend := range []string{"jlink", "nrfjprog", "nrfutil", "auto"} {
 		station.RegisterPlatformSetup(backend, nrfSetup)
 	}
 }
@@ -14,20 +14,24 @@ func nrfSetup(flags *station.InstrumentFlags, baud int, set *station.InstrumentS
 		jlinkSerial = flags.Programmer.Transport
 	}
 
-	set.Programmer = NewNrfutilProgrammer(jlinkSerial)
-	set.DUTIdentifier = NewJLinkDUTIdentifier(jlinkSerial)
-
-	if flags.UART.Backend != "none" {
-		uart := NewJLinkUART(jlinkSerial, baud)
-		if flags.UART.Backend != "" && flags.UART.Backend != "auto" {
-			port := flags.UART.Backend
-			if flags.UART.Transport != "" {
-				port = flags.UART.Backend + ":" + flags.UART.Transport
-			}
-			uart.SetPort(port)
-		}
-		set.UART = uart
+	switch flags.Programmer.Backend {
+	case "nrfjprog":
+		set.Programmer = NewJLinkProgrammer(jlinkSerial)
+		set.DUTIdentifier = NewJLinkDUTIdentifier(jlinkSerial)
+	case "nrfutil", "jlink", "auto", "":
+		set.Programmer = NewNrfutilProgrammer(jlinkSerial)
+		set.DUTIdentifier = NewJLinkDUTIdentifier(jlinkSerial)
 	}
+
+	uart := NewJLinkUART(jlinkSerial, baud)
+	if flags.UART.Backend != "" && flags.UART.Backend != "auto" {
+		port := flags.UART.Backend
+		if flags.UART.Transport != "" {
+			port = flags.UART.Backend + ":" + flags.UART.Transport
+		}
+		uart.SetPort(port)
+	}
+	set.UART = uart
 
 	return nil
 }

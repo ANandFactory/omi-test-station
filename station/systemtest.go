@@ -75,7 +75,7 @@ func CleanBLEState(ctx *RunContext) {
 	}
 
 	if ctx.ProbeSerial != "" {
-		RunNrfutil("device", "reset", "--serial-number", ctx.ProbeSerial)
+		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 		KillJLink()
 		time.Sleep(3 * time.Second)
 	}

@@ -1,6 +1,7 @@
 package mfg
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -62,7 +63,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 		info := step.Info()
 
 		if i > 0 {
-			p.steps[i-1].Teardown()
+			ctx.Instruments.PhaseTeardown(context.Background())
 		}
 
 		if err := ctx.Instruments.CheckCapabilities(info.Capabilities); err != nil {
@@ -184,8 +185,6 @@ func (p *mfgPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 	}
 	return result, err
 }
-
-func (p *mfgPhase) Teardown() {}
 
 func (p *mfgPhase) Doctor() {
 	for i, step := range p.steps {
