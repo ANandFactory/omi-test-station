@@ -92,6 +92,25 @@ type NativeSystemTest struct {
 	nodeCtx            *NodeCtx
 	failed             bool
 	stopLogcat         func()
+
+	// Online audio capture state (populated by online_audio group Setup)
+	onlineFrameCount  int
+	onlineDecResult   *DecodeResult
+	onlineWtResult    *WalltimeDecodeResult
+	onlineCompactPath string
+	onlineText        string
+	onlineTranscribed bool
+
+	// Offline sync decode state (populated by offline_audio_sync group Setup)
+	offlineFrameCount   int
+	offlineDecoded      int
+	offlineDecDurationS float64
+	offlineSyncBytes    int
+	offlineWerWavPath   string
+	offlineText         string
+	offlineTranscribed  bool
+	offlineSyncDone     bool
+	offlineSyncDetail   string
 }
 
 func (st *NativeSystemTest) addResult(r TestResult) {
@@ -735,24 +754,22 @@ func (st *NativeSystemTest) adbCmd(args ...string) *exec.Cmd {
 	return exec.Command("adb", args...)
 }
 
-func (st *NativeSystemTest) testBLEAudioStream() {
-	t0 := time.Now()
-	r := TestResult{TestID: "ble_audio_stream", Group: "Audio Path — Online"}
+// captureOnlineAudio captures BLE audio frames, decodes them, and stores results
+// in st.online* fields for child nodes to report individually.
+// Returns an error if capture cannot proceed (no BLE connection).
+func (st *NativeSystemTest) captureOnlineAudio() error {
+	SetSystemVolume(100)
+	fmt.Println("\n  Online Audio Stream (BLE)")
 
 	audioS := 10
 	collectS := 15
 
 	if st.conn == nil && st.deviceName != "" {
-		st.testBLEAudioStreamBleak(t0, r, audioS, collectS)
-		return
+		return st.captureOnlineAudioBleak(audioS, collectS)
 	}
 
 	if st.conn == nil {
-		r.Verdict = "FAIL"
-		r.Detail = "No BLE connection"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		return
+		return fmt.Errorf("no BLE connection")
 	}
 
 	var frames [][]byte
@@ -773,23 +790,15 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		}
 	}
 
-	// Non-macOS path: use bridge connection for notifications (Linux)
-	// Read codec ID
 	if codecData, err := st.conn.ReadCharacteristic(AudioCodecUUID); err == nil && len(codecData) > 0 {
 		fmt.Printf("  Audio codec ID: %d\n", codecData[0])
 	}
 
 	err := st.conn.EnableNotifications(AudioDataUUID, notifyHandler)
 	if err != nil {
-		r.Verdict = "FAIL"
-		r.Detail = fmt.Sprintf("Enable notifications failed: %v", err)
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		return
+		return fmt.Errorf("enable notifications failed: %v", err)
 	}
 
-	// Play AAD wake tone — after J-Link reset + boot, the T5838 enters
-	// AAD sleep within 10s of silence (CONFIG_OMI_VAD_HOLD_MS=10000).
 	if st.audio != nil {
 		if toneWAV := findAADWakeTone(); toneWAV != "" {
 			wavData, _ := os.ReadFile(toneWAV)
@@ -838,108 +847,232 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 	}
 	time.Sleep(2 * time.Second)
 
-	n := len(frames)
-	if n == 0 {
-		r.Verdict = "FAIL"
-		r.Detail = "No frames received (T5838 AAD, no sound detected)"
-		r.Measured = 0
-		r.LowerLimit = 10
-		r.Units = "frames"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		return
+	st.onlineFrameCount = len(frames)
+	if st.onlineFrameCount == 0 {
+		return nil
 	}
 
-	// Decode compact
-	compactPath := filepath.Join(st.runDir, "ble_audio_compact.wav")
-	decResult, _ := DecodeOpusFrames(frames, compactPath)
+	st.onlineCompactPath = filepath.Join(st.runDir, "ble_audio_compact.wav")
+	st.onlineDecResult, _ = DecodeOpusFrames(frames, st.onlineCompactPath)
 
-	// Decode walltime
 	walltimePath := filepath.Join(st.runDir, "ble_audio_walltime.wav")
-	wtResult, _ := DecodeOpusWalltime(frames, timestamps, walltimePath, 0, 0)
+	st.onlineWtResult, _ = DecodeOpusWalltime(frames, timestamps, walltimePath, 0, 0)
 
 	st.artifacts = append(st.artifacts, "ble_audio_compact.wav")
 
-	r.Verdict = "PASS"
+	// Transcribe if decode quality is sufficient
+	dec := st.onlineDecResult
+	wt := st.onlineWtResult
+	if dec != nil && dec.DurationS >= 3.0 && wt != nil && wt.AudioPct >= 20 {
+		fmt.Println("  Transcribing online audio...")
+		st.onlineText = transcribeWAV(st.onlineCompactPath)
+		st.onlineTranscribed = true
+	}
+	return nil
+}
+
+func (st *NativeSystemTest) testOnlineFrameCount() {
+	t0 := time.Now()
+	n := st.onlineFrameCount
+	r := TestResult{
+		TestID:     "ble_audio_stream",
+		Group:      "Audio Path — Online",
+		Measured:   n,
+		LowerLimit: 10,
+		Units:      "frames",
+		DurationMs: int(time.Since(t0).Milliseconds()),
+	}
 	if n <= 10 {
 		r.Verdict = "FAIL"
+		if n == 0 {
+			r.Detail = "No frames received (T5838 AAD, no sound detected)"
+		} else {
+			r.Detail = fmt.Sprintf("Only %d frames received", n)
+		}
+	} else {
+		r.Verdict = "PASS"
+		wtDuration := 0.0
+		wtAudioPct := 0.0
+		if st.onlineWtResult != nil {
+			wtDuration = st.onlineWtResult.DurationS
+			wtAudioPct = st.onlineWtResult.AudioPct
+		}
+		r.Detail = fmt.Sprintf("%d frames, walltime=%.1fs (%.0f%% active)", n, wtDuration, wtAudioPct)
 	}
-	r.Measured = n
-	r.LowerLimit = 10
-	r.Units = "frames"
-
-	wtDuration := 0.0
-	wtAudioPct := 0.0
-	if wtResult != nil {
-		wtDuration = wtResult.DurationS
-		wtAudioPct = wtResult.AudioPct
-	}
-	r.Detail = fmt.Sprintf("%d frames in %ds, walltime=%.1fs (%.0f%% active)", n, collectS, wtDuration, wtAudioPct)
-	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
+}
 
-	// Sub-step: audio activity
-	if wtResult != nil {
-		actR := TestResult{
+func (st *NativeSystemTest) testOnlineAudioActivity() {
+	wt := st.onlineWtResult
+	if wt != nil {
+		r := TestResult{
 			TestID:     "online_audio_activity",
 			Group:      "Audio Path — Online",
 			Verdict:    "PASS",
-			Measured:   round1(wtResult.AudioPct),
+			Measured:   round1(wt.AudioPct),
 			LowerLimit: 5,
 			UpperLimit: 100,
 			Units:      "%",
-			Detail:     fmt.Sprintf("%.1fs audio / %.1fs total", wtResult.AudioS, wtResult.DurationS),
+			Detail:     fmt.Sprintf("%.1fs audio / %.1fs total", wt.AudioS, wt.DurationS),
 		}
-		if wtResult.AudioPct < 5 {
-			actR.Verdict = "FAIL"
+		if wt.AudioPct < 5 {
+			r.Verdict = "FAIL"
 		}
-		st.addResult(actR)
+		st.addResult(r)
 	} else {
 		st.addResult(TestResult{
 			TestID: "online_audio_activity", Group: "Audio Path — Online", Verdict: "FAIL",
 			Detail: "Walltime decode failed (missing libopus or no audio data)",
 		})
 	}
-
-	// Transcribe — FAIL when audio decode failed (e.g. missing libopus)
-	if decResult != nil && decResult.DurationS >= 3.0 && wtResult != nil && wtResult.AudioPct >= 20 {
-		fmt.Println("  Transcribing online audio...")
-		st.transcribeAndReport(compactPath, "online", "Audio Path — Online")
-	} else {
-		detail := "Audio decode insufficient:"
-		if decResult == nil {
-			detail += " decode failed (nil result)"
-		} else if decResult.DurationS < 3.0 {
-			detail += fmt.Sprintf(" decoded %.1fs (need >=3.0s)", decResult.DurationS)
-		}
-		if wtResult == nil {
-			detail += ", no walltime result"
-		} else if wtResult.AudioPct < 20 {
-			detail += fmt.Sprintf(", audio activity %.0f%% (need >=20%%)", wtResult.AudioPct)
-		}
-		st.addResult(TestResult{TestID: "online_wer", Group: "Audio Path — Online", Verdict: "FAIL", Detail: detail})
-		st.addResult(TestResult{TestID: "online_keyword_match", Group: "Audio Path — Online", Verdict: "FAIL", Detail: detail})
-	}
 }
 
-// testBLEAudioStreamBleak captures BLE audio via bleak/CoreBluetooth directly.
-// Disconnects the companion BLE connection first so the device is free for bleak.
-func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, audioS, collectS int) {
+func (st *NativeSystemTest) testOnlineWER() {
+	if !st.onlineTranscribed {
+		st.addResult(TestResult{TestID: "online_wer", Group: "Audio Path — Online", Verdict: "FAIL",
+			Detail: st.onlineDecodeFailReason()})
+		return
+	}
+	st.reportWER("online_wer", "Audio Path — Online", st.onlineText, "online")
+}
+
+func (st *NativeSystemTest) testOnlineKeywordMatch() {
+	if !st.onlineTranscribed {
+		st.addResult(TestResult{TestID: "online_keyword_match", Group: "Audio Path — Online", Verdict: "FAIL",
+			Detail: st.onlineDecodeFailReason()})
+		return
+	}
+	st.reportKeywordMatch("online_keyword_match", "Audio Path — Online", st.onlineText, "online")
+}
+
+func (st *NativeSystemTest) onlineDecodeFailReason() string {
+	dec := st.onlineDecResult
+	wt := st.onlineWtResult
+	detail := "Audio decode insufficient:"
+	if dec == nil {
+		detail += " decode failed (nil result)"
+	} else if dec.DurationS < 3.0 {
+		detail += fmt.Sprintf(" decoded %.1fs (need >=3.0s)", dec.DurationS)
+	}
+	if wt == nil {
+		detail += ", no walltime result"
+	} else if wt.AudioPct < 20 {
+		detail += fmt.Sprintf(", audio activity %.0f%% (need >=20%%)", wt.AudioPct)
+	}
+	return detail
+}
+
+// reportWER emits a single WER test result.
+func (st *NativeSystemTest) reportWER(testID, group, text, prefix string) {
+	if text == "" {
+		st.addResult(TestResult{TestID: testID, Group: group, Verdict: "FAIL",
+			Detail: "Transcription returned empty text"})
+		return
+	}
+
+	refText := st.refText
+	if refText == "" {
+		st.addResult(TestResult{TestID: testID, Group: group, Verdict: "FAIL",
+			Detail: fmt.Sprintf("No reference transcription (captured %d words)", len(strings.Fields(text)))})
+		return
+	}
+
+	wer, subs, ins, dels := computeWER(refText, text)
+	refWords := len(strings.Fields(refText))
+	hypWords := len(strings.Fields(text))
+	r := TestResult{
+		TestID:     testID,
+		Group:      group,
+		Measured:   round1(wer * 100),
+		LowerLimit: 0,
+		UpperLimit: 30,
+		Units:      "% WER",
+	}
+	durationRatio := 1.0
+	durationNote := ""
+	if refWords > 0 && hypWords > refWords*2 {
+		durationRatio = float64(hypWords) / float64(refWords)
+		durationNote = fmt.Sprintf(" (%.1fx duration, WER informational)", durationRatio)
+	}
+	if durationRatio > 2 {
+		r.Verdict = "PASS"
+	} else if wer <= 0.30 {
+		r.Verdict = "PASS"
+	} else if wer <= 0.60 && prefix == "online" {
+		r.Verdict = "PASS"
+		durationNote += " (marginal)"
+	} else {
+		r.Verdict = "FAIL"
+	}
+	r.Detail = fmt.Sprintf("Ref=%dw, Hyp=%dw, S=%d I=%d D=%d%s", refWords, hypWords, subs, ins, dels, durationNote)
+	st.addResult(r)
+}
+
+// reportKeywordMatch emits a single keyword match test result.
+func (st *NativeSystemTest) reportKeywordMatch(testID, group, text, prefix string) {
+	if text == "" {
+		st.addResult(TestResult{TestID: testID, Group: group, Verdict: "FAIL",
+			Detail: "Transcription returned empty text"})
+		return
+	}
+	refText := st.refText
+	if refText == "" {
+		st.addResult(TestResult{TestID: testID, Group: group, Verdict: "FAIL",
+			Detail: "No reference transcription for comparison"})
+		return
+	}
+
+	foundCount := 0
+	var matched, missed []string
+	for _, kw := range referenceKeywords {
+		if strings.Contains(strings.ToLower(text), strings.ToLower(kw)) {
+			foundCount++
+			matched = append(matched, kw)
+		} else {
+			missed = append(missed, kw)
+		}
+	}
+
+	r := TestResult{
+		TestID:     testID,
+		Group:      group,
+		Verdict:    "PASS",
+		Measured:   foundCount,
+		LowerLimit: 2,
+		UpperLimit: len(referenceKeywords),
+		Units:      fmt.Sprintf("/%d keywords", len(referenceKeywords)),
+	}
+	if foundCount < 2 {
+		r.Verdict = "FAIL"
+	}
+	detail := fmt.Sprintf("Matched: %s", strings.Join(matched, ", "))
+	if len(missed) > 0 {
+		detail += fmt.Sprintf(" | Missed: %s", strings.Join(missed, ", "))
+	}
+	r.Detail = detail
+	st.addResult(r)
+
+	label := "Transcription Comparison"
+	if prefix == "offline" {
+		label = "Offline Transcription Comparison"
+	}
+	compText := fmt.Sprintf("Reference:\n%s\n\nCaptured:\n%s", refText, text)
+	st.attachText(testID, label, compText)
+}
+
+// captureOnlineAudioBleak captures BLE audio via bleak/CoreBluetooth directly.
+func (st *NativeSystemTest) captureOnlineAudioBleak(audioS, collectS int) error {
 	fmt.Println("  Using bleak/CoreBluetooth for audio capture (bypassing companion)")
 
-	// Disconnect bridge BLE so device can accept standalone bleak connection
 	if st.conn != nil {
 		st.conn.Disconnect()
 		st.conn = nil
 		time.Sleep(1 * time.Second)
 	}
 
-	// Ensure Android BLE is off — companion auto-reconnect blocks bleak scan.
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "disable").Run()
 	time.Sleep(1 * time.Second)
 
-	// bleakCaptureAudio prints "READY" to stdout when subscribed.
-	// We start audio playback AFTER that so the full 10s WAV is captured.
 	frames, timestamps := bleakCaptureAudio(st.deviceName, collectS, st.runDir, func() {
 		fmt.Println("  Bleak subscribed — starting audio playback")
 		if st.audio != nil {
@@ -965,14 +1098,10 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		st.bleakPlayer = nil
 	}
 
-	// Re-enable Android BLE now that bleak capture is done.
-	// It was kept off since LED red to prevent companion auto-reconnect
-	// during bleak scan.
 	fmt.Println("  Re-enabling Android BLE...")
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
 	time.Sleep(2 * time.Second)
 
-	// Restart companion so it picks up fresh BLE state after bleak capture
 	if st.ctx.Instruments.CompanionPhone != "" {
 		StopCompanionApp(st.ctx.Instruments.CompanionPhone)
 		time.Sleep(1 * time.Second)
@@ -1003,79 +1132,27 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 		st.conn.DiscoverServices()
 	}
 
-	n := len(frames)
-	if n == 0 {
-		r.Verdict = "SKIP"
-		r.Detail = "No frames captured via bleak"
-		r.Measured = 0
-		r.LowerLimit = 10
-		r.Units = "frames"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		return
+	st.onlineFrameCount = len(frames)
+	if st.onlineFrameCount == 0 {
+		return nil
 	}
 
-	compactPath := filepath.Join(st.runDir, "ble_audio_compact.wav")
-	decResult, _ := DecodeOpusFrames(frames, compactPath)
+	st.onlineCompactPath = filepath.Join(st.runDir, "ble_audio_compact.wav")
+	st.onlineDecResult, _ = DecodeOpusFrames(frames, st.onlineCompactPath)
 
 	walltimePath := filepath.Join(st.runDir, "ble_audio_walltime.wav")
-	wtResult, _ := DecodeOpusWalltime(frames, timestamps, walltimePath, 0, 0)
+	st.onlineWtResult, _ = DecodeOpusWalltime(frames, timestamps, walltimePath, 0, 0)
 
 	st.artifacts = append(st.artifacts, "ble_audio_compact.wav")
 
-	r.Verdict = "PASS"
-	if n <= 10 {
-		r.Verdict = "FAIL"
-	}
-	r.Measured = n
-	r.LowerLimit = 10
-	r.Units = "frames"
-
-	wtDuration := 0.0
-	wtAudioPct := 0.0
-	if wtResult != nil {
-		wtDuration = wtResult.DurationS
-		wtAudioPct = wtResult.AudioPct
-	}
-	r.Detail = fmt.Sprintf("%d frames in %ds (bleak), walltime=%.1fs (%.0f%% active)", n, collectS, wtDuration, wtAudioPct)
-	r.DurationMs = int(time.Since(t0).Milliseconds())
-	st.addResult(r)
-
-	if wtResult != nil {
-		actR := TestResult{
-			TestID:     "online_audio_activity",
-			Group:      "Audio Path — Online",
-			Verdict:    "PASS",
-			Measured:   round1(wtResult.AudioPct),
-			LowerLimit: 10,
-			UpperLimit: 100,
-			Units:      "%",
-			Detail:     fmt.Sprintf("%.1fs audio / %.1fs total (bleak)", wtResult.AudioS, wtResult.DurationS),
-		}
-		if wtResult.AudioPct <= 10 {
-			actR.Verdict = "FAIL"
-		}
-		st.addResult(actR)
-	} else {
-		st.addResult(TestResult{
-			TestID: "online_audio_activity", Group: "Audio Path — Online", Verdict: "FAIL",
-			Detail: "Walltime decode failed (missing libopus or no audio data)",
-		})
-	}
-
-	if decResult != nil && decResult.DurationS >= 1.0 {
+	dec := st.onlineDecResult
+	wt := st.onlineWtResult
+	if dec != nil && dec.DurationS >= 1.0 && wt != nil && wt.AudioPct >= 20 {
 		fmt.Println("  Transcribing online audio...")
-		st.transcribeAndReport(compactPath, "online", "Audio Path — Online")
-	} else {
-		detail := "Audio decode insufficient:"
-		if decResult == nil {
-			detail += " decode failed (nil result)"
-		} else {
-			detail += fmt.Sprintf(" decoded %.1fs (need >=1.0s)", decResult.DurationS)
-		}
-		st.addResult(TestResult{TestID: "online_wer", Group: "Audio Path — Online", Verdict: "FAIL", Detail: detail})
-		st.addResult(TestResult{TestID: "online_keyword_match", Group: "Audio Path — Online", Verdict: "FAIL", Detail: detail})
+		st.onlineText = transcribeWAV(st.onlineCompactPath)
+		st.onlineTranscribed = true
 	}
+	return nil
 }
 
 func (st *NativeSystemTest) testOfflineStoragePrep() {
@@ -1466,30 +1543,16 @@ func (st *NativeSystemTest) testBLEReconnect() {
 }
 
 func (st *NativeSystemTest) testOfflineAudioSync() {
-	t0 := time.Now()
-	r := TestResult{TestID: "offline_audio_sync", Group: "Audio Path — Offline"}
-
 	if !st.offlineReady {
-		r.Verdict = "FAIL"
-		r.Detail = "Offline storage not prepared"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
+		st.offlineSyncDetail = "Offline storage not prepared"
 		return
 	}
 
 	if st.conn == nil {
-		r.Verdict = "SKIP"
-		r.Detail = "No BLE connection"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
+		st.offlineSyncDetail = "No BLE connection"
 		return
 	}
 
-	// Wake AAD FIRST to power on SD card. After 40+ seconds of silence
-	// (flush + bridge restart + reconnect), AAD enters sleep and calls
-	// sd_request_power(false). The firmware waits up to 5s for SD to remount
-	// (STORAGE_SD_READY_TIMEOUT_MS), but we help by waking AAD before
-	// sending any storage commands.
 	if st.audio != nil {
 		toneWAV := findAADWakeTone()
 		if toneWAV != "" {
@@ -1505,15 +1568,12 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 			}
 		}
 	}
-	// Wait for SD remount after AAD wake
 	time.Sleep(3 * time.Second)
 
-	// Try instrument-based ring sync first (keeps BLE connection alive).
-	// Fall back to standalone bleak only when no instrument connection.
 	if st.conn != nil {
 		rawBytes, syncReadSeq, syncPktSize, syncErr := st.instrumentRingSync()
 		if syncErr == nil {
-			st.finishOfflineSync(t0, r, rawBytes, syncReadSeq, syncPktSize)
+			st.finishOfflineSync(rawBytes, syncReadSeq, syncPktSize)
 			return
 		}
 		fmt.Printf("  [SYNC] Instrument ring sync failed: %v — falling back to bleak\n", syncErr)
@@ -1535,11 +1595,7 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 
 	rawBytes, syncReadSeq, _, syncPktSize, syncErr := bleakRingSync(st.deviceName, st.runDir)
 	if syncErr != nil {
-		r.Verdict = "FAIL"
-		r.Detail = fmt.Sprintf("Bleak ring sync failed: %v", syncErr)
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
-		// Restart bridge for subsequent tests
+		st.offlineSyncDetail = fmt.Sprintf("Bleak ring sync failed: %v", syncErr)
 		if st.ble != nil {
 			st.ble.Open(context.Background())
 			st.reconnect()
@@ -1548,7 +1604,6 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 	}
 	fmt.Printf("  [SYNC] Synced %d bytes from SD card (via bleak)\n", len(rawBytes))
 
-	// Restart bridge after bleak sync
 	fmt.Println("  [SYNC] Restarting bridge...")
 	st.adbCmd("shell", "cmd", "bluetooth_manager", "enable").Run()
 	time.Sleep(1 * time.Second)
@@ -1564,7 +1619,7 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 		}
 	}
 
-	st.finishOfflineSync(t0, r, rawBytes, syncReadSeq, syncPktSize)
+	st.finishOfflineSync(rawBytes, syncReadSeq, syncPktSize)
 }
 
 // instrumentRingSync reads the ring buffer through the BLE instrument connection.
@@ -1660,19 +1715,15 @@ func (st *NativeSystemTest) instrumentRingSync() ([]byte, uint64, int, error) {
 	return result, readSeq, pktSize, nil
 }
 
-// finishOfflineSync processes synced ring data: decode, trim, transcribe, report results.
-func (st *NativeSystemTest) finishOfflineSync(t0 time.Time, r TestResult, rawBytes []byte, syncReadSeq uint64, syncPktSize int) {
+func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint64, syncPktSize int) {
 	frames := ParseRingBufferFrames(rawBytes)
 	fmt.Printf("  [SYNC] Extracted %d Opus frames\n", len(frames))
 
+	st.offlineSyncBytes = len(rawBytes)
+	st.offlineFrameCount = len(frames)
+
 	if len(frames) == 0 {
-		r.Verdict = "FAIL"
-		r.Detail = fmt.Sprintf("Synced %d bytes but no Opus frames extracted", len(rawBytes))
-		r.Measured = 0
-		r.LowerLimit = 10
-		r.Units = "frames"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
-		st.addResult(r)
+		st.offlineSyncDetail = fmt.Sprintf("Synced %d bytes but no Opus frames extracted", len(rawBytes))
 		return
 	}
 
@@ -1717,28 +1768,61 @@ func (st *NativeSystemTest) finishOfflineSync(t0 time.Time, r TestResult, rawByt
 		fmt.Printf("  [SYNC] WARNING: not enough frames (%d) to skip to speech offset (%d)\n", len(frames), skipFrames)
 	}
 
-	// Use extracted frame count as primary metric (proves SD write→read path).
-	// Decoded count may be 0 on Windows (no CGO/libopus).
-	frameCount := len(frames)
-	r.Verdict = "PASS"
-	if frameCount < 10 {
-		r.Verdict = "FAIL"
-	}
-	r.Measured = frameCount
-	r.LowerLimit = 10
-	r.Units = "frames"
-	r.Detail = fmt.Sprintf("%d frames (%d decoded, %.1fs), %d bytes synced", frameCount, decoded, durationS, len(rawBytes))
-	r.DurationMs = int(time.Since(t0).Milliseconds())
-	st.addResult(r)
+	st.offlineDecoded = decoded
+	st.offlineDecDurationS = durationS
+	st.offlineWerWavPath = werWavPath
+	st.offlineSyncDone = true
+	st.offlineSyncDetail = fmt.Sprintf("%d frames (%d decoded, %.1fs), %d bytes synced", len(frames), decoded, durationS, len(rawBytes))
 
 	if durationS >= 1.0 {
 		fmt.Println("  [SYNC] Transcribing offline audio...")
-		st.transcribeAndReport(werWavPath, "offline", "Audio Path — Offline")
-	} else {
-		detail := fmt.Sprintf("Audio decode insufficient: decoded %.1fs (need >=1.0s)", durationS)
-		st.addResult(TestResult{TestID: "offline_wer", Group: "Audio Path — Offline", Verdict: "FAIL", Detail: detail})
-		st.addResult(TestResult{TestID: "offline_keyword_match", Group: "Audio Path — Offline", Verdict: "FAIL", Detail: detail})
+		st.offlineText = transcribeWAV(werWavPath)
+		st.offlineTranscribed = true
 	}
+}
+
+func (st *NativeSystemTest) testOfflineSyncFrameCount() {
+	r := TestResult{
+		TestID: "offline_audio_sync",
+		Group:  "Audio Path — Offline",
+	}
+	if !st.offlineSyncDone {
+		r.Verdict = "FAIL"
+		r.Detail = st.offlineSyncDetail
+		if r.Detail == "" {
+			r.Detail = "Offline sync did not complete"
+		}
+		st.addResult(r)
+		return
+	}
+	r.Measured = st.offlineFrameCount
+	r.LowerLimit = 10
+	r.Units = "frames"
+	r.Detail = st.offlineSyncDetail
+	if st.offlineFrameCount < 10 {
+		r.Verdict = "FAIL"
+	} else {
+		r.Verdict = "PASS"
+	}
+	st.addResult(r)
+}
+
+func (st *NativeSystemTest) testOfflineWER() {
+	if !st.offlineTranscribed {
+		detail := fmt.Sprintf("Audio decode insufficient: decoded %.1fs (need >=1.0s)", st.offlineDecDurationS)
+		st.addResult(TestResult{TestID: "offline_wer", Group: "Audio Path — Offline", Verdict: "FAIL", Detail: detail})
+		return
+	}
+	st.reportWER("offline_wer", "Audio Path — Offline", st.offlineText, "offline")
+}
+
+func (st *NativeSystemTest) testOfflineKeywordMatch() {
+	if !st.offlineTranscribed {
+		detail := fmt.Sprintf("Audio decode insufficient: decoded %.1fs (need >=1.0s)", st.offlineDecDurationS)
+		st.addResult(TestResult{TestID: "offline_keyword_match", Group: "Audio Path — Offline", Verdict: "FAIL", Detail: detail})
+		return
+	}
+	st.reportKeywordMatch("offline_keyword_match", "Audio Path — Offline", st.offlineText, "offline")
 }
 
 func (st *NativeSystemTest) testBattery() {
@@ -1774,118 +1858,6 @@ func (st *NativeSystemTest) testBattery() {
 	r.Detail = fmt.Sprintf("Battery: %d%%", bat)
 	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
-}
-
-func (st *NativeSystemTest) transcribeAndReport(wavPath, prefix, group string) {
-	fmt.Printf("  Transcribing %s audio...\n", prefix)
-	text := transcribeWAV(wavPath)
-
-	if text == "" {
-		fi, _ := os.Stat(wavPath)
-		sizeKB := 0.0
-		if fi != nil {
-			sizeKB = float64(fi.Size()) / 1024
-		}
-		st.addResult(TestResult{
-			TestID: prefix + "_wer", Group: group, Verdict: "FAIL",
-			Detail: fmt.Sprintf("Transcription returned empty text (%.1f KB audio sent)", sizeKB),
-		})
-		st.addResult(TestResult{
-			TestID: prefix + "_keyword_match", Group: group, Verdict: "FAIL",
-			Detail: "Transcription returned empty text",
-		})
-		return
-	}
-
-	wordCount := len(strings.Fields(text))
-
-	// WER against reference transcription (transcribed from same speech WAV at test start)
-	refText := st.refText
-	if refText == "" {
-		st.addResult(TestResult{
-			TestID: prefix + "_wer", Group: group, Verdict: "FAIL",
-			Detail: fmt.Sprintf("No reference transcription (captured %d words)", wordCount),
-		})
-		st.addResult(TestResult{
-			TestID: prefix + "_keyword_match", Group: group, Verdict: "FAIL",
-			Detail: "No reference transcription for comparison",
-		})
-		return
-	}
-	wer, subs, ins, dels := computeWER(refText, text)
-	refWords := len(strings.Fields(refText))
-	hypWords := wordCount
-	werR := TestResult{
-		TestID:     prefix + "_wer",
-		Group:      group,
-		Measured:   round1(wer * 100),
-		LowerLimit: 0,
-		UpperLimit: 30,
-		Units:      "% WER",
-	}
-	// Device records for entire BLE-disconnected period (30s LED wait +
-	// 15s recording + ~15s reconnect), making absolute WER meaningless
-	// when hyp_words >> ref_words. Mark informational when ratio > 2x.
-	durationRatio := 1.0
-	durationNote := ""
-	if refWords > 0 && hypWords > refWords*2 {
-		durationRatio = float64(hypWords) / float64(refWords)
-		durationNote = fmt.Sprintf(" (%.1fx duration, WER informational)", durationRatio)
-	}
-	if durationRatio > 2 {
-		werR.Verdict = "PASS"
-	} else if wer <= 0.30 {
-		werR.Verdict = "PASS"
-	} else if wer <= 0.60 && prefix == "online" {
-		werR.Verdict = "PASS"
-		durationNote += " (marginal)"
-	} else {
-		werR.Verdict = "FAIL"
-	}
-	werR.Detail = fmt.Sprintf("Ref=%dw, Hyp=%dw, S=%d I=%d D=%d%s", refWords, hypWords, subs, ins, dels, durationNote)
-	st.addResult(werR)
-
-	// Keyword match
-	foundCount := 0
-	var matched, missed []string
-	for _, kw := range referenceKeywords {
-		if strings.Contains(strings.ToLower(text), strings.ToLower(kw)) {
-			foundCount++
-			matched = append(matched, kw)
-		} else {
-			missed = append(missed, kw)
-		}
-	}
-
-	kwR := TestResult{
-		TestID:     prefix + "_keyword_match",
-		Group:      group,
-		Verdict:    "PASS",
-		Measured:   foundCount,
-		LowerLimit: 2,
-		UpperLimit: len(referenceKeywords),
-		Units:      fmt.Sprintf("/%d keywords", len(referenceKeywords)),
-	}
-	if foundCount < 2 {
-		kwR.Verdict = "FAIL"
-	}
-	detail := fmt.Sprintf("Matched: %s", strings.Join(matched, ", "))
-	if len(missed) > 0 {
-		detail += fmt.Sprintf(" | Missed: %s", strings.Join(missed, ", "))
-	}
-	kwR.Detail = detail
-	st.addResult(kwR)
-
-	// Transcription comparison attachment (matches Python _attachments_for_result)
-	label := "Transcription Comparison"
-	if prefix == "offline" {
-		label = "Offline Transcription Comparison"
-	}
-	compText := fmt.Sprintf("Reference:\n%s\n\nCaptured:\n%s", refText, text)
-	if wer > 0 {
-		compText += fmt.Sprintf("\n\nWER: %.1f%%", wer*100)
-	}
-	st.attachText(prefix+"_keyword_match", label, compText)
 }
 
 // computeWER computes Word Error Rate using Levenshtein distance on word arrays.

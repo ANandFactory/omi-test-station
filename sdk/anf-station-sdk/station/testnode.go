@@ -159,8 +159,21 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 	if setupErr != nil {
 		nr.Verdict = "FAIL"
 		nr.Detail = fmt.Sprintf("setup failed: %v", setupErr)
+		nc.AddResult(TestResult{
+			TestID:  node.ID + "_setup",
+			Verdict: "FAIL",
+			Detail:  fmt.Sprintf("setup failed: %v", setupErr),
+		})
 	} else if node.Run != nil {
+		beforeCount := len(nc.Results)
 		node.Run(nc)
+		if len(nc.Results) == beforeCount {
+			nc.AddResult(TestResult{
+				TestID:  node.ID,
+				Verdict: "FAIL",
+				Detail:  "test step produced no result",
+			})
+		}
 		nr.Verdict = "PASS"
 	} else if len(node.Children) > 0 {
 		allSkipped := true
