@@ -61,6 +61,7 @@ func (p *acousticPhase) Run(ctx *station.RunContext) (*station.PhaseResult, erro
 
 	tree := st.buildTree()
 	nc := station.NewNodeCtx(ctx)
+	nc.PhaseName = info.Name
 	nr := station.Walk(tree, nc)
 
 	var runErr error
@@ -77,7 +78,7 @@ func (p *acousticPhase) Run(ctx *station.RunContext) (*station.PhaseResult, erro
 		Results:    nc.Results,
 		RawLines:   st.rawLines,
 		Meta:       nc.Meta,
-		GroupOrder: []string{"Setup", "Verify", "Microphone", "Audio Pipeline", "Teardown"},
+		GroupOrder: []string{"Acoustic > Setup", "Acoustic > Verify", "Acoustic > Microphone", "Acoustic > Audio Pipeline", "Acoustic > Teardown"},
 	}, runErr
 }
 

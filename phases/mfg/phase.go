@@ -173,11 +173,35 @@ func (p *mfgPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 	result := &station.PhaseResult{
 		Meta: map[string]string{},
 	}
+
+	stationTest := station.SetupResult("station_validate", "PASS",
+		fmt.Sprintf("Station %s (%s) -- %s", station.StationID, station.StationLocation, station.StationOperator), 0)
+	stationTest.Phase = "Setup"
+	stationTest.Group = "Setup > Setup"
+	result.Results = append(result.Results, stationTest)
+	result.GroupOrder = append(result.GroupOrder, "Setup > Setup")
+
 	for _, r := range runs {
-		if r.Result != nil {
-			result.Results = append(result.Results, r.Result.Results...)
+		if r.Result == nil {
+			skipped := station.TestResult{
+				TestID: r.Info.ID + "_skipped", Verdict: "SKIP",
+				Phase: r.Info.Name, Group: r.Info.Name + " > Tests",
+				Detail: r.Error.Error(),
+			}
+			result.Results = append(result.Results, skipped)
+			result.GroupOrder = append(result.GroupOrder, r.Info.Name+" > Tests")
+			continue
 		}
+		result.Results = append(result.Results, r.Result.Results...)
+		result.GroupOrder = append(result.GroupOrder, r.Result.GroupOrder...)
 	}
+
+	mergeTest := station.TeardownResult("results_merge", "PASS",
+		fmt.Sprintf("%d tests from %d phases merged", totalP+totalF+totalS, len(runs)), 0)
+	mergeTest.Phase = "Teardown"
+	mergeTest.Group = "Teardown > Teardown"
+	result.Results = append(result.Results, mergeTest)
+	result.GroupOrder = append(result.GroupOrder, "Teardown > Teardown")
 
 	var err error
 	if !allPass {

@@ -251,6 +251,7 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 
 	st := &flashGoldenState{info: info, ctx: ctx}
 	nc := station.NewNodeCtx(ctx)
+	nc.PhaseName = info.Name
 	tree := buildFlashGoldenTree(st)
 	nr := station.Walk(tree, nc)
 
@@ -261,7 +262,7 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 	result := &station.PhaseResult{
 		Results:    nc.Results,
 		Meta:       nc.Meta,
-		GroupOrder: []string{"Setup", "Tests"},
+		GroupOrder: []string{"Flash Golden > Setup", "Flash Golden > Tests"},
 	}
 
 	var err error

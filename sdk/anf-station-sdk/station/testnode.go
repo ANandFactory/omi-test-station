@@ -55,6 +55,7 @@ type NodeCtx struct {
 	Artifacts    []string
 	RunDir       string
 	StopOnFail   bool
+	PhaseName    string
 	failed       bool
 	currentGroup string
 }
@@ -101,7 +102,14 @@ func NewNodeCtx(rc *RunContext) *NodeCtx {
 }
 
 // AddResult appends a test result to the context.
+// When PhaseName is set, the group is auto-prefixed as "PhaseName > Group".
 func (nc *NodeCtx) AddResult(r TestResult) {
+	if nc.PhaseName != "" && r.Group != "" && !strings.HasPrefix(r.Group, nc.PhaseName+" > ") {
+		r.Group = nc.PhaseName + " > " + r.Group
+	}
+	if r.Phase == "" && nc.PhaseName != "" {
+		r.Phase = nc.PhaseName
+	}
 	nc.Results = append(nc.Results, r)
 	if r.Verdict == "FAIL" || (r.Verdict == "SKIP" && !r.Optional) {
 		nc.failed = true
@@ -255,6 +263,16 @@ func PrintTree(node *TestNode, indent int) {
 	fmt.Printf("%s%s %s — %s%s%s\n", prefix, kind, node.ID, node.Name, tag, caps)
 	for _, child := range node.Children {
 		PrintTree(child, indent+1)
+	}
+}
+
+// PrefixGroup prepends "phaseName > " to a TestResult's Group field.
+func PrefixGroup(r *TestResult, phaseName string) {
+	if r.Phase == "" {
+		r.Phase = phaseName
+	}
+	if r.Group != "" && !strings.HasPrefix(r.Group, phaseName+" > ") {
+		r.Group = phaseName + " > " + r.Group
 	}
 }
 

@@ -60,6 +60,7 @@ func (p *fctPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 
 	tree := st.buildTree()
 	nc := station.NewNodeCtx(ctx)
+	nc.PhaseName = info.Name
 	nr := station.Walk(tree, nc)
 
 	var runErr error
@@ -226,10 +227,10 @@ func (p *fctPhase) Doctor() {
 
 func groupOrder() []string {
 	return []string{
-		"Setup",
-		"SPI NOR Flash", "SD Card", "IMU Sensor", "Microphone",
-		"Battery", "BLE Radio", "WiFi Radio", "Peripherals",
-		"Teardown",
+		"FCT > Setup",
+		"FCT > SPI NOR Flash", "FCT > SD Card", "FCT > IMU Sensor", "FCT > Microphone",
+		"FCT > Battery", "FCT > BLE Radio", "FCT > WiFi Radio", "FCT > Peripherals",
+		"FCT > Teardown",
 	}
 }
 

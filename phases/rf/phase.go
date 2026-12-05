@@ -57,6 +57,7 @@ func (p *rfPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 
 	tree := st.buildTree()
 	nc := station.NewNodeCtx(ctx)
+	nc.PhaseName = info.Name
 	nr := station.Walk(tree, nc)
 
 	var runErr error
@@ -73,7 +74,7 @@ func (p *rfPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 		Results:    nc.Results,
 		RawLines:   st.rawLines,
 		Meta:       nc.Meta,
-		GroupOrder: []string{"Setup", "Verify", "BLE Radio", "Teardown"},
+		GroupOrder: []string{"RF > Setup", "RF > Verify", "RF > BLE Radio", "RF > Teardown"},
 	}, runErr
 }
 

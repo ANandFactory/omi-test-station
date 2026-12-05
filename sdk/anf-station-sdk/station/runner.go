@@ -482,9 +482,11 @@ func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, 
 		}
 
 		for _, t := range r.Result.Results {
-			t.Phase = r.Info.Name
+			if t.Phase == "" {
+				t.Phase = r.Info.Name
+			}
 			if t.Group == "" {
-				t.Group = "Tests"
+				t.Group = r.Info.Name + " > Tests"
 			}
 			if !seen[t.Group] {
 				groups = append(groups, t.Group)
@@ -498,13 +500,18 @@ func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, 
 			case "SKIP":
 				totalS++
 			}
-			t.Group = r.Info.Name + " > " + t.Group
 			allTests = append(allTests, t)
 		}
-		phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: r.Info.Name, Groups: groups})
-		for _, g := range groups {
-			groupOrder = append(groupOrder, r.Info.Name+" > "+g)
+		bareGroups := make([]string, len(groups))
+		for i, g := range groups {
+			if parts := strings.SplitN(g, " > ", 2); len(parts) == 2 {
+				bareGroups[i] = parts[1]
+			} else {
+				bareGroups[i] = g
+			}
 		}
+		phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: r.Info.Name, Groups: bareGroups})
+		groupOrder = append(groupOrder, groups...)
 
 		if r.Result != nil && ctx != nil {
 			if AppHash != "" {

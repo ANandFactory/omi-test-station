@@ -1027,6 +1027,7 @@ func (p *powerProfilePhase) Run(ctx *station.RunContext) (*station.PhaseResult, 
 	ctx.ContinueOnFail = true
 	st := &ppState{ctx: ctx}
 	nc := station.NewNodeCtx(ctx)
+	nc.PhaseName = info.Name
 	tree := buildTree(st)
 	nr := station.Walk(tree, nc)
 
@@ -1037,7 +1038,7 @@ func (p *powerProfilePhase) Run(ctx *station.RunContext) (*station.PhaseResult, 
 	result := &station.PhaseResult{
 		Results:    nc.Results,
 		Meta:       nc.Meta,
-		GroupOrder: []string{"Setup", "Power Profile"},
+		GroupOrder: []string{"Power Profile > Setup", "Power Profile > Power Profile", "Power Profile > Battery Life"},
 	}
 
 	var err error

@@ -33,7 +33,7 @@ func (p *provisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult, err
 	info := p.Info()
 	result := &station.PhaseResult{
 		Meta:       map[string]string{},
-		GroupOrder: []string{"Tests"},
+		GroupOrder: []string{"Provision > Tests"},
 	}
 
 	ctx.DetectProbeIfNeeded()
@@ -44,6 +44,7 @@ func (p *provisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult, err
 	ctx.PrintHeader(info.Name, info.FullName)
 
 	nc := station.NewNodeCtx(ctx)
+	nc.PhaseName = info.Name
 	st := &provisionState{ctx: ctx}
 	tree := buildProvisionTree(st)
 	nr := station.Walk(tree, nc)

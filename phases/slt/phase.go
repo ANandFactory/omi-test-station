@@ -62,6 +62,7 @@ func (p *sltPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 
 	tree := st.buildTree()
 	nc := station.NewNodeCtx(ctx)
+	nc.PhaseName = info.Name
 	nr := station.Walk(tree, nc)
 
 	var runErr error
@@ -78,7 +79,7 @@ func (p *sltPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 		Results:    nc.Results,
 		RawLines:   st.rawLines,
 		Meta:       nc.Meta,
-		GroupOrder: []string{"Setup", "Verify", "Audio Path", "Teardown"},
+		GroupOrder: []string{"SLT > Setup", "SLT > Verify", "SLT > Audio Path", "SLT > Teardown"},
 	}, runErr
 }
 
