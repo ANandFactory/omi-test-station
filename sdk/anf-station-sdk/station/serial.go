@@ -3,9 +3,7 @@ package station
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -67,12 +65,6 @@ func listWindowsCOM() ([]string, error) {
 }
 
 func AutoDetectUART() (string, error) {
-	if runtime.GOOS == "windows" {
-		if port := detectWindowsJLinkUART(); port != "" {
-			return port, nil
-		}
-	}
-
 	ports, err := ListSerialPorts()
 	if err != nil {
 		return "", err
@@ -94,21 +86,4 @@ func AutoDetectUART() (string, error) {
 	}
 
 	return "", fmt.Errorf("no serial ports found — is the USB cable connected?")
-}
-
-var comPortRe = regexp.MustCompile(`\(COM(\d+)\)`)
-
-func detectWindowsJLinkUART() string {
-	out, err := exec.Command("powershell", "-NoProfile", "-Command",
-		`Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match 'COM\d' -and $_.DeviceID -match 'VID_1366' } | Select-Object -ExpandProperty Name`).Output()
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		line = strings.TrimSpace(line)
-		if m := comPortRe.FindStringSubmatch(line); len(m) > 1 {
-			return "COM" + m[1]
-		}
-	}
-	return ""
 }

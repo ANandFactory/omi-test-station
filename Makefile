@@ -856,23 +856,23 @@ _deploy-download:
 		&& echo "  Saved: $(ANF_DL_DIR)/$(PROGRAM)-$(TARGET_OS).zip"
 
 # Extracts binary to a fresh temp dir and runs standalone — same as a manufacturer.
-# Binary is fully self-contained: ldflags for identity/tokens, auto-detect for instruments.
+# Instruments are passed via env vars from local config.yaml, not via OMI_CONFIG.
 _deploy-run:
 	@ORIG="$$(pwd)"; \
 	ZIP="$$ORIG/$(ANF_DL_DIR)/$(PROGRAM)-$(TARGET_OS).zip"; \
 	test -f "$$ZIP" || { echo "No build. Run: make platform-anf-download PROGRAM=$(PROGRAM)"; exit 1; }; \
 	DIR=$$(mktemp -d /tmp/anf-deploy-run.XXXXXX); \
 	echo "=== Manufacturer simulation ==="; \
-	echo "  Temp dir: $$DIR (clean — no config.yaml, no env vars)"; \
+	echo "  Temp dir: $$DIR (clean — no config.yaml)"; \
 	unzip -qo "$$ZIP" -d "$$DIR"; \
 	BIN=$$(find "$$DIR" -type f \( -name "omi-$(PROGRAM)*" -o -name "omi-mfg*" \) | head -1); \
 	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; rm -rf "$$DIR"; exit 1; }; \
 	chmod +x "$$BIN"; \
 	echo "  Binary:  $$(basename $$BIN)"; \
-	echo "  Standalone: instruments auto-detected, config via ldflags"; \
+	echo "  Config via --config $$ORIG/config.yaml"; \
 	echo ""; \
 	( cd "$$(dirname $$BIN)" && \
-		"./$$(basename $$BIN)" run ); \
+		"./$$(basename $$BIN)" run --config "$$ORIG/config.yaml" ); \
 	_rc=$$?; \
 	mkdir -p "$$ORIG/runs"; \
 	cp -r "$$DIR"/*/runs/* "$$ORIG/runs/" 2>/dev/null || true; \
