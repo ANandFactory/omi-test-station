@@ -69,7 +69,6 @@ func OnlineAudioNode(st *NativeSystemTest) *TestNode {
 		ID:   "online_audio",
 		Name: "Audio Path — Online",
 		Tag:  "audio_online",
-		ContinueOnFail: true,
 		Setup: func(nc *NodeCtx) error {
 			return st.captureOnlineAudio()
 		},
@@ -106,7 +105,6 @@ func OfflineAudioSyncNode(st *NativeSystemTest) *TestNode {
 	return &TestNode{
 		ID:   "offline_audio_sync_group",
 		Name: "Offline Audio Sync",
-		ContinueOnFail: true,
 		Setup: func(nc *NodeCtx) error {
 			st.testOfflineAudioSync()
 			return nil

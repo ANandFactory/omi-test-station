@@ -40,11 +40,10 @@ type TestNode struct {
 
 	Requires []Capability
 
-	Setup          func(*NodeCtx) error
-	Run            func(*NodeCtx) // leaf execution — adds results to NodeCtx
-	Teardown       func(*NodeCtx) // always runs, even after failure
-	Children       []*TestNode
-	ContinueOnFail bool // when true, all children run even if one fails
+	Setup    func(*NodeCtx) error
+	Run      func(*NodeCtx) // leaf execution — adds results to NodeCtx
+	Teardown func(*NodeCtx) // always runs, even after failure
+	Children []*TestNode
 }
 
 // NodeCtx is the execution context passed through the tree walk.
@@ -55,7 +54,6 @@ type NodeCtx struct {
 	Meta         map[string]string
 	Artifacts    []string
 	RunDir       string
-	StopOnFail   bool
 	PhaseName    string
 	failed       bool
 	currentGroup string
@@ -93,12 +91,11 @@ func NewNodeCtx(rc *RunContext) *NodeCtx {
 	}
 
 	return &NodeCtx{
-		RunCtx:     rc,
-		Caps:       caps,
-		Results:    nil,
-		Meta:       map[string]string{},
-		RunDir:     rc.RunDir,
-		StopOnFail: !rc.ContinueOnFail,
+		RunCtx:  rc,
+		Caps:    caps,
+		Results: nil,
+		Meta:    map[string]string{},
+		RunDir:  rc.RunDir,
 	}
 }
 
@@ -185,9 +182,6 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 			}
 			if cr.Verdict != "SKIP" {
 				allSkipped = false
-			}
-			if nc.StopOnFail && nc.failed && !node.ContinueOnFail {
-				break
 			}
 		}
 		if nr.Verdict == "" {
