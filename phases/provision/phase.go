@@ -120,6 +120,11 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 				Name: "Validate Board Rev",
 				Run: func(nc *station.NodeCtx) {
 					if station.BoardRev == "" || st.existingBoardRev == "" {
+						nc.AddResult(station.TestResult{
+							TestID: "validate_board_rev", Verdict: "SKIP", Group: "Tests",
+							Detail:   "no board rev to validate (fresh device or not configured)",
+							Optional: true,
+						})
 						return
 					}
 					if st.existingBoardRev != station.BoardRev {
@@ -184,6 +189,10 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 					}
 					st.prog.Reset()
 					time.Sleep(1 * time.Second)
+					nc.AddResult(station.TestResult{
+						TestID: "disable_approtect", Verdict: "PASS", Group: "Tests",
+						Detail: "APPROTECT + SECUREAPPROTECT disabled",
+					})
 				},
 			},
 
@@ -411,6 +420,11 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 							nc.Meta["board_rev"] = st.existingBoardRev
 							fmt.Printf("  Board Rev: %s (from UICR)\n", st.existingBoardRev)
 						}
+						nc.AddResult(station.TestResult{
+							TestID: "write_board_rev", Verdict: "SKIP", Group: "Tests",
+							Detail:   "board rev not configured — nothing to write",
+							Optional: true,
+						})
 						return
 					}
 
