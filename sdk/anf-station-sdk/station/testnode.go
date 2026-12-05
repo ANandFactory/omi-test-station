@@ -176,6 +176,10 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 	} else if len(node.Children) > 0 {
 		allSkipped := true
 		for _, child := range node.Children {
+			if nc.failed {
+				skipNode(child, nc, "skipped: device already failed")
+				continue
+			}
 			cr := Walk(child, nc)
 			if cr.Verdict == "FAIL" {
 				nr.Verdict = "FAIL"
@@ -203,6 +207,22 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 	nr.Duration = time.Since(t0)
 	nr.Results = nc.Results
 	return nr
+}
+
+// skipNode emits SKIP results for a node and all its leaf descendants.
+func skipNode(node *TestNode, nc *NodeCtx, detail string) {
+	if node.Run != nil {
+		nc.AddResult(TestResult{
+			TestID:   node.ID,
+			Verdict:  "SKIP",
+			Detail:   detail,
+			Optional: true,
+		})
+		return
+	}
+	for _, child := range node.Children {
+		skipNode(child, nc, detail)
+	}
 }
 
 func canRun(node *TestNode, nc *NodeCtx) bool {
