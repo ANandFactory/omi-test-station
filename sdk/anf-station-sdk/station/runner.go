@@ -310,6 +310,16 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		Subunits:       BuildSubunits(hwIDs),
 		Meta:           MergeMeta(result.Meta, BuildMachineMeta(machineInfo, ctx.Instruments.Describe())),
 	}
+
+	{
+		prog := ActiveProgram()
+		logName := "run_log.txt"
+		if prog.Stage != "" {
+			logName = prog.Stage + "_log.txt"
+		}
+		manifest.LogFile = logName
+	}
+
 	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
 	os.WriteFile(filepath.Join(ctx.RunDir, "manifest.json"), manifestJSON, 0644)
 
