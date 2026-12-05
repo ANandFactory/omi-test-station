@@ -896,10 +896,24 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 		st.addResult(actR)
 	}
 
-	// Transcribe — skip when audio activity is too low for meaningful WER
+	// Transcribe — FAIL when audio decode failed (e.g. missing libopus)
 	if decResult != nil && decResult.DurationS >= 3.0 && wtResult != nil && wtResult.AudioPct >= 20 {
 		fmt.Println("  Transcribing online audio...")
 		st.transcribeAndReport(compactPath, "online", "Audio Path — Online")
+	} else {
+		detail := "Audio decode insufficient:"
+		if decResult == nil {
+			detail += " decode failed (nil result)"
+		} else if decResult.DurationS < 3.0 {
+			detail += fmt.Sprintf(" decoded %.1fs (need >=3.0s)", decResult.DurationS)
+		}
+		if wtResult == nil {
+			detail += ", no walltime result"
+		} else if wtResult.AudioPct < 20 {
+			detail += fmt.Sprintf(", audio activity %.0f%% (need >=20%%)", wtResult.AudioPct)
+		}
+		st.addResult(TestResult{TestID: "online_wer", Group: "Audio Path — Online", Verdict: "FAIL", Detail: detail})
+		st.addResult(TestResult{TestID: "online_keyword_match", Group: "Audio Path — Online", Verdict: "FAIL", Detail: detail})
 	}
 }
 
@@ -1042,6 +1056,15 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 	if decResult != nil && decResult.DurationS >= 1.0 {
 		fmt.Println("  Transcribing online audio...")
 		st.transcribeAndReport(compactPath, "online", "Audio Path — Online")
+	} else {
+		detail := "Audio decode insufficient:"
+		if decResult == nil {
+			detail += " decode failed (nil result)"
+		} else {
+			detail += fmt.Sprintf(" decoded %.1fs (need >=1.0s)", decResult.DurationS)
+		}
+		st.addResult(TestResult{TestID: "online_wer", Group: "Audio Path — Online", Verdict: "FAIL", Detail: detail})
+		st.addResult(TestResult{TestID: "online_keyword_match", Group: "Audio Path — Online", Verdict: "FAIL", Detail: detail})
 	}
 }
 
@@ -1701,6 +1724,10 @@ func (st *NativeSystemTest) finishOfflineSync(t0 time.Time, r TestResult, rawByt
 	if durationS >= 1.0 {
 		fmt.Println("  [SYNC] Transcribing offline audio...")
 		st.transcribeAndReport(werWavPath, "offline", "Audio Path — Offline")
+	} else {
+		detail := fmt.Sprintf("Audio decode insufficient: decoded %.1fs (need >=1.0s)", durationS)
+		st.addResult(TestResult{TestID: "offline_wer", Group: "Audio Path — Offline", Verdict: "FAIL", Detail: detail})
+		st.addResult(TestResult{TestID: "offline_keyword_match", Group: "Audio Path — Offline", Verdict: "FAIL", Detail: detail})
 	}
 }
 
