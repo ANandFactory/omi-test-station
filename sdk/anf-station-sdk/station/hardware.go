@@ -311,6 +311,7 @@ type RunManifest struct {
 	ElapsedS       float64           `json:"elapsed_s"`
 	Gates          map[string]Gate   `json:"gates"`
 	ResultsFile    string            `json:"results_file,omitempty"`
+	LogFile        string            `json:"log_file,omitempty"`
 	FirmwareHashes map[string]string `json:"firmware_hashes,omitempty"`
 	Subunits       []Subunit         `json:"subunits,omitempty"`
 	Meta           map[string]string `json:"meta,omitempty"`

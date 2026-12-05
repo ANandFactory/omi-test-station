@@ -254,6 +254,20 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		elapsed += float64(r.DurationMs) / 1000.0
 	}
 
+	logFile := ""
+	if !ctx.Pipeline {
+		logData := StopLogCapture()
+		if len(logData) > 0 && ctx.RunDir != "" {
+			prog := ActiveProgram()
+			logName := "run_log.txt"
+			if prog.Stage != "" {
+				logName = prog.Stage + "_log.txt"
+			}
+			logFile = logName
+			os.WriteFile(filepath.Join(ctx.RunDir, logName), logData, 0644)
+		}
+	}
+
 	manifest := RunManifest{
 		RunID:          ctx.RunID,
 		Timestamp:      time.Now().UTC().Format(time.RFC3339),
@@ -284,6 +298,7 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		Total:          summary.Total,
 		ElapsedS:       elapsed,
 		ResultsFile:    resultsFile,
+		LogFile:        logFile,
 		Gates:          map[string]Gate{info.Stage: {Verdict: summary.Verdict}},
 		FirmwareHashes: BuildFirmwareHashes(),
 		Subunits:       BuildSubunits(hwIDs),
@@ -317,17 +332,9 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		return
 	}
 
-	logData := StopLogCapture()
-
 	logPath := ""
-	if len(logData) > 0 && ctx.RunDir != "" {
-		prog := ActiveProgram()
-		logName := "run_log.txt"
-		if prog.Stage != "" {
-			logName = prog.Stage + "_log.txt"
-		}
-		logPath = filepath.Join(ctx.RunDir, logName)
-		os.WriteFile(logPath, logData, 0644)
+	if logFile != "" {
+		logPath = filepath.Join(ctx.RunDir, logFile)
 	}
 
 	if !ctx.NoUpload && Platform() != nil && ANFPublicKey != "" {
@@ -555,6 +562,15 @@ func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, 
 		pipeHWIDs.BoardRev = BoardRev
 	}
 
+	logData := StopLogCapture()
+	logFile := ""
+	logPath := ""
+	if len(logData) > 0 {
+		logFile = "manufacturing_log.txt"
+		logPath = filepath.Join(runDir, logFile)
+		os.WriteFile(logPath, logData, 0644)
+	}
+
 	manifest := RunManifest{
 		RunID:          runName,
 		Timestamp:      now.Format(time.RFC3339),
@@ -584,6 +600,7 @@ func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, 
 		Total:          totalP + totalF + totalS,
 		ElapsedS:       elapsed.Seconds(),
 		ResultsFile:    "manufacturing_results.json",
+		LogFile:        logFile,
 		Gates:          gates,
 		FirmwareHashes: allFWHashes,
 		Subunits:       BuildSubunits(pipeHWIDs),
@@ -599,13 +616,6 @@ func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, 
 	}
 
 	GenerateANFReport(runDir)
-
-	logData := StopLogCapture()
-	logPath := ""
-	if len(logData) > 0 {
-		logPath = filepath.Join(runDir, "manufacturing_log.txt")
-		os.WriteFile(logPath, logData, 0644)
-	}
 
 	if Platform() != nil && ANFPublicKey != "" {
 		fmt.Println("\n  Encrypting and uploading to platform...")

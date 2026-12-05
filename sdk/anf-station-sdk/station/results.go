@@ -396,6 +396,19 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
 		return
 	}
 
+	logFile := ""
+	logPath := ""
+	logData := GetCapturedLog()
+	if len(logData) > 0 {
+		logName := "run_log.txt"
+		if prog.Stage != "" {
+			logName = prog.Stage + "_log.txt"
+		}
+		logFile = logName
+		logPath = filepath.Join(runDir, logName)
+		os.WriteFile(logPath, logData, 0644)
+	}
+
 	manifest := RunManifest{
 		RunID:       runName,
 		Timestamp:   now.Format(time.RFC3339),
@@ -411,23 +424,13 @@ func ReportErrorRun(errMsg string, dutID, board, outputDir string) {
 		Location:    StationLocation,
 		Overall:     "ERROR",
 		ErrorDetail: errMsg,
+		LogFile:     logFile,
 	}
 
 	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
 	if err := os.WriteFile(filepath.Join(runDir, "manifest.json"), manifestJSON, 0644); err != nil {
 		fmt.Fprintf(os.Stderr, "error-report: write manifest: %v\n", err)
 		return
-	}
-
-	logPath := ""
-	logData := GetCapturedLog()
-	if len(logData) > 0 {
-		logName := "run_log.txt"
-		if prog.Stage != "" {
-			logName = prog.Stage + "_log.txt"
-		}
-		logPath = filepath.Join(runDir, logName)
-		os.WriteFile(logPath, logData, 0644)
 	}
 
 	fmt.Printf("\nUploading error report to platform...\n")
