@@ -894,6 +894,11 @@ func (st *NativeSystemTest) testBLEAudioStream() {
 			actR.Verdict = "FAIL"
 		}
 		st.addResult(actR)
+	} else {
+		st.addResult(TestResult{
+			TestID: "online_audio_activity", Group: "Audio Path — Online", Verdict: "FAIL",
+			Detail: "Walltime decode failed (missing libopus or no audio data)",
+		})
 	}
 
 	// Transcribe — FAIL when audio decode failed (e.g. missing libopus)
@@ -1051,6 +1056,11 @@ func (st *NativeSystemTest) testBLEAudioStreamBleak(t0 time.Time, r TestResult, 
 			actR.Verdict = "FAIL"
 		}
 		st.addResult(actR)
+	} else {
+		st.addResult(TestResult{
+			TestID: "online_audio_activity", Group: "Audio Path — Online", Verdict: "FAIL",
+			Detail: "Walltime decode failed (missing libopus or no audio data)",
+		})
 	}
 
 	if decResult != nil && decResult.DurationS >= 1.0 {
@@ -2344,6 +2354,11 @@ func RunNativeOTATest(ctx *RunContext, workspace string, baseVersion string, dev
 			UpperLimit: 999,
 			Comparator: "GELE",
 			DurationMs: 0,
+		})
+	} else {
+		addResult(TestResult{
+			TestID: "ota_upload_throughput_" + versionSuffix, Verdict: "FAIL",
+			Detail: "OTA upload elapsed 0s — cannot compute throughput",
 		})
 	}
 
