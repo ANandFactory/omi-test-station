@@ -705,9 +705,9 @@ programs-sync:
 	@echo "=== Syncing build configs to platform ==="
 	@_sync() { \
 		_pid=$$1; _cmd=$$2; \
-		_ver=$$($(HOME)/bin/anandfactory programs get "$$_pid" 2>/dev/null \
+		_ver=$$($(ANF_CLI) programs get "$$_pid" 2>/dev/null \
 			| python3 -Ic "import sys,json; print(json.load(sys.stdin).get('config_version',0))" 2>/dev/null); \
-		$(HOME)/bin/anandfactory programs update "$$_pid" \
+		$(ANF_CLI) programs update "$$_pid" \
 			"repo_url=$(ANF_REPO)" "repo_ref=$(ANF_REF)" "build_cmd=$$_cmd" \
 			"if_match=$$_ver" 2>&1; \
 		if [ $$? -ne 0 ]; then \
@@ -737,7 +737,7 @@ programs-sync:
 #  Deploy internals — called by `make deploy`, not directly
 # ============================================================================
 
-ANF_CLI       := $(HOME)/bin/anandfactory
+ANF_CLI       := $(subst \,/,$(HOME))/bin/anandfactory
 ANF_REPO      := claude@100.125.36.102:/home/claude/git/omi-test-station.git
 ANF_REF       := main
 ANF_VPS_BARE  := /home/claude/git/omi-test-station.git
