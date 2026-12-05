@@ -102,8 +102,12 @@ func NewNodeCtx(rc *RunContext) *NodeCtx {
 }
 
 // AddResult appends a test result to the context.
+// Empty Group is filled from currentGroup (set by tagged parent nodes).
 // When PhaseName is set, the group is auto-prefixed as "PhaseName > Group".
 func (nc *NodeCtx) AddResult(r TestResult) {
+	if r.Group == "" && nc.currentGroup != "" {
+		r.Group = nc.currentGroup
+	}
 	if nc.PhaseName != "" && r.Group != "" && !strings.HasPrefix(r.Group, nc.PhaseName+" > ") {
 		r.Group = nc.PhaseName + " > " + r.Group
 	}

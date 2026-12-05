@@ -72,6 +72,11 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 				},
 			},
 			{
+				ID:   "tests",
+				Name: "Tests",
+				Tag:  "tests",
+				Children: []*station.TestNode{
+			{
 				ID:   "golden_manifest",
 				Name: "Golden Manifest",
 				Run: func(nc *station.NodeCtx) {
@@ -237,6 +242,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					nc.AddResult(gate)
 				},
 			},
+			}},
 		},
 	}
 }
