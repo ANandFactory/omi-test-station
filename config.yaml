@@ -3,7 +3,7 @@
 # Station-first schema: local objects first, platform references inline.
 # Naming: `id` = this object's platform UUID, `_id` suffix = reference to another object.
 #
-# Priority: ldflags < config.yaml < env vars < CLI flags
+# Priority: config.yaml < CLI flags < ldflags (highest)
 
 station:
   name: MAX-WIN

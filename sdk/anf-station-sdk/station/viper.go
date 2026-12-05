@@ -48,7 +48,7 @@ type ProgramEntry struct {
 	Version string `mapstructure:"version" yaml:"version"`
 }
 
-// PlatformSection holds build-time-only platform values (ldflags/env, not in config.yaml).
+// PlatformSection holds build-time-only platform values (ldflags, not in config.yaml).
 type PlatformSection struct {
 	Mode      string `mapstructure:"mode"       yaml:"mode,omitempty"`
 	BaseURL   string `mapstructure:"base_url"   yaml:"base_url,omitempty"`
@@ -102,7 +102,6 @@ func InitViper() {
 	}
 	viperInitialized = true
 
-	prefix := productEnvPrefix()
 	configEnv := productConfigEnvVar()
 
 	viper.SetDefault("run.timeout", 120)
@@ -113,27 +112,27 @@ func InitViper() {
 	viper.SetDefault("instruments.baud", 230400)
 	viper.SetDefault("platform.base_url", "https://platform.anandfactory.com")
 
-	setNonEmpty("station.name", StationID)
-	setNonEmpty("station.id", ANFStationUUID)
-	setNonEmpty("station.location", StationLocation)
-	setNonEmpty("station.operator", StationOperator)
-	setNonEmpty("station.board_revision", BoardRev)
-	setNonEmpty("station.token", ANFToken)
-	setNonEmpty("station.product_id", ANFProductID)
-	setNonEmpty("station.revision_id", ANFRevisionID)
-	setNonEmpty("station.stt_service_id", ANFSTTProvider)
-	setNonEmpty("station.vision_service_id", ANFVisionProvider)
-	setNonEmpty("build.git_sha", GitSHA)
-	setNonEmpty("build.app_hash", AppHash)
-	setNonEmpty("build.net_hash", NetHash)
-	setNonEmpty("build.version", Version)
-	setNonEmpty("build.companion_version", CompanionVersion)
-	setNonEmpty("platform.mode", BuildMode)
-	setNonEmpty("platform.base_url", ANFBaseURL)
-	setNonEmpty("platform.program_id", ANFProgramID)
-	setNonEmpty("platform.public_key", ANFPublicKey)
+	// ldflags — highest priority: platform-baked values cannot be overridden.
+	setLdflag("station.name", StationID)
+	setLdflag("station.id", ANFStationUUID)
+	setLdflag("station.location", StationLocation)
+	setLdflag("station.operator", StationOperator)
+	setLdflag("station.board_revision", BoardRev)
+	setLdflag("station.token", ANFToken)
+	setLdflag("station.product_id", ANFProductID)
+	setLdflag("station.revision_id", ANFRevisionID)
+	setLdflag("station.stt_service_id", ANFSTTProvider)
+	setLdflag("station.vision_service_id", ANFVisionProvider)
+	setLdflag("build.git_sha", GitSHA)
+	setLdflag("build.app_hash", AppHash)
+	setLdflag("build.net_hash", NetHash)
+	setLdflag("build.version", Version)
+	setLdflag("build.companion_version", CompanionVersion)
+	setLdflag("platform.mode", BuildMode)
+	setLdflag("platform.base_url", ANFBaseURL)
+	setLdflag("platform.program_id", ANFProgramID)
+	setLdflag("platform.public_key", ANFPublicKey)
 
-	// Config: $OMI_CONFIG or ./config.yaml — single file, everything in one place.
 	loadedConfig = ""
 	configPath := "config.yaml"
 	if p := os.Getenv(configEnv); p != "" {
@@ -149,44 +148,12 @@ func InitViper() {
 	}
 	configSearchPaths = []string{configPath}
 
-	viper.SetEnvPrefix(prefix)
-	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	viper.AutomaticEnv()
-
-	viper.BindEnv("station.name", prefix+"_STATION_ID")
-	viper.BindEnv("station.id", "ANF_STATION_ID")
-	viper.BindEnv("station.location", prefix+"_STATION_LOCATION")
-	viper.BindEnv("station.operator", prefix+"_OPERATOR")
-	viper.BindEnv("station.board_revision", "BOARD_REV")
-	viper.BindEnv("station.token", "ANF_TOKEN")
-	viper.BindEnv("station.product_id", "ANF_PRODUCT_ID")
-	viper.BindEnv("station.revision_id", "ANF_REVISION_ID")
-	viper.BindEnv("station.stt_service_id", "ANF_STT_PROVIDER")
-	viper.BindEnv("station.vision_service_id", "ANF_VISION_PROVIDER")
-	viper.BindEnv("instruments.programmer", prefix+"_PROGRAMMER")
-	viper.BindEnv("instruments.ble", prefix+"_BLE")
-	viper.BindEnv("instruments.camera", prefix+"_CAMERA")
-	viper.BindEnv("instruments.speaker", prefix+"_SPEAKER")
-	viper.BindEnv("instruments.phone", prefix+"_PHONE")
-	viper.BindEnv("instruments.uart", prefix+"_UART_PORT")
-	viper.BindEnv("instruments.baud", prefix+"_UART_BAUD")
-	viper.BindEnv("calibration.camera_crop", prefix+"_CAMERA_CROP")
-	viper.BindEnv("run.timeout", prefix+"_TIMEOUT")
-	viper.BindEnv("run.dut_id", prefix+"_DUT_ID")
-	viper.BindEnv("run.output", prefix+"_OUTPUT")
-	viper.BindEnv("run.no_flash", prefix+"_NO_FLASH")
-	viper.BindEnv("run.verbose", prefix+"_VERBOSE")
-	viper.BindEnv("platform.mode", "BUILD_MODE")
-	viper.BindEnv("platform.base_url", "ANF_BASE_URL")
-	viper.BindEnv("platform.program_id", "ANF_PROGRAM_ID")
-	viper.BindEnv("platform.public_key", "ANF_PUBLIC_KEY")
-
 	SyncVarsFromViper()
 }
 
-func setNonEmpty(key, val string) {
+func setLdflag(key, val string) {
 	if val != "" {
-		viper.SetDefault(key, val)
+		viper.Set(key, val)
 	}
 }
 
@@ -256,9 +223,6 @@ func ConfigToRunContext(fs *pflag.FlagSet) *RunContext {
 
 	if ctx.Instruments.UART != nil {
 		ctx.UARTPort = ctx.Instruments.UART.Port()
-	}
-	if p := os.Getenv(productEnvPrefix() + "_UART_PORT"); p != "" {
-		ctx.UARTPort = p
 	}
 
 	if only, _ := fs.GetString("only"); only != "" {

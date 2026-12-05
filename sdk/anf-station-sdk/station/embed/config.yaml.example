@@ -2,7 +2,7 @@
 #
 # Single file: ./config.yaml (or $OMI_CONFIG override).
 # Naming: `id` = this object's platform UUID, `_id` suffix = reference to another object.
-# Priority: ldflags < config.yaml < env vars < CLI flags
+# Priority: config.yaml < CLI flags < ldflags (highest)
 
 # --- Station identity ---
 station:

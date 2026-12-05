@@ -14,9 +14,7 @@ func init() {
 		Name:         "My Product",
 		PartNumber:   "MY-PROD-NRF5340",
 		ShortName:    "MyProd",
-		EnvPrefix:    "MY",
 		ConfigEnvVar: "MY_CONFIG",
-		ConfigDir:    "my-test-station",
 	})
 }
 

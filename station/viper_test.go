@@ -156,11 +156,13 @@ calibration:
 	}
 }
 
-func TestEnvOverridesYAML(t *testing.T) {
+func TestLdflagsOverrideYAML(t *testing.T) {
 	sv := saveVars()
 	defer restoreVars(sv)
 	resetViper()
 	defer resetViper()
+
+	StationID = "FROM-LDFLAG"
 
 	dir := t.TempDir()
 	yamlContent := `
@@ -173,20 +175,17 @@ station:
 	os.Chdir(dir)
 	defer os.Chdir(origDir)
 
-	os.Setenv("OMI_STATION_ID", "FROM-ENV")
-	defer os.Unsetenv("OMI_STATION_ID")
-
 	initViperAndSync()
 
-	if v := viper.GetString("station.name"); v != "FROM-ENV" {
-		t.Errorf("station.name = %q, want %q (env should override YAML)", v, "FROM-ENV")
+	if v := viper.GetString("station.name"); v != "FROM-LDFLAG" {
+		t.Errorf("station.name = %q, want %q (ldflags should override YAML)", v, "FROM-LDFLAG")
 	}
-	if StationID != "FROM-ENV" {
-		t.Errorf("StationID = %q, want %q", StationID, "FROM-ENV")
+	if StationID != "FROM-LDFLAG" {
+		t.Errorf("StationID = %q, want %q", StationID, "FROM-LDFLAG")
 	}
 }
 
-func TestCLIOverridesEnv(t *testing.T) {
+func TestCLIOverridesYAML(t *testing.T) {
 	sv := saveVars()
 	defer restoreVars(sv)
 	resetViper()
@@ -197,9 +196,6 @@ func TestCLIOverridesEnv(t *testing.T) {
 	os.Chdir(dir)
 	defer os.Chdir(origDir)
 
-	os.Setenv("OMI_TIMEOUT", "60")
-	defer os.Unsetenv("OMI_TIMEOUT")
-
 	initViperAndSync()
 
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
@@ -209,7 +205,7 @@ func TestCLIOverridesEnv(t *testing.T) {
 	viper.BindPFlag("run.timeout", fs.Lookup("timeout"))
 
 	if v := viper.GetInt("run.timeout"); v != 30 {
-		t.Errorf("timeout = %d, want 30 (CLI should override env)", v)
+		t.Errorf("timeout = %d, want 30 (CLI should override default)", v)
 	}
 }
 
@@ -239,7 +235,7 @@ func TestNoConfigFileUsesDefaults(t *testing.T) {
 	}
 }
 
-func TestPlatformEnvOverridesLdflags(t *testing.T) {
+func TestLdflagsAreHighestPriority(t *testing.T) {
 	sv := saveVars()
 	defer restoreVars(sv)
 	resetViper()
@@ -249,27 +245,61 @@ func TestPlatformEnvOverridesLdflags(t *testing.T) {
 	ANFBaseURL = "https://build.example.com"
 
 	dir := t.TempDir()
+	yamlContent := `
+station:
+  token: yaml-token
+`
+	os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yamlContent), 0644)
+
 	origDir, _ := os.Getwd()
 	os.Chdir(dir)
 	defer os.Chdir(origDir)
 
-	os.Setenv("ANF_TOKEN", "env-token")
-	defer os.Unsetenv("ANF_TOKEN")
-
 	initViperAndSync()
 
-	if v := viper.GetString("station.token"); v != "env-token" {
-		t.Errorf("station.token = %q, want %q (env should override ldflag)", v, "env-token")
+	if v := viper.GetString("station.token"); v != "build-time-token" {
+		t.Errorf("station.token = %q, want %q (ldflag should override YAML)", v, "build-time-token")
 	}
-	if ANFToken != "env-token" {
-		t.Errorf("ANFToken = %q, want %q (SyncVarsFromViper should update)", ANFToken, "env-token")
+	if ANFToken != "build-time-token" {
+		t.Errorf("ANFToken = %q, want %q", ANFToken, "build-time-token")
 	}
 	if v := viper.GetString("platform.base_url"); v != "https://build.example.com" {
-		t.Errorf("platform.base_url = %q, want %q (ldflag default)", v, "https://build.example.com")
+		t.Errorf("platform.base_url = %q, want %q", v, "https://build.example.com")
 	}
 }
 
-func TestStationYAMLOverridesLdflags(t *testing.T) {
+func TestYAMLFillsEmptyLdflags(t *testing.T) {
+	sv := saveVars()
+	defer restoreVars(sv)
+	resetViper()
+	defer resetViper()
+
+	ANFSTTProvider = ""
+	ANFProductID = ""
+
+	dir := t.TempDir()
+	yamlContent := `
+station:
+  stt_service_id: yaml-stt
+  product_id: yaml-product
+`
+	os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yamlContent), 0644)
+
+	origDir, _ := os.Getwd()
+	os.Chdir(dir)
+	defer os.Chdir(origDir)
+
+	initViperAndSync()
+
+	if ANFSTTProvider != "yaml-stt" {
+		t.Errorf("ANFSTTProvider = %q, want %q (YAML should fill empty ldflag)", ANFSTTProvider, "yaml-stt")
+	}
+	if ANFProductID != "yaml-product" {
+		t.Errorf("ANFProductID = %q, want %q (YAML should fill empty ldflag)", ANFProductID, "yaml-product")
+	}
+}
+
+func TestLdflagsOverrideConfigYAML(t *testing.T) {
 	sv := saveVars()
 	defer restoreVars(sv)
 	resetViper()
@@ -292,11 +322,11 @@ station:
 
 	initViperAndSync()
 
-	if ANFSTTProvider != "yaml-stt" {
-		t.Errorf("ANFSTTProvider = %q, want %q (YAML should override ldflag)", ANFSTTProvider, "yaml-stt")
+	if ANFSTTProvider != "ldflag-stt" {
+		t.Errorf("ANFSTTProvider = %q, want %q (ldflag should override YAML)", ANFSTTProvider, "ldflag-stt")
 	}
-	if ANFProductID != "yaml-product" {
-		t.Errorf("ANFProductID = %q, want %q (YAML should override ldflag)", ANFProductID, "yaml-product")
+	if ANFProductID != "ldflag-product" {
+		t.Errorf("ANFProductID = %q, want %q (ldflag should override YAML)", ANFProductID, "ldflag-product")
 	}
 }
 

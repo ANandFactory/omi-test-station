@@ -869,16 +869,10 @@ _deploy-run:
 	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; rm -rf "$$DIR"; exit 1; }; \
 	chmod +x "$$BIN"; \
 	echo "  Binary:  $$(basename $$BIN)"; \
-	echo "  Instruments via env vars (not config.yaml)"; \
+	echo "  Config via OMI_CONFIG=$$ORIG/config.yaml"; \
 	echo ""; \
 	( cd "$$(dirname $$BIN)" && \
-		OMI_PROGRAMMER="$(call instrument_cfg,programmer)" \
-		OMI_BLE="$(call instrument_cfg,ble)" \
-		OMI_CAMERA="$(call instrument_cfg,camera)" \
-		OMI_SPEAKER="$(call instrument_cfg,speaker)" \
-		OMI_PHONE="$(call instrument_cfg,phone)" \
-		OMI_UART_PORT="$(call instrument_cfg,uart)" \
-		OMI_UART_BAUD="$(call instrument_cfg,baud)" \
+		OMI_CONFIG="$$ORIG/config.yaml" \
 		"./$$(basename $$BIN)" run ); \
 	_rc=$$?; \
 	mkdir -p "$$ORIG/runs"; \
