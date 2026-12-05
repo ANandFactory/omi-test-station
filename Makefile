@@ -443,8 +443,47 @@ clean:
 	rm -rf $(BUILDDIR)
 
 setup:
-	pip3 install -r requirements.txt
-	go mod download
+	@echo "=== Installing dependencies ==="
+	@case "$$(uname -s)" in \
+	Darwin) \
+		echo "  Platform: macOS"; \
+		if ! pkg-config --exists opus 2>/dev/null; then \
+			echo "  Installing libopus..."; \
+			brew install opus opusfile; \
+		else \
+			echo "  libopus: OK"; \
+		fi; \
+		;; \
+	Linux) \
+		echo "  Platform: Linux"; \
+		if ! pkg-config --exists opus 2>/dev/null; then \
+			echo "  Installing libopus-dev..."; \
+			sudo apt-get install -y libopus-dev libopusfile-dev; \
+		else \
+			echo "  libopus: OK"; \
+		fi; \
+		;; \
+	MINGW*|MSYS*) \
+		echo "  Platform: Windows"; \
+		if [ -z "$(MINGW64_PREFIX)" ]; then \
+			echo "  ERROR: MSYS2 not found. Run: scoop install msys2"; \
+			exit 1; \
+		fi; \
+		if ! "$(MINGW64_PREFIX)/bin/pkg-config" --exists opus 2>/dev/null; then \
+			echo "  Installing mingw64 opus + gcc..."; \
+			pacman -S --noconfirm --needed \
+				mingw-w64-x86_64-opus mingw-w64-x86_64-opusfile \
+				mingw-w64-x86_64-gcc mingw-w64-x86_64-pkg-config; \
+		else \
+			echo "  libopus: OK"; \
+		fi; \
+		;; \
+	esac
+	@echo "  Installing Python deps..."
+	@pip3 install -r requirements.txt
+	@echo "  Downloading Go modules..."
+	@go mod download
+	@echo "=== Setup complete ==="
 
 doctor:
 	@echo "Checking Go builds..."
