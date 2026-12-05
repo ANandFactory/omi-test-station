@@ -1,6 +1,6 @@
 # omi-test-station configuration
 #
-# Single file: ./config.yaml (or $OMI_CONFIG override).
+# Single file: ./config.yaml (or --config <path> override).
 # Naming: `id` = this object's platform UUID, `_id` suffix = reference to another object.
 # Priority: config.yaml < CLI flags < ldflags (highest)
 

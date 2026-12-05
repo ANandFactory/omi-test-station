@@ -11,10 +11,9 @@ import (
 
 func init() {
 	station.SetProduct(station.ProductConfig{
-		Name:         "My Product",
-		PartNumber:   "MY-PROD-NRF5340",
-		ShortName:    "MyProd",
-		ConfigEnvVar: "MY_CONFIG",
+		Name:       "My Product",
+		PartNumber: "MY-PROD-NRF5340",
+		ShortName:  "MyProd",
 	})
 }
 

@@ -33,6 +33,12 @@ func bgCtx() context.Context { return context.Background() }
 
 func RunSingle(phase Phase) {
 	info := phase.Info()
+	for i, arg := range os.Args {
+		if arg == "--config" && i+1 < len(os.Args) {
+			ConfigOverride = os.Args[i+1]
+			break
+		}
+	}
 	InitViper()
 	ValidatePlatformVars()
 

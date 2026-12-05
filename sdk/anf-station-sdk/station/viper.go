@@ -89,7 +89,10 @@ type RunSection struct {
 	FWVersion      string `mapstructure:"fw_version"       yaml:"fw_version,omitempty"`
 }
 
-var viperInitialized bool
+var (
+	viperInitialized bool
+	ConfigOverride   string
+)
 
 func ResetViperState() {
 	viper.Reset()
@@ -101,8 +104,6 @@ func InitViper() {
 		return
 	}
 	viperInitialized = true
-
-	configEnv := productConfigEnvVar()
 
 	viper.SetDefault("run.timeout", 120)
 	viper.SetDefault("run.output", "runs")
@@ -135,8 +136,8 @@ func InitViper() {
 
 	loadedConfig = ""
 	configPath := "config.yaml"
-	if p := os.Getenv(configEnv); p != "" {
-		configPath = p
+	if ConfigOverride != "" {
+		configPath = ConfigOverride
 	}
 	if _, err := os.Stat(configPath); err == nil {
 		viper.SetConfigFile(configPath)

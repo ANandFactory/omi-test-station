@@ -869,11 +869,10 @@ _deploy-run:
 	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; rm -rf "$$DIR"; exit 1; }; \
 	chmod +x "$$BIN"; \
 	echo "  Binary:  $$(basename $$BIN)"; \
-	echo "  Config via OMI_CONFIG=$$ORIG/config.yaml"; \
+	echo "  Config via --config $$ORIG/config.yaml"; \
 	echo ""; \
 	( cd "$$(dirname $$BIN)" && \
-		OMI_CONFIG="$$ORIG/config.yaml" \
-		"./$$(basename $$BIN)" run ); \
+		"./$$(basename $$BIN)" run --config "$$ORIG/config.yaml" ); \
 	_rc=$$?; \
 	mkdir -p "$$ORIG/runs"; \
 	cp -r "$$DIR"/*/runs/* "$$ORIG/runs/" 2>/dev/null || true; \
