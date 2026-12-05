@@ -193,7 +193,7 @@ func RunNativeSystemTestTree(ctx *RunContext) ([]TestResult, map[string]string, 
 		programmer: ctx.Instruments.Programmer,
 		fwVersion:  fwVer,
 		meta:       map[string]string{},
-		nodeCtx:    nc,
+		nc:         nc,
 	}
 
 	tree := BuildSystemTestTree(st)
@@ -207,5 +207,5 @@ func RunNativeSystemTestTree(ctx *RunContext) ([]TestResult, map[string]string, 
 	fmt.Printf("\nTestNode tree: %dP/%dF/%dS (verdict: %s, %s)\n",
 		passed, failed, skipped, nr.Verdict, nr.Duration.Truncate(time.Millisecond))
 
-	return st.results, st.meta, nil
+	return nc.Results, st.meta, nil
 }

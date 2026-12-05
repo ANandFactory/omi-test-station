@@ -85,13 +85,11 @@ type NativeSystemTest struct {
 	bleakPlayer        *AudioPlayer
 	offlineReady       bool
 	offlinePreWriteSeq uint64
-	refText            string // transcribed reference speech for WER comparison
-	results            []TestResult
-	artifacts          []string
-	meta               map[string]string
-	nodeCtx            *NodeCtx
-	failed             bool
-	stopLogcat         func()
+	refText    string // transcribed reference speech for WER comparison
+	artifacts  []string
+	meta       map[string]string
+	nc         *NodeCtx
+	stopLogcat func()
 
 	// Online audio capture state (populated by online_audio group Setup)
 	onlineFrameCount  int
@@ -114,17 +112,7 @@ type NativeSystemTest struct {
 }
 
 func (st *NativeSystemTest) addResult(r TestResult) {
-	st.results = append(st.results, r)
-	if r.Verdict == "FAIL" || (r.Verdict == "SKIP" && !r.Optional) {
-		st.failed = true
-	}
-	if st.nodeCtx != nil {
-		st.nodeCtx.AddResult(r)
-	}
-}
-
-func (st *NativeSystemTest) shouldStop() bool {
-	return st.failed && !st.ctx.ContinueOnFail
+	st.nc.AddResult(r)
 }
 
 func (st *NativeSystemTest) isNativeBLE() bool {
@@ -139,9 +127,9 @@ func (st *NativeSystemTest) attachFile(testID, filename, mimeType, label string)
 		return
 	}
 	b64 := base64.StdEncoding.EncodeToString(data)
-	for i := range st.results {
-		if st.results[i].TestID == testID {
-			st.results[i].Attachments = append(st.results[i].Attachments, Attachment{
+	for i := range st.nc.Results {
+		if st.nc.Results[i].TestID == testID {
+			st.nc.Results[i].Attachments = append(st.nc.Results[i].Attachments, Attachment{
 				Type: mimeType, Name: label, Data: b64,
 			})
 			return
@@ -157,9 +145,9 @@ func (st *NativeSystemTest) attachFileFirstOf(testID, mimeType, label string, fi
 			continue
 		}
 		b64 := base64.StdEncoding.EncodeToString(data)
-		for i := range st.results {
-			if st.results[i].TestID == testID {
-				st.results[i].Attachments = append(st.results[i].Attachments, Attachment{
+		for i := range st.nc.Results {
+			if st.nc.Results[i].TestID == testID {
+				st.nc.Results[i].Attachments = append(st.nc.Results[i].Attachments, Attachment{
 					Type: mimeType, Name: label, Data: b64,
 				})
 				return
@@ -170,9 +158,9 @@ func (st *NativeSystemTest) attachFileFirstOf(testID, mimeType, label string, fi
 }
 
 func (st *NativeSystemTest) attachText(testID, label, text string) {
-	for i := range st.results {
-		if st.results[i].TestID == testID {
-			st.results[i].Attachments = append(st.results[i].Attachments, Attachment{
+	for i := range st.nc.Results {
+		if st.nc.Results[i].TestID == testID {
+			st.nc.Results[i].Attachments = append(st.nc.Results[i].Attachments, Attachment{
 				Type: "text/plain", Name: label, Data: text,
 			})
 			return
