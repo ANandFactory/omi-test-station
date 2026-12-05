@@ -12,6 +12,12 @@
 #      make promote PROGRAM=mfg                     Publish the draft release
 #
 # Programs: fct, rf, acoustic, slt, system, flash-golden, mfg (full pipeline), mfg-fast (provision+fct+flash-golden)
+#
+# Windows: requires GNU make + Git for Windows (scoop install make git)
+#   Run: $env:PATH = "$(scoop prefix git)\usr\bin;$env:PATH"  before make
+#   Or add to your PowerShell profile for persistence.
+
+SHELL := bash
 
 CONFIG_FILE  := $(firstword $(wildcard config.yaml) config.yaml.example)
 GOMOD        := omi-test-station
