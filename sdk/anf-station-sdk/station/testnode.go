@@ -40,10 +40,11 @@ type TestNode struct {
 
 	Requires []Capability
 
-	Setup    func(*NodeCtx) error
-	Run      func(*NodeCtx) // leaf execution — adds results to NodeCtx
-	Teardown func(*NodeCtx) // always runs, even after failure
-	Children []*TestNode
+	Setup          func(*NodeCtx) error
+	Run            func(*NodeCtx) // leaf execution — adds results to NodeCtx
+	Teardown       func(*NodeCtx) // always runs, even after failure
+	Children       []*TestNode
+	ContinueOnFail bool // when true, all children run even if one fails
 }
 
 // NodeCtx is the execution context passed through the tree walk.
@@ -185,7 +186,7 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 			if cr.Verdict != "SKIP" {
 				allSkipped = false
 			}
-			if nc.StopOnFail && nc.failed {
+			if nc.StopOnFail && nc.failed && !node.ContinueOnFail {
 				break
 			}
 		}
