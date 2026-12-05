@@ -1,6 +1,9 @@
 package station
 
-import "embed"
+import (
+	"embed"
+	"strings"
+)
 
 type Phase interface {
 	Info() PhaseInfo
@@ -60,6 +63,19 @@ type PhaseResult struct {
 	RawLines   []string
 	Meta       map[string]string
 	GroupOrder []string
+}
+
+// ApplyPhaseName prefixes all results and GroupOrder with "phaseName > ".
+// Use this for phases that don't go through NodeCtx (e.g., system phase).
+func (r *PhaseResult) ApplyPhaseName(phaseName string) {
+	for i := range r.Results {
+		PrefixGroup(&r.Results[i], phaseName)
+	}
+	for i, g := range r.GroupOrder {
+		if !strings.HasPrefix(g, phaseName+" > ") {
+			r.GroupOrder[i] = phaseName + " > " + g
+		}
+	}
 }
 
 func (r *PhaseResult) Verdict() string {

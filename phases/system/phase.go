@@ -51,41 +51,40 @@ func (p *systemPhase) Info() station.PhaseInfo {
 
 func (p *systemPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 	info := p.Info()
-	pn := info.Name
 	result := &station.PhaseResult{
 		Meta:       map[string]string{},
-		GroupOrder: []string{pn + " > Setup", pn + " > Firmware Flash", pn + " > Boot", pn + " > BLE Connectivity", pn + " > LED Visual", pn + " > Audio Path — Online", pn + " > Audio Path — Offline", pn + " > System Services", pn + " > OTA Update", pn + " > Teardown"},
+		GroupOrder: []string{"Setup", "Firmware Flash", "Boot", "BLE Connectivity", "LED Visual", "Audio Path — Online", "Audio Path — Offline", "System Services", "OTA Update", "Teardown"},
 	}
 
 	ctx.DetectProbeIfNeeded()
 
 	preflight, err := ctx.Preflight()
-	station.PrefixGroup(&preflight, pn)
 	result.Results = append(result.Results, preflight)
 	if err != nil {
+		result.ApplyPhaseName(info.Name)
 		return result, err
 	}
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
+		result.ApplyPhaseName(info.Name)
 		return result, fmt.Errorf("create run dir: %w", err)
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
 	testResults, meta, err := station.RunSystemTest(ctx, firmwareFS, "embed/firmware")
 	result.Meta = meta
-	for i := range testResults {
-		station.PrefixGroup(&testResults[i], pn)
-	}
 	result.Results = append(result.Results, testResults...)
 
 	if otaGroup := meta["ota_group"]; otaGroup != "" {
 		for i, g := range result.GroupOrder {
-			if g == pn+" > OTA Update" {
-				result.GroupOrder[i] = pn + " > " + otaGroup
+			if g == "OTA Update" {
+				result.GroupOrder[i] = otaGroup
 				break
 			}
 		}
 	}
+
+	result.ApplyPhaseName(info.Name)
 
 	if err != nil {
 		return result, err

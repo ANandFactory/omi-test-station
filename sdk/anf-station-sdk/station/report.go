@@ -65,7 +65,11 @@ func buildPhaseHierarchy(tests []TestResult, order []PhaseOrderEntry) []reportPh
 	for _, entry := range order {
 		p := &reportPhase{Name: entry.Name}
 		for _, g := range entry.Groups {
-			p.SubGroups = append(p.SubGroups, reportSubGroup{Name: g})
+			bare := g
+			if parts := strings.SplitN(g, " > ", 2); len(parts) == 2 {
+				bare = parts[1]
+			}
+			p.SubGroups = append(p.SubGroups, reportSubGroup{Name: bare})
 		}
 		phaseMap[entry.Name] = p
 		phaseNames = append(phaseNames, entry.Name)
