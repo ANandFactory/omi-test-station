@@ -17,15 +17,17 @@ func nrfSetup(flags *station.InstrumentFlags, baud int, set *station.InstrumentS
 	set.Programmer = NewNrfutilProgrammer(jlinkSerial)
 	set.DUTIdentifier = NewJLinkDUTIdentifier(jlinkSerial)
 
-	uart := NewJLinkUART(jlinkSerial, baud)
-	if flags.UART.Backend != "" && flags.UART.Backend != "auto" {
-		port := flags.UART.Backend
-		if flags.UART.Transport != "" {
-			port = flags.UART.Backend + ":" + flags.UART.Transport
+	if flags.UART.Backend != "none" {
+		uart := NewJLinkUART(jlinkSerial, baud)
+		if flags.UART.Backend != "" && flags.UART.Backend != "auto" {
+			port := flags.UART.Backend
+			if flags.UART.Transport != "" {
+				port = flags.UART.Backend + ":" + flags.UART.Transport
+			}
+			uart.SetPort(port)
 		}
-		uart.SetPort(port)
+		set.UART = uart
 	}
-	set.UART = uart
 
 	return nil
 }

@@ -136,9 +136,13 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 				time.Sleep(2 * time.Second)
 				out, err = RunNrfutil(args...)
 				if err != nil {
-					return fmt.Errorf("flash %s: nrfutil probe timeout after recover\n"+
-						"  J-Link VCOM conflicts with SWD — use --uart <port> to select the FTDI port (e.g. --uart COM4)\n"+
-						"  If still stuck, unplug and replug the J-Link USB cable", t.label)
+					if fErr := n.flashViaNrfjprog(t.hex, t.core, t.recoverAP, eraseMode); fErr == nil {
+						fmt.Printf("  %s: OK (nrfjprog fallback)\n", t.label)
+						KillJLink()
+						continue
+					}
+					return fmt.Errorf("flash %s: nrfutil timed out and nrfjprog fallback failed\n"+
+						"  Try: unplug and replug the J-Link USB cable", t.label)
 				}
 				fmt.Printf("  %s: Verified OK (after probe recover)\n", t.label)
 				KillJLink()
@@ -409,6 +413,41 @@ func RunNrfutil(args ...string) (string, error) {
 	ctx := exec.Command("nrfutil", args...)
 	out, err := ctx.CombinedOutput()
 	return string(out), err
+}
+
+func (n *NrfutilProgrammer) flashViaNrfjprog(hexPath, core, recoverAP, eraseMode string) error {
+	if _, err := exec.LookPath("nrfjprog"); err != nil {
+		return fmt.Errorf("nrfjprog not installed")
+	}
+	KillJLink()
+	time.Sleep(1 * time.Second)
+
+	coproc := "CP_APPLICATION"
+	if core == "Network" {
+		coproc = "CP_NETWORK"
+	}
+
+	fmt.Printf("  nrfutil broken — falling back to nrfjprog for %s...\n", core)
+
+	out, err := RunNrfjprog("--recover", "--coprocessor", coproc, "-f", "NRF53", "--snr", n.serial)
+	if err != nil {
+		fmt.Printf("  nrfjprog recover: %s\n", strings.TrimSpace(out))
+	}
+	KillJLink()
+	time.Sleep(1 * time.Second)
+
+	eraseFlag := "--chiperase"
+	if eraseMode == "ERASE_RANGES_TOUCHED_BY_FIRMWARE" {
+		eraseFlag = "--sectorerase"
+	}
+
+	out, err = RunNrfjprog("--program", hexPath, eraseFlag, "--verify",
+		"--coprocessor", coproc, "-f", "NRF53", "--snr", n.serial)
+	KillJLink()
+	if err != nil {
+		return fmt.Errorf("nrfjprog flash %s: %w\nOutput: %s", core, err, out)
+	}
+	return nil
 }
 
 // nrfutilCore maps nrfjprog coprocessor names to nrfutil core names.

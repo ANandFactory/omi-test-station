@@ -89,21 +89,43 @@ func AutoDetectUART() (string, error) {
 	}
 
 	if len(ports) > 1 {
-		// Identify J-Link VCOM ports to exclude them
+		// Windows: try positive selection — find FTDI/CH340 ports by VID
+		if ftdiPorts := ListFTDIPorts(); len(ftdiPorts) == 1 {
+			fmt.Printf("  UART auto-detect: found FTDI port %s\n", ftdiPorts[0])
+			return ftdiPorts[0], nil
+		}
+
+		// Filter to USB-only ports (excludes motherboard COM1/COM2)
+		usbPorts := ListUSBCOMPorts()
 		jlinkPorts := make(map[string]bool)
-		if probes, err := ListJLinksWithPorts(); err == nil {
-			for _, p := range probes {
-				if p.UARTPort != "(no UART)" {
-					jlinkPorts[strings.ToUpper(p.UARTPort)] = true
+		for _, p := range ListJLinkVCOMPorts() {
+			jlinkPorts[strings.ToUpper(p)] = true
+		}
+		if len(jlinkPorts) == 0 {
+			if probes, err := ListJLinksWithPorts(); err == nil {
+				for _, p := range probes {
+					if p.UARTPort != "(no UART)" {
+						jlinkPorts[strings.ToUpper(p.UARTPort)] = true
+					}
 				}
 			}
 		}
-		// Fallback: Windows PnP SEGGER VID detection (no nrfjprog needed)
-		if len(jlinkPorts) == 0 {
-			for _, p := range ListJLinkVCOMPorts() {
-				jlinkPorts[strings.ToUpper(p)] = true
+
+		// Best case: USB ports minus J-Link VCOM
+		if len(usbPorts) > 0 && len(jlinkPorts) > 0 {
+			var external []string
+			for _, p := range usbPorts {
+				if !jlinkPorts[strings.ToUpper(p)] {
+					external = append(external, p)
+				}
+			}
+			if len(external) == 1 {
+				fmt.Printf("  UART auto-detect: USB port %s (excluded J-Link VCOM + motherboard)\n", external[0])
+				return external[0], nil
 			}
 		}
+
+		// Fallback: all ports minus J-Link VCOM
 		if len(jlinkPorts) > 0 {
 			var external []string
 			for _, p := range ports {

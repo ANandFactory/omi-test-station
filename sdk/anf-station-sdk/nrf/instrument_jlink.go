@@ -90,18 +90,22 @@ func (u *JLinkUART) Open(ctx context.Context) error {
 		return nil
 	}
 	if u.port == "" {
-		// Prefer external UART (FTDI/CH340) over J-Link VCOM
 		resolved, err := AutoDetectUART()
 		if err != nil {
-			resolved, err = ResolveJLinkUART(u.jlinkSerial)
-			if err != nil {
-				return fmt.Errorf("resolve UART for J-Link %s: %w", u.jlinkSerial, err)
-			}
+			fmt.Printf("  UART auto-detect: %v\n", err)
+		} else {
+			u.port = resolved
 		}
-		u.port = resolved
 	}
 	u.open = true
 	return nil
+}
+
+func (u *JLinkUART) EnsurePort() error {
+	if u.port != "" {
+		return nil
+	}
+	return fmt.Errorf("no UART port configured — use --uart <port> (e.g. --uart COM4)")
 }
 
 func (u *JLinkUART) Close() error {

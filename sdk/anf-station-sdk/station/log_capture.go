@@ -99,7 +99,10 @@ func StopLogCapture() []byte {
 	case <-time.After(2 * time.Second):
 		lc.readOut.Close()
 		lc.readErr.Close()
-		<-lc.done
+		select {
+		case <-lc.done:
+		case <-time.After(3 * time.Second):
+		}
 	}
 
 	lc.mu.Lock()
