@@ -6,10 +6,10 @@
 # Priority: ldflags < config.yaml < env vars < CLI flags
 
 station:
-  name: ACE-MAC
+  name: MAX-WIN
   id: "8df6bf85-4bf0-46c5-83b0-c48d286022b9"
-  location: mac-mini
-  operator: ace
+  location: windows-triassic-6
+  operator: max
   board_revision: "5.0"
   token: "st_3e595d556ec45f344a3d2820955452f0696e51b832bbc27b7fca21965b0008c2"
   product_id: "a503ef31-8b58-4b47-a693-8e2075728b71"
@@ -18,13 +18,13 @@ station:
   vision_service_id: "1a564a46-dc46-4660-aa06-2d9b6a194ff5"
 
 instruments:
-  programmer: "jlink:69730329"
+  programmer: "nrfutil:69730329"
   ble: "native"
-  camera: "android:http"
+  camera: "none"
   speaker: "native"
-  phone: "33041JEHN18287"
-  power: "ppk2:127.0.0.1:8587"
-  uart: "/dev/tty.usbserial-A5069RR4"
+  phone: ""
+  power: "none"
+  uart: "COM4"
   baud: 230400
 
 calibration:
@@ -68,7 +68,7 @@ programs:
   mfg:
     id: "2dfa1489-56c3-4b68-a0d1-a3874287bac5"
     name: "Manufacturing"
-    version: "3.0.77"
+    version: "3.0.78"
   mfg-fast:
     id: "675544d7-05d2-4b1d-9594-1039bd393930"
     name: "Manufacturing Fast"
