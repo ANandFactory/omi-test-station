@@ -7,7 +7,7 @@ import (
 )
 
 func init() {
-	for _, backend := range []string{"nrfjprog", "nrfutil"} {
+	for _, backend := range []string{"jlink", "nrfjprog", "nrfutil"} {
 		station.RegisterPlatformSetup(backend, nrfSetup)
 	}
 }
@@ -21,10 +21,10 @@ func nrfSetup(flags *station.InstrumentFlags, baud int, set *station.InstrumentS
 	switch flags.Programmer.Backend {
 	case "nrfjprog":
 		set.Programmer = NewJLinkProgrammer(jlinkSerial)
-	case "nrfutil":
+	case "jlink", "nrfutil":
 		set.Programmer = NewNrfutilProgrammer(jlinkSerial)
 	default:
-		return fmt.Errorf("unknown programmer backend %q — use nrfjprog:<serial> or nrfutil:<serial>", flags.Programmer.Backend)
+		return fmt.Errorf("unknown programmer backend %q — use nrfutil:<serial> or nrfjprog:<serial>", flags.Programmer.Backend)
 	}
 	set.DUTIdentifier = NewJLinkDUTIdentifier(jlinkSerial)
 
