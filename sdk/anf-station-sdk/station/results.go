@@ -23,6 +23,8 @@ type TestResult struct {
 	UpperLimit  any          `json:"upper_limit"`
 	Comparator  string       `json:"comparator"`
 	Units       string       `json:"units"`
+	StartMs     int64        `json:"start_ms"`
+	EndMs       int64        `json:"end_ms"`
 	DurationMs  int          `json:"duration_ms"`
 	Detail      string       `json:"detail"`
 	Phase       string       `json:"phase,omitempty"`

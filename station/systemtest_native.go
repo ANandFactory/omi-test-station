@@ -185,14 +185,12 @@ func (st *NativeSystemTest) saveArtifact(name string, data interface{}) {
 }
 
 func (st *NativeSystemTest) testBootLog(ctx *RunContext) {
-	t0 := time.Now()
 	r := TestResult{TestID: "boot_log", Group: "Boot"}
 
 	if ctx.UARTPort == "" {
 		r.Verdict = "SKIP"
 		r.Optional = true
 		r.Detail = "No UART port configured"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -202,7 +200,6 @@ func (st *NativeSystemTest) testBootLog(ctx *RunContext) {
 		r.Verdict = "SKIP"
 		r.Optional = true
 		r.Detail = "No UART output"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -220,18 +217,15 @@ func (st *NativeSystemTest) testBootLog(ctx *RunContext) {
 	r.LowerLimit = 1
 	r.Units = "lines"
 	r.Detail = fmt.Sprintf("%d lines captured", len(cleaned))
-	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
 
 func (st *NativeSystemTest) testBLEAdvertising() {
-	t0 := time.Now()
 	r := TestResult{TestID: "ble_advertising", Group: "BLE Connectivity"}
 
 	if st.ble == nil {
 		r.Verdict = "SKIP"
 		r.Detail = "No BLE host configured"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -264,7 +258,6 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 		if err != nil {
 			r.Verdict = "FAIL"
 			r.Detail = fmt.Sprintf("BLE scan failed: %v", err)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
 			st.addResult(r)
 			return
 		}
@@ -320,7 +313,6 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 	if found == nil {
 		r.Verdict = "FAIL"
 		r.Detail = "No Omi device found in BLE scan"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -334,18 +326,15 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 	r.UpperLimit = 0
 	r.Units = "dBm"
 	r.Detail = fmt.Sprintf("Found '%s' RSSI=%d dBm", found.Name, found.RSSI)
-	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
 
 func (st *NativeSystemTest) testBLEConnect() {
-	t0 := time.Now()
 	r := TestResult{TestID: "ble_connect", Group: "BLE Connectivity"}
 
 	if st.deviceAddr == "" {
 		r.Verdict = "SKIP"
 		r.Detail = "No device found in scan"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -427,18 +416,15 @@ func (st *NativeSystemTest) testBLEConnect() {
 		r.Detail = fmt.Sprintf("Connected to %s (MTU=%d)", st.deviceAddr, conn.MTU())
 	}
 
-	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
 
 func (st *NativeSystemTest) testGATTDiscovery() {
-	t0 := time.Now()
 	r := TestResult{TestID: "ble_gatt_discovery", Group: "BLE Connectivity"}
 
 	if st.conn == nil {
 		r.Verdict = "SKIP"
 		r.Detail = "No BLE connection"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -462,7 +448,6 @@ func (st *NativeSystemTest) testGATTDiscovery() {
 		if connErr != nil {
 			r.Verdict = "FAIL"
 			r.Detail = fmt.Sprintf("Service discovery failed and reconnect failed: %v", connErr)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
 			st.addResult(r)
 			return
 		}
@@ -471,7 +456,6 @@ func (st *NativeSystemTest) testGATTDiscovery() {
 		if err != nil {
 			r.Verdict = "FAIL"
 			r.Detail = fmt.Sprintf("Service discovery failed after reconnect: %v", err)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
 			st.addResult(r)
 			return
 		}
@@ -521,18 +505,15 @@ func (st *NativeSystemTest) testGATTDiscovery() {
 	}
 
 	st.saveArtifact("gatt_services.json", services)
-	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
 
 func (st *NativeSystemTest) testDIS() {
-	t0 := time.Now()
 	r := TestResult{TestID: "ble_dis", Group: "BLE Connectivity"}
 
 	if st.conn == nil {
 		r.Verdict = "SKIP"
 		r.Detail = "No BLE connection"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -568,18 +549,15 @@ func (st *NativeSystemTest) testDIS() {
 	r.UpperLimit = 4
 	r.Units = "fields"
 	r.Detail = fmt.Sprintf("Model=%s, Manufacturer=%s, FW=%s, HW=%s", model, manuf, fwRev, hwRev)
-	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
 
 func (st *NativeSystemTest) testTimeSync() {
-	t0 := time.Now()
 	r := TestResult{TestID: "ble_time_sync", Group: "System Services"}
 
 	if st.conn == nil {
 		r.Verdict = "SKIP"
 		r.Detail = "No BLE connection"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -591,7 +569,6 @@ func (st *NativeSystemTest) testTimeSync() {
 	if err := st.conn.WriteCharacteristic(TimeWriteUUID, buf); err != nil {
 		r.Verdict = "FAIL"
 		r.Detail = fmt.Sprintf("Write failed: %v", err)
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -601,7 +578,6 @@ func (st *NativeSystemTest) testTimeSync() {
 	if err != nil || len(readData) < 4 {
 		r.Verdict = "FAIL"
 		r.Detail = fmt.Sprintf("Read failed: %v", err)
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -621,19 +597,16 @@ func (st *NativeSystemTest) testTimeSync() {
 	r.UpperLimit = 2
 	r.Units = "seconds drift"
 	r.Detail = fmt.Sprintf("Wrote %d, read %d, diff=%ds", nowEpoch, readEpoch, diff)
-	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
 
 func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameName string) {
-	t0 := time.Now()
 	r := TestResult{TestID: testID, Group: "LED Visual"}
 
 	if st.camera == nil {
 		r.Verdict = "SKIP"
 		r.Optional = true
 		r.Detail = "No camera available"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -643,7 +616,6 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 	if err != nil || len(frame.Data) == 0 {
 		r.Verdict = "FAIL"
 		r.Detail = fmt.Sprintf("Camera capture failed: %v", err)
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -652,7 +624,6 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 	if baselinePath == "" {
 		r.Verdict = "PASS"
 		r.Detail = "Camera capture OK, no baseline for delta analysis"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -661,7 +632,6 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 	if analysis == nil {
 		r.Verdict = "PASS"
 		r.Detail = "Camera capture OK, LED analysis unavailable"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -691,7 +661,6 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 	r.Measured = round1(brightness)
 	r.LowerLimit = 20
 	r.Units = "delta"
-	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
 
@@ -853,11 +822,10 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 }
 
 func (st *NativeSystemTest) testRefTranscribe() {
-	t0 := time.Now()
 	if st.speechWAV == "" {
 		st.addResult(TestResult{
 			TestID: "ref_transcribe", Group: "Audio Path — Online", Verdict: "FAIL",
-			Detail: "Reference speech WAV not found", DurationMs: int(time.Since(t0).Milliseconds()),
+			Detail: "Reference speech WAV not found",
 		})
 		return
 	}
@@ -865,26 +833,24 @@ func (st *NativeSystemTest) testRefTranscribe() {
 	if st.refText == "" {
 		st.addResult(TestResult{
 			TestID: "ref_transcribe", Group: "Audio Path — Online", Verdict: "FAIL",
-			Detail: "ASR returned empty text for reference speech", DurationMs: int(time.Since(t0).Milliseconds()),
+			Detail: "ASR returned empty text for reference speech",
 		})
 		return
 	}
 	st.addResult(TestResult{
 		TestID: "ref_transcribe", Group: "Audio Path — Online", Verdict: "PASS",
 		Measured: len(strings.Fields(st.refText)), LowerLimit: 1, Units: "words",
-		Detail:     fmt.Sprintf("%d words from reference speech", len(strings.Fields(st.refText))),
-		DurationMs: int(time.Since(t0).Milliseconds()),
+		Detail: fmt.Sprintf("%d words from reference speech", len(strings.Fields(st.refText))),
 	})
 }
 
 func (st *NativeSystemTest) testOnlineTranscribe() {
-	t0 := time.Now()
 	dec := st.onlineDecResult
 	wt := st.onlineWtResult
 	if dec == nil || dec.DurationS < 3.0 || wt == nil || wt.AudioPct < 20 {
 		st.addResult(TestResult{
 			TestID: "online_transcribe", Group: "Audio Path — Online", Verdict: "FAIL",
-			Detail: st.onlineDecodeFailReason(), DurationMs: int(time.Since(t0).Milliseconds()),
+			Detail: st.onlineDecodeFailReason(),
 		})
 		return
 	}
@@ -892,7 +858,7 @@ func (st *NativeSystemTest) testOnlineTranscribe() {
 	if st.onlineText == "" {
 		st.addResult(TestResult{
 			TestID: "online_transcribe", Group: "Audio Path — Online", Verdict: "FAIL",
-			Detail: "ASR returned empty text", DurationMs: int(time.Since(t0).Milliseconds()),
+			Detail: "ASR returned empty text",
 		})
 		return
 	}
@@ -900,8 +866,7 @@ func (st *NativeSystemTest) testOnlineTranscribe() {
 	st.addResult(TestResult{
 		TestID: "online_transcribe", Group: "Audio Path — Online", Verdict: "PASS",
 		Measured: len(strings.Fields(st.onlineText)), LowerLimit: 1, Units: "words",
-		Detail:     fmt.Sprintf("%d words transcribed", len(strings.Fields(st.onlineText))),
-		DurationMs: int(time.Since(t0).Milliseconds()),
+		Detail: fmt.Sprintf("%d words transcribed", len(strings.Fields(st.onlineText))),
 	})
 }
 
@@ -1180,13 +1145,11 @@ func (st *NativeSystemTest) captureOnlineAudioBleak(audioS, collectS int) error 
 }
 
 func (st *NativeSystemTest) testOfflineStoragePrep() {
-	t0 := time.Now()
 	r := TestResult{TestID: "offline_storage_prep", Group: "Audio Path — Offline"}
 
 	if st.conn == nil {
 		r.Verdict = "FAIL"
 		r.Detail = "No BLE connection"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -1231,7 +1194,6 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 		}
 		r.Verdict = "FAIL"
 		r.Detail = detail
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -1240,7 +1202,6 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 	if featMask&FeatureOfflineStorage == 0 {
 		r.Verdict = "FAIL"
 		r.Detail = fmt.Sprintf("Offline storage not supported (features=0x%04x)", featMask)
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -1318,7 +1279,6 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 	if preInfo == nil {
 		r.Verdict = "FAIL"
 		r.Detail = "Ring info probe failed (no response from firmware)"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -1357,18 +1317,15 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 	st.offlineReady = true
 	r.Verdict = "PASS"
 	r.Detail = fmt.Sprintf("SD card ready (baseline read=%d write=%d)", readSeq, writeSeq)
-	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
 
 func (st *NativeSystemTest) testOfflineRecording() {
-	t0 := time.Now()
 	r := TestResult{TestID: "offline_recording", Group: "Audio Path — Offline"}
 
 	if !st.offlineReady {
 		r.Verdict = "FAIL"
 		r.Detail = "Offline storage not available"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -1427,18 +1384,15 @@ func (st *NativeSystemTest) testOfflineRecording() {
 
 	r.Verdict = "PASS"
 	r.Detail = fmt.Sprintf("Audio played for %ds while BLE disconnected", recordS)
-	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
 
 func (st *NativeSystemTest) testBLEReconnect() {
-	t0 := time.Now()
 	r := TestResult{TestID: "ble_reconnect", Group: "BLE Connectivity"}
 
 	if st.ble == nil {
 		r.Verdict = "SKIP"
 		r.Detail = "No BLE host"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -1452,7 +1406,6 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		if err := st.ble.Open(context.Background()); err != nil {
 			r.Verdict = "FAIL"
 			r.Detail = fmt.Sprintf("Bridge restart failed: %v", err)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
 			st.addResult(r)
 			return
 		}
@@ -1465,7 +1418,6 @@ func (st *NativeSystemTest) testBLEReconnect() {
 			if err := st.ble.Open(context.Background()); err != nil {
 				r.Verdict = "FAIL"
 				r.Detail = fmt.Sprintf("BLE host reopen failed: %v", err)
-				r.DurationMs = int(time.Since(t0).Milliseconds())
 				st.addResult(r)
 				return
 			}
@@ -1495,7 +1447,6 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		if scanErr != nil {
 			r.Verdict = "FAIL"
 			r.Detail = fmt.Sprintf("Scan failed: %v", scanErr)
-			r.DurationMs = int(time.Since(t0).Milliseconds())
 			st.addResult(r)
 			return
 		}
@@ -1524,7 +1475,6 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		if addr == "" {
 			r.Verdict = "FAIL"
 			r.Detail = "Device not found after offline recording"
-			r.DurationMs = int(time.Since(t0).Milliseconds())
 			st.addResult(r)
 			return
 		}
@@ -1542,7 +1492,6 @@ func (st *NativeSystemTest) testBLEReconnect() {
 	if err != nil {
 		r.Verdict = "FAIL"
 		r.Detail = fmt.Sprintf("Reconnect failed after 3 attempts: %v", err)
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -1551,7 +1500,6 @@ func (st *NativeSystemTest) testBLEReconnect() {
 	if err != nil {
 		r.Verdict = "FAIL"
 		r.Detail = fmt.Sprintf("Service discovery after reconnect failed: %v", err)
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -1562,7 +1510,6 @@ func (st *NativeSystemTest) testBLEReconnect() {
 	time.Sleep(3 * time.Second)
 	r.Verdict = "PASS"
 	r.Detail = fmt.Sprintf("Reconnected (MTU=%d, %d services)", conn.MTU(), len(services))
-	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
 
@@ -1801,7 +1748,6 @@ func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint6
 }
 
 func (st *NativeSystemTest) testOfflineTranscribe() {
-	t0 := time.Now()
 	if !st.offlineSyncDone || st.offlineDecDurationS < 1.0 {
 		detail := "Audio decode insufficient"
 		if !st.offlineSyncDone {
@@ -1811,7 +1757,7 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 		}
 		st.addResult(TestResult{
 			TestID: "offline_transcribe", Group: "Audio Path — Offline", Verdict: "FAIL",
-			Detail: detail, DurationMs: int(time.Since(t0).Milliseconds()),
+			Detail: detail,
 		})
 		return
 	}
@@ -1819,7 +1765,7 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 	if st.offlineText == "" {
 		st.addResult(TestResult{
 			TestID: "offline_transcribe", Group: "Audio Path — Offline", Verdict: "FAIL",
-			Detail: "ASR returned empty text", DurationMs: int(time.Since(t0).Milliseconds()),
+			Detail: "ASR returned empty text",
 		})
 		return
 	}
@@ -1827,8 +1773,7 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 	st.addResult(TestResult{
 		TestID: "offline_transcribe", Group: "Audio Path — Offline", Verdict: "PASS",
 		Measured: len(strings.Fields(st.offlineText)), LowerLimit: 1, Units: "words",
-		Detail:     fmt.Sprintf("%d words transcribed", len(strings.Fields(st.offlineText))),
-		DurationMs: int(time.Since(t0).Milliseconds()),
+		Detail: fmt.Sprintf("%d words transcribed", len(strings.Fields(st.offlineText))),
 	})
 }
 
@@ -1877,13 +1822,11 @@ func (st *NativeSystemTest) testOfflineKeywordMatch() {
 }
 
 func (st *NativeSystemTest) testBattery() {
-	t0 := time.Now()
 	r := TestResult{TestID: "ble_battery", Group: "System Services"}
 
 	if st.conn == nil {
 		r.Verdict = "SKIP"
 		r.Detail = "No BLE connection"
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -1892,7 +1835,6 @@ func (st *NativeSystemTest) testBattery() {
 	if err != nil || len(data) == 0 {
 		r.Verdict = "FAIL"
 		r.Detail = fmt.Sprintf("Read battery failed: %v", err)
-		r.DurationMs = int(time.Since(t0).Milliseconds())
 		st.addResult(r)
 		return
 	}
@@ -1907,7 +1849,6 @@ func (st *NativeSystemTest) testBattery() {
 	r.UpperLimit = 100
 	r.Units = "%"
 	r.Detail = fmt.Sprintf("Battery: %d%%", bat)
-	r.DurationMs = int(time.Since(t0).Milliseconds())
 	st.addResult(r)
 }
 

@@ -150,27 +150,26 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 	}
 
 	var setupErr error
-	var setupDur time.Duration
 	if node.Setup != nil {
-		setupT0 := time.Now()
 		setupErr = node.Setup(nc)
-		setupDur = time.Since(setupT0)
 	}
 
 	if setupErr != nil {
+		now := time.Now().UnixMilli()
 		nr.Verdict = "FAIL"
 		nr.Detail = fmt.Sprintf("setup failed: %v", setupErr)
 		nc.AddResult(TestResult{
-			TestID:     node.ID + "_setup",
-			Verdict:    "FAIL",
-			Detail:     fmt.Sprintf("setup failed: %v", setupErr),
-			DurationMs: int(setupDur.Milliseconds()),
+			TestID:  node.ID + "_setup",
+			Verdict: "FAIL",
+			Detail:  fmt.Sprintf("setup failed: %v", setupErr),
+			StartMs: t0.UnixMilli(),
+			EndMs:   now,
 		})
 	} else if node.Run != nil {
 		beforeCount := len(nc.Results)
-		runT0 := time.Now()
+		startMs := time.Now().UnixMilli()
 		node.Run(nc)
-		runDur := int(time.Since(runT0).Milliseconds())
+		endMs := time.Now().UnixMilli()
 		added := len(nc.Results) - beforeCount
 		if added == 0 {
 			nc.AddResult(TestResult{
@@ -188,25 +187,23 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 			if r.TestID == "" {
 				r.TestID = node.ID
 			}
-			if r.DurationMs == 0 {
-				r.DurationMs = runDur
+			if r.StartMs == 0 {
+				r.StartMs = startMs
 			}
+			if r.EndMs == 0 {
+				r.EndMs = endMs
+			}
+			r.DurationMs = int(r.EndMs - r.StartMs)
 		}
 		nr.Verdict = "PASS"
 	} else if len(node.Children) > 0 {
 		allSkipped := true
-		firstResult := true
 		for _, child := range node.Children {
 			if nc.failed {
 				skipNode(child, nc, "skipped: device already failed")
 				continue
 			}
-			beforeCount := len(nc.Results)
 			cr := Walk(child, nc)
-			if firstResult && setupDur > 0 && len(nc.Results) > beforeCount {
-				nc.Results[beforeCount].DurationMs += int(setupDur.Milliseconds())
-				firstResult = false
-			}
 			if cr.Verdict == "FAIL" {
 				nr.Verdict = "FAIL"
 			}
@@ -226,12 +223,7 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 	}
 
 	if node.Teardown != nil {
-		teardownT0 := time.Now()
 		node.Teardown(nc)
-		teardownDur := time.Since(teardownT0)
-		if teardownDur > 0 && len(nc.Results) > 0 {
-			nc.Results[len(nc.Results)-1].DurationMs += int(teardownDur.Milliseconds())
-		}
 	}
 
 	nc.currentGroup = prevGroup
@@ -243,11 +235,14 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 // skipNode emits SKIP results for a node and all its leaf descendants.
 func skipNode(node *TestNode, nc *NodeCtx, detail string) {
 	if node.Run != nil {
+		now := time.Now().UnixMilli()
 		nc.AddResult(TestResult{
 			TestID:   node.ID,
 			Verdict:  "SKIP",
 			Detail:   detail,
 			Optional: true,
+			StartMs:  now,
+			EndMs:    now,
 		})
 		return
 	}
