@@ -5,20 +5,20 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"sort"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
 
 type RunContext struct {
-	ProbeSerial string
-	UARTPort    string
-	Baud        int
-	Timeout     int
-	DutID       string
-	Board       string
-	OutputDir   string
+	ProbeSerial    string
+	UARTPort       string
+	Baud           int
+	Timeout        int
+	DutID          string
+	Board          string
+	OutputDir      string
 	NoFlash        bool
 	NoUpload       bool
 	NoEncrypt      bool
@@ -27,7 +27,7 @@ type RunContext struct {
 	FWVersion      string
 	Pipeline       bool
 	Verbose        bool
-	ServerURL   string
+	ServerURL      string
 
 	// Pipeline identity propagation (set by MFG phase after Provision step)
 	PipelineChipUID  string
@@ -69,13 +69,19 @@ func (ctx *RunContext) Preflight() (TestResult, error) {
 	if ctx.Instruments.DUTIdentifier == nil {
 		ms := int(time.Since(t0).Milliseconds())
 		err := fmt.Errorf("no DUTIdentifier instrument -- cannot verify provisioning")
-		return SetupResult("preflight", "FAIL", err.Error(), ms), err
+		r := SetupResult("preflight", "FAIL", err.Error(), ms)
+		r.StartMs = t0.UnixMilli()
+		r.EndMs = time.Now().UnixMilli()
+		return r, err
 	}
 
 	identity, err := ResolveIdentity(ctx.Instruments.DUTIdentifier, ctx.PipelineChipUID, ctx.PipelineSerial)
 	if err != nil {
 		ms := int(time.Since(t0).Milliseconds())
-		return SetupResult("preflight", "FAIL", err.Error(), ms), err
+		r := SetupResult("preflight", "FAIL", err.Error(), ms)
+		r.StartMs = t0.UnixMilli()
+		r.EndMs = time.Now().UnixMilli()
+		return r, err
 	}
 
 	ctx.Identity = identity
@@ -84,10 +90,13 @@ func (ctx *RunContext) Preflight() (TestResult, error) {
 		ctx.Instruments.Programmer.Reset()
 	}
 	ms := int(time.Since(t0).Milliseconds())
-	return SetupMeasured("preflight", "PASS",
+	r := SetupMeasured("preflight", "PASS",
 		ms, 0, 10000, "ms",
 		fmt.Sprintf("Device %s -- %s (via %s, probe: %s)", identity.ChipUID, identity.Serial, identity.Source, ctx.ProbeSerial),
-		ms), nil
+		ms)
+	r.StartMs = t0.UnixMilli()
+	r.EndMs = time.Now().UnixMilli()
+	return r, nil
 }
 
 func (ctx *RunContext) Flash(images map[string][]byte) (TestResult, error) {
