@@ -93,14 +93,16 @@ type NativeSystemTest struct {
 	stopLogcat         func()
 
 	// Online audio capture state (populated by online_audio group Setup)
-	onlineFrameCount  int
-	onlineDecResult   *DecodeResult
-	onlineWtResult    *WalltimeDecodeResult
-	onlineCompactPath string
-	onlineText        string
-	onlineTranscribed bool
+	onlineCaptureDurMs int
+	onlineFrameCount   int
+	onlineDecResult    *DecodeResult
+	onlineWtResult     *WalltimeDecodeResult
+	onlineCompactPath  string
+	onlineText         string
+	onlineTranscribed  bool
 
 	// Offline sync decode state (populated by offline_audio_sync group Setup)
+	offlineSyncDurMs    int
 	offlineFrameCount   int
 	offlineDecoded      int
 	offlineDecDurationS float64
@@ -747,6 +749,8 @@ func (st *NativeSystemTest) adbCmd(args ...string) *exec.Cmd {
 // in st.online* fields for child nodes to report individually.
 // Returns an error if capture cannot proceed (no BLE connection).
 func (st *NativeSystemTest) captureOnlineAudio() error {
+	captureT0 := time.Now()
+	defer func() { st.onlineCaptureDurMs = int(time.Since(captureT0).Milliseconds()) }()
 	SetSystemVolume(100)
 	fmt.Println("\n  Online Audio Stream (BLE)")
 
@@ -853,10 +857,11 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 }
 
 func (st *NativeSystemTest) testRefTranscribe() {
+	t0 := time.Now()
 	if st.speechWAV == "" {
 		st.addResult(TestResult{
 			TestID: "ref_transcribe", Group: "Audio Path — Online", Verdict: "FAIL",
-			Detail: "Reference speech WAV not found",
+			Detail: "Reference speech WAV not found", DurationMs: int(time.Since(t0).Milliseconds()),
 		})
 		return
 	}
@@ -864,24 +869,26 @@ func (st *NativeSystemTest) testRefTranscribe() {
 	if st.refText == "" {
 		st.addResult(TestResult{
 			TestID: "ref_transcribe", Group: "Audio Path — Online", Verdict: "FAIL",
-			Detail: "ASR returned empty text for reference speech",
+			Detail: "ASR returned empty text for reference speech", DurationMs: int(time.Since(t0).Milliseconds()),
 		})
 		return
 	}
 	st.addResult(TestResult{
 		TestID: "ref_transcribe", Group: "Audio Path — Online", Verdict: "PASS",
 		Measured: len(strings.Fields(st.refText)), LowerLimit: 1, Units: "words",
-		Detail: fmt.Sprintf("%d words from reference speech", len(strings.Fields(st.refText))),
+		Detail:     fmt.Sprintf("%d words from reference speech", len(strings.Fields(st.refText))),
+		DurationMs: int(time.Since(t0).Milliseconds()),
 	})
 }
 
 func (st *NativeSystemTest) testOnlineTranscribe() {
+	t0 := time.Now()
 	dec := st.onlineDecResult
 	wt := st.onlineWtResult
 	if dec == nil || dec.DurationS < 3.0 || wt == nil || wt.AudioPct < 20 {
 		st.addResult(TestResult{
 			TestID: "online_transcribe", Group: "Audio Path — Online", Verdict: "FAIL",
-			Detail: st.onlineDecodeFailReason(),
+			Detail: st.onlineDecodeFailReason(), DurationMs: int(time.Since(t0).Milliseconds()),
 		})
 		return
 	}
@@ -889,7 +896,7 @@ func (st *NativeSystemTest) testOnlineTranscribe() {
 	if st.onlineText == "" {
 		st.addResult(TestResult{
 			TestID: "online_transcribe", Group: "Audio Path — Online", Verdict: "FAIL",
-			Detail: "ASR returned empty text",
+			Detail: "ASR returned empty text", DurationMs: int(time.Since(t0).Milliseconds()),
 		})
 		return
 	}
@@ -897,12 +904,12 @@ func (st *NativeSystemTest) testOnlineTranscribe() {
 	st.addResult(TestResult{
 		TestID: "online_transcribe", Group: "Audio Path — Online", Verdict: "PASS",
 		Measured: len(strings.Fields(st.onlineText)), LowerLimit: 1, Units: "words",
-		Detail: fmt.Sprintf("%d words transcribed", len(strings.Fields(st.onlineText))),
+		Detail:     fmt.Sprintf("%d words transcribed", len(strings.Fields(st.onlineText))),
+		DurationMs: int(time.Since(t0).Milliseconds()),
 	})
 }
 
 func (st *NativeSystemTest) testOnlineFrameCount() {
-	t0 := time.Now()
 	n := st.onlineFrameCount
 	r := TestResult{
 		TestID:     "ble_audio_stream",
@@ -910,7 +917,7 @@ func (st *NativeSystemTest) testOnlineFrameCount() {
 		Measured:   n,
 		LowerLimit: 10,
 		Units:      "frames",
-		DurationMs: int(time.Since(t0).Milliseconds()),
+		DurationMs: st.onlineCaptureDurMs,
 	}
 	if n <= 10 {
 		r.Verdict = "FAIL"
@@ -1565,6 +1572,8 @@ func (st *NativeSystemTest) testBLEReconnect() {
 }
 
 func (st *NativeSystemTest) testOfflineAudioSync() {
+	syncT0 := time.Now()
+	defer func() { st.offlineSyncDurMs = int(time.Since(syncT0).Milliseconds()) }()
 	if !st.offlineReady {
 		st.offlineSyncDetail = "Offline storage not prepared"
 		return
@@ -1799,6 +1808,7 @@ func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint6
 }
 
 func (st *NativeSystemTest) testOfflineTranscribe() {
+	t0 := time.Now()
 	if !st.offlineSyncDone || st.offlineDecDurationS < 1.0 {
 		detail := "Audio decode insufficient"
 		if !st.offlineSyncDone {
@@ -1808,7 +1818,7 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 		}
 		st.addResult(TestResult{
 			TestID: "offline_transcribe", Group: "Audio Path — Offline", Verdict: "FAIL",
-			Detail: detail,
+			Detail: detail, DurationMs: int(time.Since(t0).Milliseconds()),
 		})
 		return
 	}
@@ -1816,7 +1826,7 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 	if st.offlineText == "" {
 		st.addResult(TestResult{
 			TestID: "offline_transcribe", Group: "Audio Path — Offline", Verdict: "FAIL",
-			Detail: "ASR returned empty text",
+			Detail: "ASR returned empty text", DurationMs: int(time.Since(t0).Milliseconds()),
 		})
 		return
 	}
@@ -1824,14 +1834,16 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 	st.addResult(TestResult{
 		TestID: "offline_transcribe", Group: "Audio Path — Offline", Verdict: "PASS",
 		Measured: len(strings.Fields(st.offlineText)), LowerLimit: 1, Units: "words",
-		Detail: fmt.Sprintf("%d words transcribed", len(strings.Fields(st.offlineText))),
+		Detail:     fmt.Sprintf("%d words transcribed", len(strings.Fields(st.offlineText))),
+		DurationMs: int(time.Since(t0).Milliseconds()),
 	})
 }
 
 func (st *NativeSystemTest) testOfflineSyncFrameCount() {
 	r := TestResult{
-		TestID: "offline_audio_sync",
-		Group:  "Audio Path — Offline",
+		TestID:     "offline_audio_sync",
+		Group:      "Audio Path — Offline",
+		DurationMs: st.offlineSyncDurMs,
 	}
 	if !st.offlineSyncDone {
 		r.Verdict = "FAIL"
