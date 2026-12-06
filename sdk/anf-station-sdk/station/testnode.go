@@ -168,13 +168,29 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 		})
 	} else if node.Run != nil {
 		beforeCount := len(nc.Results)
+		runT0 := time.Now()
 		node.Run(nc)
-		if len(nc.Results) == beforeCount {
+		runDur := int(time.Since(runT0).Milliseconds())
+		added := len(nc.Results) - beforeCount
+		if added == 0 {
 			nc.AddResult(TestResult{
 				TestID:  node.ID,
 				Verdict: "FAIL",
 				Detail:  "test step produced no result",
 			})
+			added = 1
+		}
+		if added > 1 {
+			fmt.Printf("  WARNING: node %q produced %d results (expected 1)\n", node.ID, added)
+		}
+		for i := beforeCount; i < len(nc.Results); i++ {
+			r := &nc.Results[i]
+			if r.TestID == "" {
+				r.TestID = node.ID
+			}
+			if r.DurationMs == 0 {
+				r.DurationMs = runDur
+			}
 		}
 		nr.Verdict = "PASS"
 	} else if len(node.Children) > 0 {
