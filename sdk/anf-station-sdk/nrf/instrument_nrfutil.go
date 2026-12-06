@@ -122,6 +122,7 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 			"--firmware", t.hex,
 			"--serial-number", n.serial,
 			"--core", t.core,
+			"--swd-clock-frequency", "4000",
 			"--options", fmt.Sprintf("chip_erase_mode=%s,verify=VERIFY_READ", eraseMode),
 		}
 

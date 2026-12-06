@@ -18,7 +18,7 @@ station:
   vision_service_id: "1a564a46-dc46-4660-aa06-2d9b6a194ff5"
 
 instruments:
-  programmer: "nrfjprog:69730329"
+  programmer: "nrfutil:69730329"
   ble: "native"
   camera: "none"
   speaker: "native"
