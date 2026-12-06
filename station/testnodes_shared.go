@@ -63,6 +63,75 @@ func BatteryNode(st *NativeSystemTest) *TestNode {
 	}
 }
 
+// OnlineAudioNode returns a group with Setup (capture+decode+transcribe) and 4 single-result children.
+func OnlineAudioNode(st *NativeSystemTest) *TestNode {
+	return &TestNode{
+		ID:   "online_audio",
+		Name: "Audio Path — Online",
+		Tag:  "audio_online",
+		Setup: func(nc *NodeCtx) error {
+			return st.captureOnlineAudio()
+		},
+		Children: []*TestNode{
+			{
+				ID:   "ble_audio_stream",
+				Name: "BLE Audio Stream",
+				Run: func(nc *NodeCtx) {
+					st.testOnlineFrameCount()
+					st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
+				},
+			},
+			{
+				ID:   "online_audio_activity",
+				Name: "Online Audio Activity",
+				Run:  func(nc *NodeCtx) { st.testOnlineAudioActivity() },
+			},
+			{
+				ID:   "online_wer",
+				Name: "Online WER",
+				Run:  func(nc *NodeCtx) { st.testOnlineWER() },
+			},
+			{
+				ID:   "online_keyword_match",
+				Name: "Online Keyword Match",
+				Run:  func(nc *NodeCtx) { st.testOnlineKeywordMatch() },
+			},
+		},
+	}
+}
+
+// OfflineAudioSyncNode returns a group with Setup (sync+decode+transcribe) and 3 single-result children.
+func OfflineAudioSyncNode(st *NativeSystemTest) *TestNode {
+	return &TestNode{
+		ID:   "offline_audio_sync_group",
+		Name: "Offline Audio Sync",
+		Setup: func(nc *NodeCtx) error {
+			st.testOfflineAudioSync()
+			return nil
+		},
+		Children: []*TestNode{
+			{
+				ID:   "offline_audio_sync",
+				Name: "Offline Audio Sync",
+				Run: func(nc *NodeCtx) {
+					st.testOfflineSyncFrameCount()
+					st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
+				},
+			},
+			{
+				ID:   "offline_wer",
+				Name: "Offline WER",
+				Run:  func(nc *NodeCtx) { st.testOfflineWER() },
+			},
+			{
+				ID:   "offline_keyword_match",
+				Name: "Offline Keyword Match",
+				Run:  func(nc *NodeCtx) { st.testOfflineKeywordMatch() },
+			},
+		},
+	}
+}
+
 // LEDBlueNode returns a step for LED blue visual verification.
 func LEDBlueNode(st *NativeSystemTest, baselinePath string) *TestNode {
 	return &TestNode{

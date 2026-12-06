@@ -54,7 +54,6 @@ type NodeCtx struct {
 	Meta         map[string]string
 	Artifacts    []string
 	RunDir       string
-	StopOnFail   bool
 	PhaseName    string
 	failed       bool
 	currentGroup string
@@ -92,12 +91,11 @@ func NewNodeCtx(rc *RunContext) *NodeCtx {
 	}
 
 	return &NodeCtx{
-		RunCtx:     rc,
-		Caps:       caps,
-		Results:    nil,
-		Meta:       map[string]string{},
-		RunDir:     rc.RunDir,
-		StopOnFail: !rc.ContinueOnFail,
+		RunCtx:  rc,
+		Caps:    caps,
+		Results: nil,
+		Meta:    map[string]string{},
+		RunDir:  rc.RunDir,
 	}
 }
 
@@ -159,21 +157,35 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 	if setupErr != nil {
 		nr.Verdict = "FAIL"
 		nr.Detail = fmt.Sprintf("setup failed: %v", setupErr)
+		nc.AddResult(TestResult{
+			TestID:  node.ID + "_setup",
+			Verdict: "FAIL",
+			Detail:  fmt.Sprintf("setup failed: %v", setupErr),
+		})
 	} else if node.Run != nil {
+		beforeCount := len(nc.Results)
 		node.Run(nc)
+		if len(nc.Results) == beforeCount {
+			nc.AddResult(TestResult{
+				TestID:  node.ID,
+				Verdict: "FAIL",
+				Detail:  "test step produced no result",
+			})
+		}
 		nr.Verdict = "PASS"
 	} else if len(node.Children) > 0 {
 		allSkipped := true
 		for _, child := range node.Children {
+			if nc.failed {
+				skipNode(child, nc, "skipped: device already failed")
+				continue
+			}
 			cr := Walk(child, nc)
 			if cr.Verdict == "FAIL" {
 				nr.Verdict = "FAIL"
 			}
 			if cr.Verdict != "SKIP" {
 				allSkipped = false
-			}
-			if nc.StopOnFail && nc.failed {
-				break
 			}
 		}
 		if nr.Verdict == "" {
@@ -195,6 +207,22 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 	nr.Duration = time.Since(t0)
 	nr.Results = nc.Results
 	return nr
+}
+
+// skipNode emits SKIP results for a node and all its leaf descendants.
+func skipNode(node *TestNode, nc *NodeCtx, detail string) {
+	if node.Run != nil {
+		nc.AddResult(TestResult{
+			TestID:   node.ID,
+			Verdict:  "SKIP",
+			Detail:   detail,
+			Optional: true,
+		})
+		return
+	}
+	for _, child := range node.Children {
+		skipNode(child, nc, detail)
+	}
 }
 
 func canRun(node *TestNode, nc *NodeCtx) bool {

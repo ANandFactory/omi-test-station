@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// BuildSystemTestTree constructs the full system test as a TestNode tree.
 // BuildSystemTestTree constructs the system test as a TestNode tree.
 func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 	// var ledBaselinePath string  // disabled with LED tests
@@ -45,18 +44,18 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 			st.meta["fw_version"] = st.fwVersion
 		},
 		Children: []*TestNode{
-			// [1/13] Boot Log
+			// Boot Log
 			{
 				ID:   "boot_log",
 				Name: "Boot Log",
 				Run:  func(nc *NodeCtx) { st.testBootLog(nc.RunCtx) },
 			},
 
-			// Device reset + LED baseline + BLE setup
+			// BLE Tests — device prep is Setup, then BLE connect/DIS/etc as children
 			{
-				ID:   "device_prep",
-				Name: "Device Prep",
-				Run: func(nc *NodeCtx) {
+				ID:   "ble_tests",
+				Name: "BLE Tests",
+				Setup: func(nc *NodeCtx) error {
 					fmt.Println("\n  Resetting device for BLE test...")
 					ctx := nc.RunCtx
 
@@ -77,14 +76,14 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 								for _, d := range devs {
 									if strings.Contains(d.Name, "Omi") || strings.Contains(d.Name, "Friend") {
 										fmt.Printf("  Device advertising after %.0fs\n", time.Since(bootDeadline.Add(-10*time.Second)).Seconds())
-										goto treePrepDone
+										goto prepDone
 									}
 								}
 							}
 						}
 					}
 					fmt.Println("  Boot timeout — proceeding anyway")
-				treePrepDone:
+				prepDone:
 
 					if !st.isNativeBLE() {
 						fmt.Println("  Ensuring Android BLE is enabled...")
@@ -108,97 +107,20 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 							time.Sleep(3 * time.Second)
 						}
 					}
+					return nil
+				},
+				Children: []*TestNode{
+					BLEConnectNode(st),
+					DISNode(st),
+					TimeSyncNode(st),
+					BatteryNode(st),
 				},
 			},
 
-			// [2/13] + [3/13] BLE scan + connect + GATT (always runs)
-			BLEConnectNode(st),
+			// Online Audio — group with Setup (capture+decode+transcribe), 4 child steps
+			OnlineAudioNode(st),
 
-			// [4/13] DIS
-			DISNode(st),
-
-			// [5/13] Time Sync
-			TimeSyncNode(st),
-
-			// [6/13] Battery
-			BatteryNode(st),
-
-			// LED visual tests disabled: current Gettop fixtures lack camera mounting bracket.
-			// Uncomment when fixtures have cameras installed.
-			//
-			// // [7/13] LED Blue
-			// {
-			// 	ID:       "led_blue_group",
-			// 	Name:     "LED Blue Group",
-			// 	Tag:      "led",
-			// 	Requires: []Capability{CapCamera},
-			// 	Run: func(nc *NodeCtx) {
-			// 		if st.conn == nil {
-			// 			fmt.Println("  BLE disconnected before LED — reconnecting...")
-			// 			st.reconnect()
-			// 		}
-			// 		time.Sleep(5 * time.Second)
-			// 		fmt.Println("\n[7/13] LED Blue (connected)")
-			// 		st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected.jpg")
-			//
-			// 		if len(st.results) > 0 {
-			// 			last := st.results[len(st.results)-1]
-			// 			if last.TestID == "led_visual_blue" && last.Verdict == "FAIL" && strings.Contains(last.Detail, "Expected B") {
-			// 				fmt.Println("  LED still red — retrying after 5s...")
-			// 				time.Sleep(5 * time.Second)
-			// 				st.results = st.results[:len(st.results)-1]
-			// 				st.testLED("led_visual_blue", "B", ledBaselinePath, "led_connected_retry.jpg")
-			// 			}
-			// 		}
-			//
-			// 		st.attachFile("led_visual_blue", "led_baseline.jpg", "image/jpeg", "LED Baseline")
-			// 		st.attachFileFirstOf("led_visual_blue", "image/jpeg", "LED Connected (blue)",
-			// 			"led_connected_annotated.jpg", "led_connected_retry.jpg", "led_connected.jpg")
-			// 	},
-			// },
-			//
-			// // [8/13] LED Red
-			// {
-			// 	ID:       "led_red_group",
-			// 	Name:     "LED Red Group",
-			// 	Tag:      "led",
-			// 	Requires: []Capability{CapCamera},
-			// 	Run: func(nc *NodeCtx) {
-			// 		fmt.Println("\n[8/13] LED Red (disconnect → wait → capture)")
-			// 		st.testLEDRed(ledBaselinePath)
-			// 		st.attachFile("led_visual_red", "led_baseline.jpg", "image/jpeg", "LED Baseline")
-			// 		st.attachFileFirstOf("led_visual_red", "image/jpeg", "LED Disconnected (red)",
-			// 			"led_disconnected_annotated.jpg", "led_disconnected.jpg")
-			// 	},
-			// },
-			//
-			// // Reconnect BLE after LED red disconnect
-			// {
-			// 	ID:   "led_ble_recover",
-			// 	Name: "BLE Recover After LED",
-			// 	Tag:  "led",
-			// 	Run: func(nc *NodeCtx) {
-			// 		if st.conn == nil {
-			// 			fmt.Println("  Reconnecting BLE after LED red...")
-			// 			st.reconnect()
-			// 		}
-			// 	},
-			// },
-
-			// [9/13] Online Audio Stream
-			{
-				ID:   "online_audio",
-				Name: "Online Audio Stream",
-				Tag:  "audio_online",
-				Run: func(nc *NodeCtx) {
-					SetSystemVolume(100)
-					fmt.Println("\n[9/13] Online Audio Stream (BLE)")
-					st.testBLEAudioStream()
-					st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
-				},
-			},
-
-			// [10-13/13] Offline group
+			// Offline Audio Path
 			{
 				ID:   "offline_group",
 				Name: "Offline Audio Path",
@@ -208,14 +130,14 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 						ID:   "offline_storage_prep",
 						Name: "Offline Storage Prep",
 						Run: func(nc *NodeCtx) {
-							fmt.Println("\n[10/13] Offline Storage Prep")
 							st.testOfflineStoragePrep()
 						},
 					},
+					// Offline recording sub-group: disconnect is Setup, recording + reconnect are children
 					{
-						ID:   "offline_disconnect",
-						Name: "BLE Disconnect",
-						Run: func(nc *NodeCtx) {
+						ID:   "offline_capture",
+						Name: "Offline Capture",
+						Setup: func(nc *NodeCtx) error {
 							fmt.Println("\n  Full BLE disconnect...")
 							if st.conn != nil {
 								st.conn.Disconnect()
@@ -227,40 +149,33 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 								StopCompanionApp(st.ctx.Instruments.CompanionPhone)
 							}
 							fmt.Println("  BLE disconnected — device records offline to ring buffer")
+							return nil
+						},
+						Children: []*TestNode{
+							{
+								ID:   "offline_recording",
+								Name: "Offline Recording",
+								Run: func(nc *NodeCtx) {
+									st.testOfflineRecording()
+								},
+							},
+							{
+								ID:   "ble_reconnect",
+								Name: "BLE Reconnect",
+								Run: func(nc *NodeCtx) {
+									st.testBLEReconnect()
+								},
+							},
 						},
 					},
-					{
-						ID:   "offline_recording",
-						Name: "Offline Recording",
-						Run: func(nc *NodeCtx) {
-							fmt.Println("\n[11/13] Offline Recording (speech while BLE disconnected)")
-							st.testOfflineRecording()
-						},
-					},
-					{
-						ID:   "ble_reconnect",
-						Name: "BLE Reconnect",
-						Run: func(nc *NodeCtx) {
-							fmt.Println("\n[12/13] BLE Reconnect")
-							st.testBLEReconnect()
-						},
-					},
-					{
-						ID:   "offline_audio_sync",
-						Name: "Offline Audio Sync",
-						Run: func(nc *NodeCtx) {
-							fmt.Println("\n[13/13] Offline Audio Sync")
-							st.testOfflineAudioSync()
-							st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
-						},
-					},
+					// Offline Audio Sync — group with Setup (sync+decode+transcribe), 3 child steps
+					OfflineAudioSyncNode(st),
 				},
 			},
 		},
 	}
 }
 
-// RunNativeSystemTestTree executes the system test suite using the TestNode tree.
 // RunNativeSystemTestTree executes the system test suite using the TestNode tree.
 func RunNativeSystemTestTree(ctx *RunContext) ([]TestResult, map[string]string, error) {
 	fwVer := ctx.FWVersion
@@ -278,7 +193,7 @@ func RunNativeSystemTestTree(ctx *RunContext) ([]TestResult, map[string]string, 
 		programmer: ctx.Instruments.Programmer,
 		fwVersion:  fwVer,
 		meta:       map[string]string{},
-		nodeCtx:    nc,
+		nc:         nc,
 	}
 
 	tree := BuildSystemTestTree(st)
@@ -292,5 +207,5 @@ func RunNativeSystemTestTree(ctx *RunContext) ([]TestResult, map[string]string, 
 	fmt.Printf("\nTestNode tree: %dP/%dF/%dS (verdict: %s, %s)\n",
 		passed, failed, skipped, nr.Verdict, nr.Duration.Truncate(time.Millisecond))
 
-	return st.results, st.meta, nil
+	return nc.Results, st.meta, nil
 }
