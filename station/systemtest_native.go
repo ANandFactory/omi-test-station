@@ -1884,18 +1884,26 @@ func transcribeWAV(wavPath string) string {
 		opts = &anf.TranscribeOptions{StationID: ANFStationUUID}
 	}
 
-	result, err := c.Transcribe(ctx, provider, programID, wavPath, opts)
-	if err != nil {
-		fmt.Printf("  transcribe error: %v\n", err)
-		return ""
+	const maxAttempts = 3
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		result, err := c.Transcribe(ctx, provider, programID, wavPath, opts)
+		if err != nil {
+			fmt.Printf("  transcribe error: %v\n", err)
+			return ""
+		}
+		text := strings.TrimSpace(result.Text)
+		if text != "" {
+			fmt.Printf("  transcribe: got %d words\n", len(strings.Fields(text)))
+			return text
+		}
+		if attempt < maxAttempts {
+			fmt.Printf("  transcribe: empty response (attempt %d/%d), retrying in 2s...\n", attempt, maxAttempts)
+			time.Sleep(2 * time.Second)
+		} else {
+			fmt.Printf("  transcribe: platform returned empty text after %d attempts for %.1f KB audio\n", maxAttempts, sizeKB)
+		}
 	}
-	text := strings.TrimSpace(result.Text)
-	if text == "" {
-		fmt.Printf("  transcribe: platform returned empty text for %.1f KB audio\n", sizeKB)
-	} else {
-		fmt.Printf("  transcribe: got %d words\n", len(strings.Fields(text)))
-	}
-	return text
+	return ""
 }
 
 func computeWER(reference, hypothesis string) (wer float64, subs, ins, dels int) {
