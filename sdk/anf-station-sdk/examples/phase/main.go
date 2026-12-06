@@ -4,8 +4,8 @@ package main
 import (
 	"my-test-station/phases/fct"
 
-	"anf-station-sdk/station"
 	_ "anf-station-sdk/nrf" // registers J-Link/nrfutil instrument factories
+	"anf-station-sdk/station"
 	// _ "anf-station-sdk/esp32" // uncomment for ESP32 products
 )
 
@@ -21,4 +21,3 @@ func main() { station.RunSingle(fct.New()) }
 
 // For a multi-phase manufacturing pipeline, create a composite Phase
 // (see phases/mfg/phase.go) and use station.RunSingle(mfg.New()).
-

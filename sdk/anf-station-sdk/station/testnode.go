@@ -40,14 +40,14 @@ type TestNode struct {
 
 	Requires []Capability
 
-	Setup    func(*NodeCtx) error
-	Run      func(*NodeCtx) // leaf execution — adds results to NodeCtx
-	Teardown func(*NodeCtx) // always runs, even after failure
+	Setup    func(*PhaseCtx) error
+	Run      func(*PhaseCtx) // leaf execution — adds results to PhaseCtx
+	Teardown func(*PhaseCtx) // always runs, even after failure
 	Children []*TestNode
 }
 
-// NodeCtx is the execution context passed through the tree walk.
-type NodeCtx struct {
+// PhaseCtx is the execution context passed through the tree walk.
+type PhaseCtx struct {
 	RunCtx       *RunContext
 	Caps         map[Capability]bool
 	Results      []TestResult
@@ -59,8 +59,8 @@ type NodeCtx struct {
 	currentGroup string
 }
 
-// NewNodeCtx creates a NodeCtx from a RunContext with auto-detected capabilities.
-func NewNodeCtx(rc *RunContext) *NodeCtx {
+// NewPhaseCtx creates a PhaseCtx from a RunContext with auto-detected capabilities.
+func NewPhaseCtx(rc *RunContext) *PhaseCtx {
 	caps := map[Capability]bool{}
 
 	if rc.Instruments != nil {
@@ -90,7 +90,7 @@ func NewNodeCtx(rc *RunContext) *NodeCtx {
 		caps[CapProgrammer] = true
 	}
 
-	return &NodeCtx{
+	return &PhaseCtx{
 		RunCtx:  rc,
 		Caps:    caps,
 		Results: nil,
@@ -99,10 +99,26 @@ func NewNodeCtx(rc *RunContext) *NodeCtx {
 	}
 }
 
+// Init resets the PhaseCtx from a RunContext, detecting capabilities.
+func (pc *PhaseCtx) Init(rc *RunContext) {
+	*pc = *NewPhaseCtx(rc)
+}
+
+// TestResults returns the accumulated test results.
+func (pc *PhaseCtx) TestResults() []TestResult { return pc.Results }
+
+// TestMeta returns the accumulated metadata.
+func (pc *PhaseCtx) TestMeta() map[string]string {
+	if pc.Meta == nil {
+		return map[string]string{}
+	}
+	return pc.Meta
+}
+
 // AddResult appends a test result to the context.
 // Empty Group is filled from currentGroup (set by tagged parent nodes).
 // When PhaseName is set, the group is auto-prefixed as "PhaseName > Group".
-func (nc *NodeCtx) AddResult(r TestResult) {
+func (nc *PhaseCtx) AddResult(r TestResult) {
 	if r.Group == "" && nc.currentGroup != "" {
 		r.Group = nc.currentGroup
 	}
@@ -119,7 +135,7 @@ func (nc *NodeCtx) AddResult(r TestResult) {
 }
 
 // AddSkip adds a SKIP result for a node.
-func (nc *NodeCtx) AddSkip(testID, detail string) {
+func (nc *PhaseCtx) AddSkip(testID, detail string) {
 	nc.AddResult(TestResult{
 		TestID:  testID,
 		Verdict: "SKIP",
@@ -133,7 +149,7 @@ func (nc *NodeCtx) AddSkip(testID, detail string) {
 //  2. Setup (if present)
 //  3. Run children (branch) or Run (leaf)
 //  4. Teardown (always, even after failure)
-func Walk(node *TestNode, nc *NodeCtx) NodeResult {
+func Walk(node *TestNode, nc *PhaseCtx) NodeResult {
 	t0 := time.Now()
 	nr := NodeResult{NodeID: node.ID}
 
@@ -233,7 +249,7 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 }
 
 // skipNode emits SKIP results for a node and all its leaf descendants.
-func skipNode(node *TestNode, nc *NodeCtx, detail string) {
+func skipNode(node *TestNode, nc *PhaseCtx, detail string) {
 	if node.Run != nil {
 		now := time.Now().UnixMilli()
 		nc.AddResult(TestResult{
@@ -251,7 +267,7 @@ func skipNode(node *TestNode, nc *NodeCtx, detail string) {
 	}
 }
 
-func canRun(node *TestNode, nc *NodeCtx) bool {
+func canRun(node *TestNode, nc *PhaseCtx) bool {
 	for _, cap := range node.Requires {
 		if !nc.Caps[cap] {
 			return false
@@ -263,7 +279,7 @@ func canRun(node *TestNode, nc *NodeCtx) bool {
 	return true
 }
 
-func skipReason(node *TestNode, nc *NodeCtx) string {
+func skipReason(node *TestNode, nc *PhaseCtx) string {
 	for _, cap := range node.Requires {
 		if !nc.Caps[cap] {
 			return fmt.Sprintf("requires %s", cap)
@@ -335,7 +351,7 @@ func PrefixGroup(r *TestResult, phaseName string) {
 }
 
 // ApplyPhaseName prefixes all results' Group and Phase with phaseName.
-func (nc *NodeCtx) ApplyPhaseName(phaseName string) {
+func (nc *PhaseCtx) ApplyPhaseName(phaseName string) {
 	for i := range nc.Results {
 		PrefixGroup(&nc.Results[i], phaseName)
 		if nc.Results[i].Phase == "" {
@@ -345,7 +361,7 @@ func (nc *NodeCtx) ApplyPhaseName(phaseName string) {
 }
 
 // GroupOrder returns unique group names in the order they appear in results.
-func (nc *NodeCtx) GroupOrder() []string {
+func (nc *PhaseCtx) GroupOrder() []string {
 	seen := map[string]bool{}
 	var order []string
 	for _, r := range nc.Results {
@@ -358,7 +374,7 @@ func (nc *NodeCtx) GroupOrder() []string {
 }
 
 // Verdict returns PASS if all results passed, FAIL otherwise.
-func (nc *NodeCtx) Verdict() string {
+func (nc *PhaseCtx) Verdict() string {
 	for _, t := range nc.Results {
 		if t.Verdict == "FAIL" {
 			return "FAIL"
@@ -371,7 +387,7 @@ func (nc *NodeCtx) Verdict() string {
 }
 
 // Summary returns pass/fail/skip counts as an FCTSummary.
-func (nc *NodeCtx) Summary() FCTSummary {
+func (nc *PhaseCtx) Summary() FCTSummary {
 	s := FCTSummary{Total: len(nc.Results)}
 	for _, t := range nc.Results {
 		switch t.Verdict {

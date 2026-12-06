@@ -19,7 +19,9 @@ var appHex []byte
 //go:embed embed/merged_CPUNET.hex
 var netHex []byte
 
-type fctPhase struct{}
+type fctPhase struct {
+	station.PhaseCtx
+}
 
 func New() station.Phase { return &fctPhase{} }
 
@@ -54,33 +56,30 @@ type fctState struct {
 	tonePlayer *station.AudioPlayer
 }
 
-func (p *fctPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
+func (p *fctPhase) Run(ctx *station.RunContext) error {
 	info := p.Info()
+	p.PhaseCtx.Init(ctx)
+	p.PhaseName = info.Name
+
 	st := &fctState{ctx: ctx, info: info}
-
 	tree := st.buildTree()
-	nc := station.NewNodeCtx(ctx)
-	nc.PhaseName = info.Name
-	nr := station.Walk(tree, nc)
+	nr := station.Walk(tree, &p.PhaseCtx)
 
-	var runErr error
 	if nr.Verdict == "FAIL" {
-		for _, r := range nc.Results {
+		for _, r := range p.Results {
 			if r.Verdict == "FAIL" {
-				runErr = fmt.Errorf("%s: %s", r.TestID, r.Detail)
-				break
+				return fmt.Errorf("%s: %s", r.TestID, r.Detail)
 			}
 		}
 	}
-
-	return nc, runErr
+	return nil
 }
 
 func (st *fctState) buildTree() *station.TestNode {
 	return &station.TestNode{
 		ID:   "fct",
 		Name: "FCT",
-		Setup: func(nc *station.NodeCtx) error {
+		Setup: func(nc *station.PhaseCtx) error {
 			st.ctx.DetectProbeIfNeeded()
 			return nil
 		},
@@ -88,7 +87,7 @@ func (st *fctState) buildTree() *station.TestNode {
 			{
 				ID:   "preflight",
 				Name: "Preflight",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					r, err := st.ctx.Preflight()
 					nc.AddResult(r)
 					if err != nil {
@@ -99,7 +98,7 @@ func (st *fctState) buildTree() *station.TestNode {
 			{
 				ID:   "flash",
 				Name: "Flash",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					r, err := st.ctx.Flash(st.info.FirmwareImages)
 					nc.AddResult(r)
 					if err != nil {
@@ -110,7 +109,7 @@ func (st *fctState) buildTree() *station.TestNode {
 			{
 				ID:   "uart_resolve",
 				Name: "UART Resolve",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					r, err := st.ctx.ResolveUART()
 					if r.TestID != "" {
 						nc.AddResult(r)
@@ -125,7 +124,7 @@ func (st *fctState) buildTree() *station.TestNode {
 			{
 				ID:   "run_dir",
 				Name: "Create Run Directory",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					if err := st.ctx.CreateRunDir(st.info.ID); err != nil {
 						nc.AddResult(station.SetupResult("run_dir", "FAIL", err.Error(), 0))
 						return
@@ -137,7 +136,7 @@ func (st *fctState) buildTree() *station.TestNode {
 			{
 				ID:   "uart_test",
 				Name: "UART Autotest",
-				Setup: func(nc *station.NodeCtx) error {
+				Setup: func(nc *station.PhaseCtx) error {
 					station.SetSystemVolume(80)
 					wav := generateToneWAV(1000, 30, 16000, 0.8)
 					player, err := station.StartAudio(station.AudioPlayback{
@@ -150,13 +149,13 @@ func (st *fctState) buildTree() *station.TestNode {
 					time.Sleep(1 * time.Second)
 					return nil
 				},
-				Teardown: func(nc *station.NodeCtx) {
+				Teardown: func(nc *station.PhaseCtx) {
 					if st.tonePlayer != nil {
 						st.tonePlayer.Stop()
 						st.tonePlayer = nil
 					}
 				},
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					cfg := station.UARTConfig{
 						Commands:   []string{"autotest"},
 						StartMark:  "FCT_START",
@@ -196,7 +195,7 @@ func (st *fctState) buildTree() *station.TestNode {
 			{
 				ID:   "hw_identity",
 				Name: "HW Identity",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					hwIDs := st.ctx.ReadHWIDs()
 					if hwIDs.ChipUID != "" || hwIDs.Serial != "" {
 						idFields := 0

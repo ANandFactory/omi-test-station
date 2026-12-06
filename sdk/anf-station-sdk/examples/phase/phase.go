@@ -16,7 +16,9 @@ var appHex []byte
 //go:embed embed/merged_CPUNET.hex
 var netHex []byte
 
-type Phase struct{}
+type Phase struct {
+	station.PhaseCtx
+}
 
 func New() *Phase { return &Phase{} }
 
@@ -39,44 +41,40 @@ func (p *Phase) Info() station.PhaseInfo {
 	}
 }
 
-func (p *Phase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
+func (p *Phase) Run(ctx *station.RunContext) error {
 	info := p.Info()
-	nc := station.NewNodeCtx(ctx)
-	nc.PhaseName = info.Name
+	p.PhaseCtx.Init(ctx)
+	p.PhaseName = info.Name
 
-	// 1. Preflight — read device identity, verify it's provisioned
 	preflight, err := ctx.Preflight()
-	nc.Results = append(nc.Results, preflight)
+	p.Results = append(p.Results, preflight)
 	if err != nil {
-		return nc, err
+		return err
 	}
 
-	// 2. Create run directory for artifacts
 	if err := ctx.CreateRunDir(info.ID); err != nil {
-		return nc, fmt.Errorf("create run dir: %w", err)
+		return fmt.Errorf("create run dir: %w", err)
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
-	// 3. Flash firmware
 	flash, err := ctx.Flash(info.FirmwareImages)
-	nc.Results = append(nc.Results, flash)
+	p.Results = append(p.Results, flash)
 	if err != nil {
-		return nc, err
+		return err
 	}
 
-	// 4. Run UART autotest — sends command, parses test results
 	_, uartResults, meta, err := ctx.RunUARTTest(station.UARTConfig{
 		Commands:   []string{"autotest"},
 		StartMark:  "[AUTOTEST START]",
 		EndPrefix:  "[AUTOTEST",
 		MetaPrefix: "[META]",
 	})
-	nc.Results = append(nc.Results, uartResults...)
+	p.Results = append(p.Results, uartResults...)
 	for k, v := range meta {
-		nc.Meta[k] = v
+		p.Meta[k] = v
 	}
 
-	return nc, err
+	return err
 }
 
 func (p *Phase) Doctor() {

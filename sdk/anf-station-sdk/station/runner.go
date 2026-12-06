@@ -95,13 +95,11 @@ func RunSingle(phase Phase) {
 				FatalExit("BOARD REV MISMATCH: binary built for %q but device has %q\n", BoardRev, deviceRev)
 			}
 		}
-		result, err := phase.Run(ctx)
+		err := phase.Run(ctx)
 		if err != nil {
 			fmt.Printf("run: %v\n", err)
 		}
-		if result != nil {
-			WriteAndUploadResult(ctx, info, result)
-		}
+		WriteAndUploadResult(ctx, phase)
 		if err != nil {
 			os.Exit(1)
 		}
@@ -197,7 +195,12 @@ func ParseRunFlags(args []string) *RunContext {
 	return ConfigToRunContext(fs)
 }
 
-func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, nc *NodeCtx) {
+func WriteAndUploadResult(ctx *RunContext, phase Phase) {
+	info := phase.Info()
+	meta := phase.TestMeta()
+	results := phase.TestResults()
+	summary := phase.Summary()
+
 	if ctx.RunDir == "" {
 		if err := ctx.CreateRunDir(info.ID); err != nil {
 			fmt.Fprintf(os.Stderr, "  cannot create run dir: %v\n", err)
@@ -206,7 +209,6 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, nc *NodeCtx) {
 	}
 
 	p := GetProduct()
-	summary := nc.Summary()
 
 	deviceID := ctx.DutID
 	serialNumber := ""
@@ -219,11 +221,11 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, nc *NodeCtx) {
 		}
 	}
 	if deviceID == ctx.DutID {
-		if id, ok := nc.Meta["device_id"]; ok && id != "" {
+		if id, ok := meta["device_id"]; ok && id != "" {
 			deviceID = id
 		}
 	}
-	if sn, ok := nc.Meta["provision_serial"]; ok && sn != "" {
+	if sn, ok := meta["provision_serial"]; ok && sn != "" {
 		serialNumber = sn
 	}
 
@@ -247,16 +249,16 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, nc *NodeCtx) {
 			Machine:     machineInfo,
 			Instruments: ctx.Instruments.Describe(),
 		},
-		Results:    nc.Results,
+		Results:    results,
 		Summary:    summary,
-		GroupOrder: nc.GroupOrder(),
+		GroupOrder: phase.GroupOrder(),
 	}
 	fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
 	resultsFile := fmt.Sprintf("%s_results.json", info.ID)
 	os.WriteFile(filepath.Join(ctx.RunDir, resultsFile), fctJSON, 0644)
 
 	var elapsed float64
-	for _, r := range nc.Results {
+	for _, r := range results {
 		elapsed += float64(r.DurationMs) / 1000.0
 	}
 
@@ -308,7 +310,7 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, nc *NodeCtx) {
 		Gates:          map[string]Gate{info.Stage: {Verdict: summary.Verdict}},
 		FirmwareHashes: BuildFirmwareHashes(),
 		Subunits:       BuildSubunits(hwIDs),
-		Meta:           MergeMeta(nc.Meta, BuildMachineMeta(machineInfo, ctx.Instruments.Describe())),
+		Meta:           MergeMeta(meta, BuildMachineMeta(machineInfo, ctx.Instruments.Describe())),
 	}
 
 	{
@@ -326,7 +328,7 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, nc *NodeCtx) {
 	PrintVerdictBanner(info.Name, summary.Verdict, summary.Pass, summary.Fail, summary.Skip,
 		fmt.Sprintf("%.1fs", elapsed))
 
-	for _, r := range nc.Results {
+	for _, r := range results {
 		icon := map[string]string{"PASS": "P", "FAIL": "F", "SKIP": "S"}[r.Verdict]
 		if icon == "" {
 			icon = "?"
@@ -420,8 +422,7 @@ func formatResultDetail(r TestResult) string {
 }
 
 type PhaseRunResult struct {
-	Info     PhaseInfo
-	Result   *NodeCtx
+	Phase    Phase
 	Duration time.Duration
 	Error    error
 }
@@ -443,15 +444,13 @@ func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, 
 	}
 
 	for _, r := range runs {
-		if r.Result == nil {
-			continue
-		}
-		if uid, ok := r.Result.Meta["chip_uid"]; ok && uid != "" {
+		meta := r.Phase.TestMeta()
+		if uid, ok := meta["chip_uid"]; ok && uid != "" {
 			deviceID = uid
-		} else if id, ok := r.Result.Meta["device_id"]; ok && id != "" && deviceID == ctx.DutID {
+		} else if id, ok := meta["device_id"]; ok && id != "" && deviceID == ctx.DutID {
 			deviceID = id
 		}
-		if sn, ok := r.Result.Meta["provision_serial"]; ok && sn != "" {
+		if sn, ok := meta["provision_serial"]; ok && sn != "" {
 			serialNumber = sn
 		}
 	}
@@ -478,38 +477,46 @@ func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, 
 	groupOrder = append(groupOrder, "Setup > Setup")
 
 	for _, r := range runs {
-		phaseVerdict := "SKIP"
-		if r.Result != nil {
-			phaseVerdict = r.Result.Verdict()
-		}
-		gates[r.Info.Stage] = Gate{Verdict: phaseVerdict}
+		info := r.Phase.Info()
+		results := r.Phase.TestResults()
+		hasResults := len(results) > 0
 
-		if r.Result == nil {
+		phaseVerdict := "SKIP"
+		if hasResults {
+			phaseVerdict = r.Phase.Verdict()
+		}
+		gates[info.Stage] = Gate{Verdict: phaseVerdict}
+
+		if !hasResults {
+			detail := "skipped"
+			if r.Error != nil {
+				detail = r.Error.Error()
+			}
 			allTests = append(allTests, TestResult{
-				TestID: r.Info.ID + "_skipped", Verdict: "SKIP",
-				Phase: r.Info.Name, Group: r.Info.Name + " > Tests", Detail: r.Error.Error(),
+				TestID: info.ID + "_skipped", Verdict: "SKIP",
+				Phase: info.Name, Group: info.Name + " > Tests", Detail: detail,
 			})
 			totalS++
-			phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: r.Info.Name, Groups: []string{"Tests"}})
-			groupOrder = append(groupOrder, r.Info.Name+" > Tests")
+			phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: info.Name, Groups: []string{"Tests"}})
+			groupOrder = append(groupOrder, info.Name+" > Tests")
 			continue
 		}
 
 		seen := map[string]bool{}
 		var groups []string
-		for _, g := range r.Result.GroupOrder() {
+		for _, g := range r.Phase.GroupOrder() {
 			if !seen[g] {
 				groups = append(groups, g)
 				seen[g] = true
 			}
 		}
 
-		for _, t := range r.Result.Results {
+		for _, t := range results {
 			if t.Phase == "" {
-				t.Phase = r.Info.Name
+				t.Phase = info.Name
 			}
 			if t.Group == "" {
-				t.Group = r.Info.Name + " > Tests"
+				t.Group = info.Name + " > Tests"
 			}
 			if !seen[t.Group] {
 				groups = append(groups, t.Group)
@@ -525,15 +532,15 @@ func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, 
 			}
 			allTests = append(allTests, t)
 		}
-		phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: r.Info.Name, Groups: groups})
+		phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: info.Name, Groups: groups})
 		groupOrder = append(groupOrder, groups...)
 
-		if r.Result != nil && ctx != nil {
+		if hasResults && ctx != nil {
 			if AppHash != "" {
-				allFWHashes[r.Info.Name+" APP"] = AppHash
+				allFWHashes[info.Name+" APP"] = AppHash
 			}
 			if NetHash != "" {
-				allFWHashes[r.Info.Name+" NET"] = NetHash
+				allFWHashes[info.Name+" NET"] = NetHash
 			}
 		}
 	}

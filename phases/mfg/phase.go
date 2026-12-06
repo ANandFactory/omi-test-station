@@ -13,6 +13,7 @@ import (
 )
 
 type mfgPhase struct {
+	station.PhaseCtx
 	steps []station.Phase
 }
 
@@ -43,7 +44,8 @@ func (p *mfgPhase) Info() station.PhaseInfo {
 	}
 }
 
-func (p *mfgPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
+func (p *mfgPhase) Run(ctx *station.RunContext) error {
+	p.PhaseCtx.Init(ctx)
 	start := time.Now()
 
 	stepNames := make([]string, len(p.steps))
@@ -70,7 +72,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 			fmt.Printf("  %s: %v -- stopping pipeline.\n\n", info.Name, err)
 			allPass = false
 			failedAt = i
-			runs = append(runs, station.PhaseRunResult{Info: info, Error: err})
+			runs = append(runs, station.PhaseRunResult{Phase: step, Error: err})
 			break
 		}
 
@@ -93,25 +95,26 @@ func (p *mfgPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 			Instruments: ctx.Instruments,
 		}
 
-		result, err := step.Run(sctx)
+		err := step.Run(sctx)
 		dur := time.Since(stepStart)
 
-		if info.ID == "provision" && err == nil && result != nil && result.Verdict() == "PASS" {
-			if uid, ok := result.Meta["chip_uid"]; ok && uid != "" {
+		if info.ID == "provision" && err == nil && step.Verdict() == "PASS" {
+			meta := step.TestMeta()
+			if uid, ok := meta["chip_uid"]; ok && uid != "" {
 				ctx.PipelineChipUID = uid
 			}
-			if sn, ok := result.Meta["provision_serial"]; ok && sn != "" {
+			if sn, ok := meta["provision_serial"]; ok && sn != "" {
 				ctx.PipelineSerial = sn
 			}
-			if rev, ok := result.Meta["board_rev"]; ok && rev != "" {
+			if rev, ok := meta["board_rev"]; ok && rev != "" {
 				ctx.PipelineBoardRev = rev
 			}
 		}
 
-		run := station.PhaseRunResult{Info: info, Result: result, Duration: dur, Error: err}
+		run := station.PhaseRunResult{Phase: step, Duration: dur, Error: err}
 		runs = append(runs, run)
 
-		if err != nil || (result != nil && result.Verdict() == "FAIL") {
+		if err != nil || step.Verdict() == "FAIL" {
 			allPass = false
 			if failedAt < 0 {
 				failedAt = i
@@ -133,7 +136,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 		failedName := p.steps[failedAt].Info().Name
 		for j := failedAt + 1; j < len(p.steps); j++ {
 			runs = append(runs, station.PhaseRunResult{
-				Info:  p.steps[j].Info(),
+				Phase: p.steps[j],
 				Error: fmt.Errorf("Skipped -- %s failed", failedName),
 			})
 		}
@@ -147,61 +150,62 @@ func (p *mfgPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 
 	totalP, totalF, totalS := 0, 0, 0
 	for _, r := range runs {
-		if r.Result != nil {
-			s := r.Result.Summary()
-			totalP += s.Pass
-			totalF += s.Fail
-			totalS += s.Skip
-		}
+		s := r.Phase.Summary()
+		totalP += s.Pass
+		totalF += s.Fail
+		totalS += s.Skip
 	}
 
 	station.PrintVerdictBanner("Manufacturing", verdict, totalP, totalF, totalS,
 		formatDuration(elapsed))
 
 	for _, r := range runs {
+		info := r.Phase.Info()
 		rv := "SKIP"
-		if r.Result != nil {
-			rv = r.Result.Verdict()
+		if len(r.Phase.TestResults()) > 0 {
+			rv = r.Phase.Verdict()
 		}
 		icon := map[string]string{"PASS": "P", "FAIL": "F", "SKIP": "S"}[rv]
-		fmt.Printf("  [%s] %-20s %s  (%.1fs)\n", icon, r.Info.Name, rv, r.Duration.Seconds())
+		fmt.Printf("  [%s] %-20s %s  (%.1fs)\n", icon, info.Name, rv, r.Duration.Seconds())
 	}
 	fmt.Println()
 
 	ctx.RunDir = station.SavePipelineReport(runs, ctx, verdict, elapsed)
 
-	nc := station.NewNodeCtx(ctx)
-
 	stationTest := station.SetupResult("station_validate", "PASS",
 		fmt.Sprintf("Station %s (%s) -- %s", station.StationID, station.StationLocation, station.StationOperator), 0)
 	stationTest.Phase = "Setup"
 	stationTest.Group = "Setup > Setup"
-	nc.Results = append(nc.Results, stationTest)
+	p.Results = append(p.Results, stationTest)
 
 	for _, r := range runs {
-		if r.Result == nil {
-			skipped := station.TestResult{
-				TestID: r.Info.ID + "_skipped", Verdict: "SKIP",
-				Phase: r.Info.Name, Group: r.Info.Name + " > Tests",
-				Detail: r.Error.Error(),
+		results := r.Phase.TestResults()
+		if len(results) == 0 {
+			detail := "skipped"
+			if r.Error != nil {
+				detail = r.Error.Error()
 			}
-			nc.Results = append(nc.Results, skipped)
+			info := r.Phase.Info()
+			p.Results = append(p.Results, station.TestResult{
+				TestID: info.ID + "_skipped", Verdict: "SKIP",
+				Phase: info.Name, Group: info.Name + " > Tests",
+				Detail: detail,
+			})
 			continue
 		}
-		nc.Results = append(nc.Results, r.Result.Results...)
+		p.Results = append(p.Results, results...)
 	}
 
 	mergeTest := station.TeardownResult("results_merge", "PASS",
 		fmt.Sprintf("%d tests from %d phases merged", totalP+totalF+totalS, len(runs)), 0)
 	mergeTest.Phase = "Teardown"
 	mergeTest.Group = "Teardown > Teardown"
-	nc.Results = append(nc.Results, mergeTest)
+	p.Results = append(p.Results, mergeTest)
 
-	var err error
 	if !allPass {
-		err = fmt.Errorf("manufacturing: %d tests failed", totalF)
+		return fmt.Errorf("manufacturing: %d tests failed", totalF)
 	}
-	return nc, err
+	return nil
 }
 
 func (p *mfgPhase) Doctor() {

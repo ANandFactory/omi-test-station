@@ -12,7 +12,9 @@ import (
 //go:embed embed/firmware
 var firmwareFS embed.FS
 
-type systemPhase struct{}
+type systemPhase struct {
+	station.PhaseCtx
+}
 
 func New() station.Phase { return &systemPhase{} }
 
@@ -49,35 +51,32 @@ func (p *systemPhase) Info() station.PhaseInfo {
 	}
 }
 
-func (p *systemPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
+func (p *systemPhase) Run(ctx *station.RunContext) error {
 	info := p.Info()
+	p.PhaseCtx.Init(ctx)
+	p.PhaseName = info.Name
 
 	ctx.DetectProbeIfNeeded()
 
-	nc := station.NewNodeCtx(ctx)
-	nc.PhaseName = info.Name
-
 	preflight, err := ctx.Preflight()
-	nc.AddResult(preflight)
+	p.AddResult(preflight)
 	if err != nil {
-		return nc, err
+		return err
 	}
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
-		return nc, fmt.Errorf("create run dir: %w", err)
+		return fmt.Errorf("create run dir: %w", err)
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
-	sysNC, err := station.RunSystemTest(ctx, firmwareFS, "embed/firmware")
-	for k, v := range sysNC.Meta {
-		nc.Meta[k] = v
+	sysPC, err := station.RunSystemTest(ctx, firmwareFS, "embed/firmware")
+	for k, v := range sysPC.Meta {
+		p.Meta[k] = v
 	}
-	for _, r := range sysNC.Results {
-		nc.Results = append(nc.Results, r)
-	}
-	nc.ApplyPhaseName(info.Name)
+	p.Results = append(p.Results, sysPC.Results...)
+	p.ApplyPhaseName(info.Name)
 
-	return nc, err
+	return err
 }
 
 func (p *systemPhase) Doctor() {

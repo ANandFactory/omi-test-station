@@ -12,7 +12,9 @@ import (
 	"anf-station-sdk/station"
 )
 
-type Phase struct{}
+type Phase struct {
+	station.PhaseCtx
+}
 
 func New() *Phase { return &Phase{} }
 
@@ -32,29 +34,26 @@ func (p *Phase) Info() station.PhaseInfo {
 	}
 }
 
-func (p *Phase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
-	nc := station.NewNodeCtx(ctx)
-	nc.PhaseName = "Provision"
+func (p *Phase) Run(ctx *station.RunContext) error {
+	p.PhaseCtx.Init(ctx)
+	p.PhaseName = "Provision"
 
-	// 1. Read device identity (eFuse MAC for ESP32, FICR UID for nRF)
 	preflight, err := ctx.Preflight()
-	nc.Results = append(nc.Results, preflight)
+	p.Results = append(p.Results, preflight)
 	if err != nil {
-		return nc, err
+		return err
 	}
 
 	if err := ctx.CreateRunDir("provision"); err != nil {
-		return nc, fmt.Errorf("create run dir: %w", err)
+		return fmt.Errorf("create run dir: %w", err)
 	}
 
-	// 2. Device-specific provisioning logic
-	// Example: register device on platform, write serial to OTP/UICR
-	nc.Results = append(nc.Results, station.SetupResult(
+	p.Results = append(p.Results, station.SetupResult(
 		"register", "PASS",
 		fmt.Sprintf("registered %s", ctx.Identity.Serial), 0,
 	))
 
-	return nc, nil
+	return nil
 }
 
 func (p *Phase) Doctor() {

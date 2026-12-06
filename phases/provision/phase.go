@@ -9,7 +9,9 @@ import (
 	"omi-test-station/station"
 )
 
-type provisionPhase struct{}
+type provisionPhase struct {
+	station.PhaseCtx
+}
 
 func New() station.Phase { return &provisionPhase{} }
 
@@ -29,39 +31,37 @@ func (p *provisionPhase) Info() station.PhaseInfo {
 	}
 }
 
-func (p *provisionPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
+func (p *provisionPhase) Run(ctx *station.RunContext) error {
 	info := p.Info()
+	p.PhaseCtx.Init(ctx)
+	p.PhaseName = info.Name
 
 	ctx.DetectProbeIfNeeded()
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
-		nc := station.NewNodeCtx(ctx)
-		nc.PhaseName = info.Name
-		return nc, fmt.Errorf("create run dir: %w", err)
+		return fmt.Errorf("create run dir: %w", err)
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
-	nc := station.NewNodeCtx(ctx)
-	nc.PhaseName = info.Name
 	st := &provisionState{ctx: ctx}
 	tree := buildProvisionTree(st)
-	nr := station.Walk(tree, nc)
+	nr := station.Walk(tree, &p.PhaseCtx)
 
-	if chipUID := nc.Meta["chip_uid"]; chipUID != "" {
-		if serial := nc.Meta["provision_serial"]; serial != "" {
+	if chipUID := p.Meta["chip_uid"]; chipUID != "" {
+		if serial := p.Meta["provision_serial"]; serial != "" {
 			station.SaveCachedDevice(station.CachedDevice{
 				ChipUID:    chipUID,
 				Serial:     serial,
-				DeviceUUID: nc.Meta["device_uuid"],
+				DeviceUUID: p.Meta["device_uuid"],
 				CachedAt:   time.Now().UTC().Format(time.RFC3339),
 			})
 		}
 	}
 
 	if nr.Verdict == "FAIL" {
-		return nc, fmt.Errorf("provision failed")
+		return fmt.Errorf("provision failed")
 	}
-	return nc, nil
+	return nil
 }
 
 func (p *provisionPhase) Doctor() {
@@ -84,7 +84,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 	return &station.TestNode{
 		ID:   "provision",
 		Name: "Device Provisioning",
-		Setup: func(nc *station.NodeCtx) error {
+		Setup: func(nc *station.PhaseCtx) error {
 			fmt.Printf("=== Device Provisioning ===\n")
 			fmt.Printf("  Program: %s\n", station.ProgramVersionString())
 			fmt.Printf("  Station: %s\n", station.StationVersionString())
@@ -103,7 +103,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			st.existingBoardRev = station.ReadUICRBoardRevViaInstrument(st.prog)
 			return nil
 		},
-		Teardown: func(nc *station.NodeCtx) {
+		Teardown: func(nc *station.PhaseCtx) {
 			if st.chipUID != "" && st.serial != "" {
 				fmt.Printf("\n  Provisioning complete: %s → %s\n", st.chipUID, st.serial)
 			}
@@ -113,7 +113,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			{
 				ID:   "validate_board_rev",
 				Name: "Validate Board Rev",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					if station.BoardRev == "" || st.existingBoardRev == "" {
 						nc.AddResult(station.TestResult{
 							TestID: "validate_board_rev", Verdict: "SKIP", Group: "Tests",
@@ -144,7 +144,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			{
 				ID:   "recover",
 				Name: "Recover APP Core",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					t0 := time.Now()
 					fmt.Println("Recovering application core...")
 					err := st.prog.Recover("CP_APPLICATION")
@@ -169,7 +169,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			{
 				ID:   "disable_approtect",
 				Name: "Disable APPROTECT",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					for _, addr := range []uint32{0x50004000, 0x50004004} {
 						if err := st.prog.WriteMemory(addr, 0x50FA50FA); err != nil {
 							nc.AddResult(station.TestResult{
@@ -195,7 +195,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			{
 				ID:   "read_chip_uid",
 				Name: "Read Chip UID",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					t0 := time.Now()
 					st.chipUID = station.ReadChipUIDViaInstrument(st.prog)
 					uidMs := int(time.Since(t0).Milliseconds())
@@ -221,7 +221,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			{
 				ID:   "read_ficr_info",
 				Name: "Read FICR Info",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					t0 := time.Now()
 					st.ficrInfo = station.ReadFICRInfoViaInstrument(st.prog)
 					if st.existingSerial != "" {
@@ -264,7 +264,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			{
 				ID:   "provision_api",
 				Name: "Provision API",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					t0 := time.Now()
 					client := station.Platform()
 					if client == nil {
@@ -358,7 +358,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			{
 				ID:   "write_serial",
 				Name: "Write Serial",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					t0 := time.Now()
 					if err := station.WriteUICRSerialViaInstrument(st.prog, st.serial); err != nil {
 						writeMs := int(time.Since(t0).Milliseconds())
@@ -383,7 +383,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			{
 				ID:   "verify_serial",
 				Name: "Verify Serial",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					t0 := time.Now()
 					readback := station.ReadUICRSerialViaInstrument(st.prog)
 					verifyMs := int(time.Since(t0).Milliseconds())
@@ -409,7 +409,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			{
 				ID:   "write_board_rev",
 				Name: "Write Board Rev",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					if station.BoardRev == "" {
 						if st.existingBoardRev != "" {
 							nc.Meta["board_rev"] = st.existingBoardRev

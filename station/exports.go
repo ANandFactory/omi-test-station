@@ -19,7 +19,7 @@ type DeviceIdentity = sdk.DeviceIdentity
 type FlashOpts = sdk.FlashOpts
 type HardwareIDs = sdk.HardwareIDs
 type MachineInfo = sdk.MachineInfo
-type NodeCtx = sdk.NodeCtx
+type PhaseCtx = sdk.PhaseCtx
 type Phase = sdk.Phase
 type PhaseInfo = sdk.PhaseInfo
 type PowerProfiler = sdk.PowerProfiler
@@ -65,7 +65,7 @@ type AndroidAudioOutput = sdk.AndroidAudioOutput
 // Function re-exports
 var EmbeddedAudioPath = sdk.EmbeddedAudioPath
 var GoldenFirmwareVersion = sdk.GoldenFirmwareVersion
-var NewNodeCtx = sdk.NewNodeCtx
+var NewPhaseCtx = sdk.NewPhaseCtx
 var Platform = sdk.Platform
 var PrefixGroup = sdk.PrefixGroup
 var ProgramVersionString = sdk.ProgramVersionString

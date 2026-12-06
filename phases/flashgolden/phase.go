@@ -17,7 +17,9 @@ var netHex []byte
 //go:embed embed/golden.json
 var goldenJSON []byte
 
-type flashGoldenPhase struct{}
+type flashGoldenPhase struct {
+	station.PhaseCtx
+}
 
 func New() station.Phase { return &flashGoldenPhase{} }
 
@@ -55,7 +57,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 	return &station.TestNode{
 		ID:   "flash_golden",
 		Name: "Flash Golden",
-		Setup: func(nc *station.NodeCtx) error {
+		Setup: func(nc *station.PhaseCtx) error {
 			st.ctx.DetectProbeIfNeeded()
 			return nil
 		},
@@ -63,7 +65,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 			{
 				ID:   "preflight",
 				Name: "Preflight",
-				Run: func(nc *station.NodeCtx) {
+				Run: func(nc *station.PhaseCtx) {
 					preflight, err := st.ctx.Preflight()
 					nc.AddResult(preflight)
 					if err != nil {
@@ -79,7 +81,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					{
 						ID:   "golden_manifest",
 						Name: "Golden Manifest",
-						Run: func(nc *station.NodeCtx) {
+						Run: func(nc *station.PhaseCtx) {
 							station.SetFirmware(st.info.AppHex(), st.info.NetHex())
 							fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
 							nc.AddResult(station.TestResult{
@@ -94,7 +96,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					{
 						ID:   "flash_golden_fw",
 						Name: "Flash Golden Firmware",
-						Run: func(nc *station.NodeCtx) {
+						Run: func(nc *station.PhaseCtx) {
 							fmt.Printf("Flashing golden production firmware...\n")
 							t0 := time.Now()
 							fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
@@ -138,7 +140,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					{
 						ID:   "firmware_integrity",
 						Name: "Firmware Integrity",
-						Run: func(nc *station.NodeCtx) {
+						Run: func(nc *station.PhaseCtx) {
 							appHash := station.AppHash
 							netHash := station.NetHash
 							nc.AddResult(station.TestResult{
@@ -154,7 +156,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					{
 						ID:   "uicr_restore",
 						Name: "UICR Restore",
-						Run: func(nc *station.NodeCtx) {
+						Run: func(nc *station.PhaseCtx) {
 							serial := st.ctx.PipelineSerial
 							if serial == "" {
 								// Standalone mode — check if UICR survived
@@ -229,7 +231,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					{
 						ID:   "shipping_gate",
 						Name: "Shipping Gate",
-						Run: func(nc *station.NodeCtx) {
+						Run: func(nc *station.PhaseCtx) {
 							if st.ctx.PipelineSerial == "" {
 								nc.AddResult(station.TestResult{
 									TestID: "shipping_gate", Verdict: "SKIP", Optional: true,
@@ -247,31 +249,28 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 	}
 }
 
-func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
+func (p *flashGoldenPhase) Run(ctx *station.RunContext) error {
 	info := p.Info()
+	p.PhaseCtx.Init(ctx)
+	p.PhaseName = info.Name
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
-		nc := station.NewNodeCtx(ctx)
-		nc.PhaseName = info.Name
-		return nc, fmt.Errorf("create run dir: %w", err)
+		return fmt.Errorf("create run dir: %w", err)
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
 	st := &flashGoldenState{info: info, ctx: ctx}
-	nc := station.NewNodeCtx(ctx)
-	nc.PhaseName = info.Name
 	tree := buildFlashGoldenTree(st)
-	nr := station.Walk(tree, nc)
+	nr := station.Walk(tree, &p.PhaseCtx)
 
-	passed, failed, skipped := station.Summarize(nc.Results)
+	passed, failed, skipped := station.Summarize(p.Results)
 	fmt.Printf("\nTestNode tree: %dP/%dF/%dS (verdict: %s, %s)\n",
 		passed, failed, skipped, nr.Verdict, nr.Duration.Truncate(time.Millisecond))
 
-	var err error
 	if nr.Verdict == "FAIL" {
-		err = fmt.Errorf("flash golden: %d tests failed", failed)
+		return fmt.Errorf("flash golden: %d tests failed", failed)
 	}
-	return nc, err
+	return nil
 }
 
 func (p *flashGoldenPhase) Doctor() {

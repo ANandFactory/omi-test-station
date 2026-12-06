@@ -93,24 +93,24 @@ func CmdTune(phase Phase, args []string) {
 	for i := 1; i <= runs; i++ {
 		fmt.Printf("--- Run %d/%d ---\n", i, runs)
 
-		result, err := phase.Run(ctx)
+		err := phase.Run(ctx)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "  run %d error: %v\n", i, err)
 		}
-		if result == nil {
+		if len(phase.TestResults()) == 0 {
 			fmt.Fprintf(os.Stderr, "  run %d: no results\n", i)
 			continue
 		}
 
-		summary := result.Summary()
+		summary := phase.Summary()
 		fmt.Printf("  %dP/%dF/%dS\n\n", summary.Pass, summary.Fail, summary.Skip)
 
 		if ctx.RunDir != "" {
-			WriteAndUploadResult(ctx, info, result)
+			WriteAndUploadResult(ctx, phase)
 			runDirs = append(runDirs, ctx.RunDir)
 		}
 
-		allResults = append(allResults, result.Results)
+		allResults = append(allResults, phase.TestResults())
 	}
 
 	if len(allResults) == 0 {

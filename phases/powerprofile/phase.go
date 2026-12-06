@@ -20,7 +20,9 @@ var appHex []byte
 //go:embed embed/merged_CPUNET.hex
 var netHex []byte
 
-type powerProfilePhase struct{}
+type powerProfilePhase struct {
+	station.PhaseCtx
+}
 
 func New() station.Phase { return &powerProfilePhase{} }
 
@@ -167,7 +169,7 @@ func buildTree(st *ppState) *station.TestNode {
 	return &station.TestNode{
 		ID:   "power_profile",
 		Name: "Power Profile",
-		Setup: func(nc *station.NodeCtx) error {
+		Setup: func(nc *station.PhaseCtx) error {
 			st.ctx.DetectProbeIfNeeded()
 			st.ppk2 = st.ctx.Instruments.Power
 			st.ble = st.ctx.Instruments.BLE
@@ -175,7 +177,7 @@ func buildTree(st *ppState) *station.TestNode {
 			st.measurements = make(map[string]*station.PowerSamples)
 			return nil
 		},
-		Teardown: func(nc *station.NodeCtx) {
+		Teardown: func(nc *station.PhaseCtx) {
 			if st.conn != nil {
 				st.conn.Disconnect()
 				st.conn = nil
@@ -207,7 +209,7 @@ func preflightNode(st *ppState) *station.TestNode {
 		ID:       "preflight",
 		Name:     "Preflight",
 		Requires: []station.Capability{station.CapProgrammer},
-		Run: func(nc *station.NodeCtx) {
+		Run: func(nc *station.PhaseCtx) {
 			t0 := time.Now()
 			r := station.TestResult{TestID: "setup_preflight", Group: "Setup"}
 
@@ -257,7 +259,7 @@ func flashNode(st *ppState) *station.TestNode {
 		ID:       "flash_golden",
 		Name:     "Flash Golden Firmware",
 		Requires: []station.Capability{station.CapProgrammer},
-		Run: func(nc *station.NodeCtx) {
+		Run: func(nc *station.PhaseCtx) {
 			t0 := time.Now()
 			if st.ctx.NoFlash {
 				nc.AddResult(station.TestResult{
@@ -279,7 +281,7 @@ func ppk2SetupNode(st *ppState) *station.TestNode {
 		ID:       "ppk2_setup",
 		Name:     "PPK2 Setup",
 		Requires: []station.Capability{station.CapPower},
-		Run: func(nc *station.NodeCtx) {
+		Run: func(nc *station.PhaseCtx) {
 			t0 := time.Now()
 			r := station.TestResult{TestID: "ppk2_setup", Group: "Setup"}
 
@@ -339,7 +341,7 @@ func measureMode(st *ppState, modeNum int, testID, name string, settleSec, durat
 		ID:       testID,
 		Name:     label,
 		Requires: []station.Capability{station.CapPower},
-		Run: func(nc *station.NodeCtx) {
+		Run: func(nc *station.PhaseCtx) {
 			t0 := time.Now()
 			r := station.TestResult{
 				TestID:     testID,
@@ -394,7 +396,7 @@ func bleConnectNode(st *ppState) *station.TestNode {
 		ID:       "ble_connect",
 		Name:     "BLE Connect",
 		Requires: []station.Capability{station.CapBLE},
-		Run: func(nc *station.NodeCtx) {
+		Run: func(nc *station.PhaseCtx) {
 			t0 := time.Now()
 			r := station.TestResult{TestID: "ble_connect", Group: "Setup"}
 
@@ -461,7 +463,7 @@ func measureStreamingNode(st *ppState) *station.TestNode {
 		ID:       "power_active_streaming",
 		Name:     "Mode 3: Active Streaming",
 		Requires: []station.Capability{station.CapPower, station.CapBLE, station.CapAudio},
-		Run: func(nc *station.NodeCtx) {
+		Run: func(nc *station.PhaseCtx) {
 			t0 := time.Now()
 			r := station.TestResult{
 				TestID:     "power_active_streaming",
@@ -569,7 +571,7 @@ func measureOfflineNode(st *ppState) *station.TestNode {
 		ID:       "power_offline_recording",
 		Name:     "Mode 4: Offline Recording",
 		Requires: []station.Capability{station.CapPower, station.CapAudio},
-		Run: func(nc *station.NodeCtx) {
+		Run: func(nc *station.PhaseCtx) {
 			t0 := time.Now()
 			r := station.TestResult{
 				TestID:     "power_offline_recording",
@@ -642,7 +644,7 @@ func measureSleepNode(st *ppState) *station.TestNode {
 		ID:       "power_sleep",
 		Name:     "Mode 5: Sleep (AAD)",
 		Requires: []station.Capability{station.CapPower},
-		Run: func(nc *station.NodeCtx) {
+		Run: func(nc *station.PhaseCtx) {
 			t0 := time.Now()
 			r := station.TestResult{
 				TestID:     "power_sleep",
@@ -713,7 +715,7 @@ func measureDeepSleepNode(st *ppState) *station.TestNode {
 		ID:       "power_deep_sleep",
 		Name:     "Mode 6: Deep Sleep (SYSTEM_OFF)",
 		Requires: []station.Capability{station.CapPower},
-		Run: func(nc *station.NodeCtx) {
+		Run: func(nc *station.PhaseCtx) {
 			t0 := time.Now()
 			r := station.TestResult{
 				TestID:     "power_deep_sleep",
@@ -879,7 +881,7 @@ func batteryProfileNode(st *ppState, p usageProfile) *station.TestNode {
 	return &station.TestNode{
 		ID:   p.TestID,
 		Name: fmt.Sprintf("Battery: %s", p.Name),
-		Run: func(nc *station.NodeCtx) {
+		Run: func(nc *station.PhaseCtx) {
 			t0 := time.Now()
 			r := station.TestResult{
 				TestID:     p.TestID,
@@ -944,7 +946,7 @@ func overviewNode(st *ppState) *station.TestNode {
 	return &station.TestNode{
 		ID:   "power_overview",
 		Name: "Power Profile Overview",
-		Run: func(nc *station.NodeCtx) {
+		Run: func(nc *station.PhaseCtx) {
 			if st.ctx.RunDir != "" {
 				overviewPng := filepath.Join(st.ctx.RunDir, "power_profile_overview.png")
 				generateOverviewGraph(st.ctx.RunDir, overviewPng)
@@ -967,7 +969,7 @@ func shelfLifeNode(st *ppState) *station.TestNode {
 	return &station.TestNode{
 		ID:   "power_shelf_life",
 		Name: "Shipping Shelf Life",
-		Run: func(nc *station.NodeCtx) {
+		Run: func(nc *station.PhaseCtx) {
 			t0 := time.Now()
 			r := station.TestResult{
 				TestID:     "power_shelf_life",
@@ -1007,32 +1009,29 @@ func shelfLifeNode(st *ppState) *station.TestNode {
 	}
 }
 
-func (p *powerProfilePhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
+func (p *powerProfilePhase) Run(ctx *station.RunContext) error {
 	info := p.Info()
+	p.PhaseCtx.Init(ctx)
+	p.PhaseName = info.Name
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
-		nc := station.NewNodeCtx(ctx)
-		nc.PhaseName = info.Name
-		return nc, fmt.Errorf("create run dir: %w", err)
+		return fmt.Errorf("create run dir: %w", err)
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
 	ctx.ContinueOnFail = true
 	st := &ppState{ctx: ctx}
-	nc := station.NewNodeCtx(ctx)
-	nc.PhaseName = info.Name
 	tree := buildTree(st)
-	nr := station.Walk(tree, nc)
+	nr := station.Walk(tree, &p.PhaseCtx)
 
-	passed, failed, skipped := station.Summarize(nc.Results)
+	passed, failed, skipped := station.Summarize(p.Results)
 	fmt.Printf("\nPower Profile: %dP/%dF/%dS (verdict: %s, %s)\n",
 		passed, failed, skipped, nr.Verdict, nr.Duration.Truncate(time.Millisecond))
 
-	var err error
 	if nr.Verdict == "FAIL" {
-		err = fmt.Errorf("power profile: %d tests failed", failed)
+		return fmt.Errorf("power profile: %d tests failed", failed)
 	}
-	return nc, err
+	return nil
 }
 
 func (p *powerProfilePhase) Doctor() {

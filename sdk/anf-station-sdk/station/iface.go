@@ -6,8 +6,15 @@ import (
 
 type Phase interface {
 	Info() PhaseInfo
-	Run(ctx *RunContext) (*NodeCtx, error)
+	Run(ctx *RunContext) error
 	Doctor()
+
+	TestResults() []TestResult
+	TestMeta() map[string]string
+	Verdict() string
+	Summary() FCTSummary
+	GroupOrder() []string
+	ApplyPhaseName(name string)
 }
 
 type PhaseInfo struct {
