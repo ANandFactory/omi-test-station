@@ -210,7 +210,12 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 	}
 
 	if node.Teardown != nil {
+		teardownT0 := time.Now()
 		node.Teardown(nc)
+		teardownDur := time.Since(teardownT0)
+		if teardownDur > 0 && len(nc.Results) > 0 {
+			nc.Results[len(nc.Results)-1].DurationMs += int(teardownDur.Milliseconds())
+		}
 	}
 
 	nc.currentGroup = prevGroup
