@@ -1,9 +1,9 @@
 package nrf
 
 import (
+	station "anf-station-sdk/station"
 	"fmt"
 	"github.com/spf13/pflag"
-	station "anf-station-sdk/station"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -586,6 +586,34 @@ func ReadUICRBoardRevViaInstrument(prog station.Programmer) string {
 		return ""
 	}
 	return string(raw[36 : 36+revLen])
+}
+
+type UICRIdentity struct {
+	Serial   string
+	BoardRev string
+}
+
+func ReadUICRIdentityViaInstrument(prog station.Programmer) UICRIdentity {
+	raw := readUICRBlockViaInstrument(prog)
+	var id UICRIdentity
+	if len(raw) < 32 {
+		return id
+	}
+	magic := uint32(raw[0]) | uint32(raw[1])<<8 | uint32(raw[2])<<16 | uint32(raw[3])<<24
+	if magic != 0x4F4D4931 {
+		return id
+	}
+	length := uint32(raw[4]) | uint32(raw[5])<<8 | uint32(raw[6])<<16 | uint32(raw[7])<<24
+	if length > 0 && length <= 24 {
+		id.Serial = string(raw[8 : 8+length])
+	}
+	if len(raw) >= 48 {
+		revLen := uint32(raw[32]) | uint32(raw[33])<<8 | uint32(raw[34])<<16 | uint32(raw[35])<<24
+		if revLen > 0 && revLen <= 12 && revLen != 0xFFFFFFFF {
+			id.BoardRev = string(raw[36 : 36+revLen])
+		}
+	}
+	return id
 }
 
 func WriteUICRSerialViaInstrument(prog station.Programmer, serialStr string) error {

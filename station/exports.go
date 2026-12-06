@@ -183,6 +183,7 @@ var WriteUICRSerial = nrfsdk.WriteUICRSerial
 var DisableSecureAPProtect = nrfsdk.DisableSecureAPProtect
 var ReadChipUIDViaInstrument = nrfsdk.ReadChipUIDViaInstrument
 var ReadFICRInfoViaInstrument = nrfsdk.ReadFICRInfoViaInstrument
+var ReadUICRIdentityViaInstrument = nrfsdk.ReadUICRIdentityViaInstrument
 var ReadUICRSerialViaInstrument = nrfsdk.ReadUICRSerialViaInstrument
 var ReadUICRBoardRevViaInstrument = nrfsdk.ReadUICRBoardRevViaInstrument
 var WriteUICRSerialViaInstrument = nrfsdk.WriteUICRSerialViaInstrument
@@ -191,6 +192,7 @@ var HasUICRCacheViaInstrument = nrfsdk.HasUICRCacheViaInstrument
 var VerifyUICRGateViaInstrument = nrfsdk.VerifyUICRGateViaInstrument
 var NewSMPClient = nrfsdk.NewSMPClient
 
+type UICRIdentity = nrfsdk.UICRIdentity
 type SMPClient = nrfsdk.SMPClient
 type SlotInfo = nrfsdk.SlotInfo
 
