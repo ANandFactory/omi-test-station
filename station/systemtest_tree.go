@@ -18,12 +18,7 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 		Setup: func(nc *NodeCtx) error {
 			os.MkdirAll(st.runDir, 0755)
 
-			if speechWAV := findSpeechWAV(); speechWAV != "" {
-				st.refText = transcribeWAV(speechWAV)
-				if st.refText != "" {
-					fmt.Printf("  Reference transcription: %d words\n", len(strings.Fields(st.refText)))
-				}
-			}
+			st.speechWAV = findSpeechWAV()
 
 			fmt.Println("=" + strings.Repeat("=", 59))
 			fmt.Println("System Test Run (Go native — TestNode)")
@@ -117,7 +112,15 @@ func BuildSystemTestTree(st *NativeSystemTest) *TestNode {
 				},
 			},
 
-			// Online Audio — group with Setup (capture+decode+transcribe), 4 child steps
+			// Reference speech transcription (needed for WER comparison)
+			{
+				ID:   "ref_transcribe",
+				Name: "Reference Transcription",
+				Tag:  "audio_online",
+				Run:  func(nc *NodeCtx) { st.testRefTranscribe() },
+			},
+
+			// Online Audio — group with Setup (capture+decode), 5 child steps
 			OnlineAudioNode(st),
 
 			// Offline Audio Path

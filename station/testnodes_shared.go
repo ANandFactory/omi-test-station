@@ -63,7 +63,7 @@ func BatteryNode(st *NativeSystemTest) *TestNode {
 	}
 }
 
-// OnlineAudioNode returns a group with Setup (capture+decode+transcribe) and 4 single-result children.
+// OnlineAudioNode returns a group with Setup (capture+decode) and 5 single-result children.
 func OnlineAudioNode(st *NativeSystemTest) *TestNode {
 	return &TestNode{
 		ID:   "online_audio",
@@ -87,6 +87,11 @@ func OnlineAudioNode(st *NativeSystemTest) *TestNode {
 				Run:  func(nc *NodeCtx) { st.testOnlineAudioActivity() },
 			},
 			{
+				ID:   "online_transcribe",
+				Name: "Online Transcription",
+				Run:  func(nc *NodeCtx) { st.testOnlineTranscribe() },
+			},
+			{
 				ID:   "online_wer",
 				Name: "Online WER",
 				Run:  func(nc *NodeCtx) { st.testOnlineWER() },
@@ -100,7 +105,7 @@ func OnlineAudioNode(st *NativeSystemTest) *TestNode {
 	}
 }
 
-// OfflineAudioSyncNode returns a group with Setup (sync+decode+transcribe) and 3 single-result children.
+// OfflineAudioSyncNode returns a group with Setup (sync+decode) and 4 single-result children.
 func OfflineAudioSyncNode(st *NativeSystemTest) *TestNode {
 	return &TestNode{
 		ID:   "offline_audio_sync_group",
@@ -117,6 +122,11 @@ func OfflineAudioSyncNode(st *NativeSystemTest) *TestNode {
 					st.testOfflineSyncFrameCount()
 					st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
 				},
+			},
+			{
+				ID:   "offline_transcribe",
+				Name: "Offline Transcription",
+				Run:  func(nc *NodeCtx) { st.testOfflineTranscribe() },
 			},
 			{
 				ID:   "offline_wer",
