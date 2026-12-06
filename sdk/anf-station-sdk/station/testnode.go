@@ -150,17 +150,21 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 	}
 
 	var setupErr error
+	var setupDur time.Duration
 	if node.Setup != nil {
+		setupT0 := time.Now()
 		setupErr = node.Setup(nc)
+		setupDur = time.Since(setupT0)
 	}
 
 	if setupErr != nil {
 		nr.Verdict = "FAIL"
 		nr.Detail = fmt.Sprintf("setup failed: %v", setupErr)
 		nc.AddResult(TestResult{
-			TestID:  node.ID + "_setup",
-			Verdict: "FAIL",
-			Detail:  fmt.Sprintf("setup failed: %v", setupErr),
+			TestID:     node.ID + "_setup",
+			Verdict:    "FAIL",
+			Detail:     fmt.Sprintf("setup failed: %v", setupErr),
+			DurationMs: int(setupDur.Milliseconds()),
 		})
 	} else if node.Run != nil {
 		beforeCount := len(nc.Results)
@@ -175,12 +179,18 @@ func Walk(node *TestNode, nc *NodeCtx) NodeResult {
 		nr.Verdict = "PASS"
 	} else if len(node.Children) > 0 {
 		allSkipped := true
+		firstResult := true
 		for _, child := range node.Children {
 			if nc.failed {
 				skipNode(child, nc, "skipped: device already failed")
 				continue
 			}
+			beforeCount := len(nc.Results)
 			cr := Walk(child, nc)
+			if firstResult && setupDur > 0 && len(nc.Results) > beforeCount {
+				nc.Results[beforeCount].DurationMs += int(setupDur.Milliseconds())
+				firstResult = false
+			}
 			if cr.Verdict == "FAIL" {
 				nr.Verdict = "FAIL"
 			}

@@ -93,16 +93,14 @@ type NativeSystemTest struct {
 	stopLogcat         func()
 
 	// Online audio capture state (populated by online_audio group Setup)
-	onlineCaptureDurMs int
-	onlineFrameCount   int
-	onlineDecResult    *DecodeResult
-	onlineWtResult     *WalltimeDecodeResult
-	onlineCompactPath  string
-	onlineText         string
-	onlineTranscribed  bool
+	onlineFrameCount  int
+	onlineDecResult   *DecodeResult
+	onlineWtResult    *WalltimeDecodeResult
+	onlineCompactPath string
+	onlineText        string
+	onlineTranscribed bool
 
 	// Offline sync decode state (populated by offline_audio_sync group Setup)
-	offlineSyncDurMs    int
 	offlineFrameCount   int
 	offlineDecoded      int
 	offlineDecDurationS float64
@@ -749,8 +747,6 @@ func (st *NativeSystemTest) adbCmd(args ...string) *exec.Cmd {
 // in st.online* fields for child nodes to report individually.
 // Returns an error if capture cannot proceed (no BLE connection).
 func (st *NativeSystemTest) captureOnlineAudio() error {
-	captureT0 := time.Now()
-	defer func() { st.onlineCaptureDurMs = int(time.Since(captureT0).Milliseconds()) }()
 	SetSystemVolume(100)
 	fmt.Println("\n  Online Audio Stream (BLE)")
 
@@ -917,7 +913,6 @@ func (st *NativeSystemTest) testOnlineFrameCount() {
 		Measured:   n,
 		LowerLimit: 10,
 		Units:      "frames",
-		DurationMs: st.onlineCaptureDurMs,
 	}
 	if n <= 10 {
 		r.Verdict = "FAIL"
@@ -1572,8 +1567,6 @@ func (st *NativeSystemTest) testBLEReconnect() {
 }
 
 func (st *NativeSystemTest) testOfflineAudioSync() {
-	syncT0 := time.Now()
-	defer func() { st.offlineSyncDurMs = int(time.Since(syncT0).Milliseconds()) }()
 	if !st.offlineReady {
 		st.offlineSyncDetail = "Offline storage not prepared"
 		return
@@ -1841,9 +1834,8 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 
 func (st *NativeSystemTest) testOfflineSyncFrameCount() {
 	r := TestResult{
-		TestID:     "offline_audio_sync",
-		Group:      "Audio Path — Offline",
-		DurationMs: st.offlineSyncDurMs,
+		TestID: "offline_audio_sync",
+		Group:  "Audio Path — Offline",
 	}
 	if !st.offlineSyncDone {
 		r.Verdict = "FAIL"
