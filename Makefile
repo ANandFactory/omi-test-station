@@ -14,8 +14,7 @@
 # Programs: fct, rf, acoustic, slt, system, flash-golden, mfg (full pipeline), mfg-fast (provision+fct+flash-golden)
 #
 # Windows: scoop install make git msys2
-#   Then: pacman -S mingw-w64-x86_64-opus mingw-w64-x86_64-gcc mingw-w64-x86_64-pkg-config mingw-w64-x86_64-opusfile
-#   Run: $env:PATH = "$(scoop prefix git)\usr\bin;$env:PATH"  before make
+#   Then: make setup                       (installs deps + adds scoop tools to PATH)
 
 SHELL := bash
 
@@ -503,6 +502,26 @@ setup:
 				scoop install $$pkg; \
 			fi; \
 		done; \
+		GIT_USR_BIN="$$(scoop prefix git)/usr/bin"; \
+		if [ -d "$$GIT_USR_BIN" ]; then \
+			echo "  Adding git usr/bin to User PATH (bash, find, sha256sum)..."; \
+			powershell.exe -NoProfile -Command " \
+				\$$p = [Environment]::GetEnvironmentVariable('PATH','User'); \
+				if (\$$p -notlike '*scoop*git*usr*bin*') { \
+					[Environment]::SetEnvironmentVariable('PATH', '$$GIT_USR_BIN;' + \$$p, 'User'); \
+					Write-Host '  Added to User PATH (persistent)' \
+				} else { Write-Host '  Already on User PATH' }"; \
+		fi; \
+		ANF_BIN="$$HOME/bin"; \
+		if [ -f "$$ANF_BIN/anandfactory.exe" ]; then \
+			echo "  Adding ~/bin to User PATH (anandfactory CLI)..."; \
+			powershell.exe -NoProfile -Command " \
+				\$$p = [Environment]::GetEnvironmentVariable('PATH','User'); \
+				if (\$$p -notlike '*\Users\*\bin*') { \
+					[Environment]::SetEnvironmentVariable('PATH', '$$ANF_BIN;' + \$$p, 'User'); \
+					Write-Host '  Added to User PATH (persistent)' \
+				} else { Write-Host '  Already on User PATH' }"; \
+		fi; \
 		if [ -z "$(MINGW64_PREFIX)" ]; then \
 			echo "  ERROR: MSYS2 not found after install. Re-run make setup."; \
 			exit 1; \
