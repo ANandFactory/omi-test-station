@@ -96,7 +96,7 @@ type NativeSystemTest struct {
 	refText            string
 	artifacts          []string
 	meta               map[string]string
-	nc                 *NodeCtx
+	nc                 *PhaseCtx
 	stopLogcat         func()
 
 	// Firmware workspace (populated by root Setup)
@@ -3016,14 +3016,14 @@ asyncio.run(sync())
 
 // --- Entry point ---
 
-func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) (*NodeCtx, error) {
+func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) (*PhaseCtx, error) {
 	ver := ctx.FWVersion
 	if ver == "" {
 		ver = VersionString()
 	}
 	fmt.Printf("  Firmware: %s\n\n", ver)
 
-	nc := NewNodeCtx(ctx)
+	nc := NewPhaseCtx(ctx)
 
 	st := &NativeSystemTest{
 		ctx:        ctx,
@@ -3065,7 +3065,7 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 	return &TestNode{
 		ID:   "system",
 		Name: "System Test",
-		Setup: func(nc *NodeCtx) error {
+		Setup: func(nc *PhaseCtx) error {
 			workspace, err := os.MkdirTemp("", "omi-system-*")
 			if err != nil {
 				return fmt.Errorf("create temp dir: %w", err)
@@ -3090,7 +3090,7 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 			fmt.Println("=" + strings.Repeat("=", 59))
 			return nil
 		},
-		Teardown: func(nc *NodeCtx) {
+		Teardown: func(nc *PhaseCtx) {
 			if st.conn != nil {
 				st.conn.Disconnect()
 				st.conn = nil
@@ -3104,23 +3104,23 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 		Children: []*TestNode{
 			// Setup results
 			{ID: "workspace_extract", Name: "Workspace Extract",
-				Run: func(nc *NodeCtx) { st.testWorkspaceExtract() }},
+				Run: func(nc *PhaseCtx) { st.testWorkspaceExtract() }},
 			{ID: "firmware_hashes", Name: "Firmware Hashes",
-				Run: func(nc *NodeCtx) { st.testFirmwareHashes() }},
+				Run: func(nc *PhaseCtx) { st.testFirmwareHashes() }},
 
 			// Flash golden-base
 			{ID: "flash_golden_base", Name: "Flash Golden Base", Tag: "flash",
-				Run: func(nc *NodeCtx) { st.testFlashGoldenBase() }},
+				Run: func(nc *PhaseCtx) { st.testFlashGoldenBase() }},
 
 			// Boot log
 			{ID: "boot_log", Name: "Boot Log",
-				Run: func(nc *NodeCtx) { st.testBootLog(nc.RunCtx) }},
+				Run: func(nc *PhaseCtx) { st.testBootLog(nc.RunCtx) }},
 
 			// BLE tests
 			{
 				ID:   "ble_tests",
 				Name: "BLE Tests",
-				Setup: func(nc *NodeCtx) error {
+				Setup: func(nc *PhaseCtx) error {
 					fmt.Println("\n  Resetting device for BLE test...")
 					ctx := nc.RunCtx
 
@@ -3183,53 +3183,53 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 						Children: []*TestNode{
 							{ID: "ble_advertising", Name: "BLE Advertising Scan",
 								Requires: []Capability{CapBLE},
-								Run:      func(nc *NodeCtx) { st.testBLEAdvertising() }},
+								Run:      func(nc *PhaseCtx) { st.testBLEAdvertising() }},
 							{ID: "ble_connect", Name: "BLE Connect",
 								Requires: []Capability{CapBLE},
-								Run:      func(nc *NodeCtx) { st.testBLEConnect() }},
+								Run:      func(nc *PhaseCtx) { st.testBLEConnect() }},
 							{ID: "ble_gatt_discovery", Name: "GATT Service Discovery",
 								Requires: []Capability{CapBLE},
-								Run:      func(nc *NodeCtx) { st.testGATTDiscovery() }},
+								Run:      func(nc *PhaseCtx) { st.testGATTDiscovery() }},
 						},
 					},
 					{ID: "ble_dis", Name: "Device Information Service", Tag: "ble",
 						Requires: []Capability{CapBLE},
-						Run:      func(nc *NodeCtx) { st.testDIS() }},
+						Run:      func(nc *PhaseCtx) { st.testDIS() }},
 					{ID: "ble_time_sync", Name: "Time Sync", Tag: "time",
 						Requires: []Capability{CapBLE},
-						Run:      func(nc *NodeCtx) { st.testTimeSync() }},
+						Run:      func(nc *PhaseCtx) { st.testTimeSync() }},
 					{ID: "ble_battery", Name: "Battery Level", Tag: "ble",
 						Requires: []Capability{CapBLE},
-						Run:      func(nc *NodeCtx) { st.testBattery() }},
+						Run:      func(nc *PhaseCtx) { st.testBattery() }},
 				},
 			},
 
 			// Reference transcription
 			{ID: "ref_transcribe", Name: "Reference Transcription", Tag: "audio_online",
-				Run: func(nc *NodeCtx) { st.testRefTranscribe() }},
+				Run: func(nc *PhaseCtx) { st.testRefTranscribe() }},
 
 			// Online audio
 			{
 				ID:   "online_audio",
 				Name: "Audio Path — Online",
 				Tag:  "audio_online",
-				Setup: func(nc *NodeCtx) error {
+				Setup: func(nc *PhaseCtx) error {
 					return st.captureOnlineAudio()
 				},
 				Children: []*TestNode{
 					{ID: "ble_audio_stream", Name: "BLE Audio Stream",
-						Run: func(nc *NodeCtx) {
+						Run: func(nc *PhaseCtx) {
 							st.testOnlineFrameCount()
 							st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
 						}},
 					{ID: "online_audio_activity", Name: "Online Audio Activity",
-						Run: func(nc *NodeCtx) { st.testOnlineAudioActivity() }},
+						Run: func(nc *PhaseCtx) { st.testOnlineAudioActivity() }},
 					{ID: "online_transcribe", Name: "Online Transcription",
-						Run: func(nc *NodeCtx) { st.testOnlineTranscribe() }},
+						Run: func(nc *PhaseCtx) { st.testOnlineTranscribe() }},
 					{ID: "online_wer", Name: "Online WER",
-						Run: func(nc *NodeCtx) { st.testOnlineWER() }},
+						Run: func(nc *PhaseCtx) { st.testOnlineWER() }},
 					{ID: "online_keyword_match", Name: "Online Keyword Match",
-						Run: func(nc *NodeCtx) { st.testOnlineKeywordMatch() }},
+						Run: func(nc *PhaseCtx) { st.testOnlineKeywordMatch() }},
 				},
 			},
 
@@ -3240,11 +3240,11 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 				Tag:  "audio_offline",
 				Children: []*TestNode{
 					{ID: "offline_storage_prep", Name: "Offline Storage Prep",
-						Run: func(nc *NodeCtx) { st.testOfflineStoragePrep() }},
+						Run: func(nc *PhaseCtx) { st.testOfflineStoragePrep() }},
 					{
 						ID:   "offline_capture",
 						Name: "Offline Capture",
-						Setup: func(nc *NodeCtx) error {
+						Setup: func(nc *PhaseCtx) error {
 							fmt.Println("\n  Full BLE disconnect...")
 							if st.conn != nil {
 								st.conn.Disconnect()
@@ -3260,30 +3260,30 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 						},
 						Children: []*TestNode{
 							{ID: "offline_recording", Name: "Offline Recording",
-								Run: func(nc *NodeCtx) { st.testOfflineRecording() }},
+								Run: func(nc *PhaseCtx) { st.testOfflineRecording() }},
 							{ID: "ble_reconnect", Name: "BLE Reconnect",
-								Run: func(nc *NodeCtx) { st.testBLEReconnect() }},
+								Run: func(nc *PhaseCtx) { st.testBLEReconnect() }},
 						},
 					},
 					{
 						ID:   "offline_audio_sync_group",
 						Name: "Offline Audio Sync",
-						Setup: func(nc *NodeCtx) error {
+						Setup: func(nc *PhaseCtx) error {
 							st.testOfflineAudioSync()
 							return nil
 						},
 						Children: []*TestNode{
 							{ID: "offline_audio_sync", Name: "Offline Audio Sync",
-								Run: func(nc *NodeCtx) {
+								Run: func(nc *PhaseCtx) {
 									st.testOfflineSyncFrameCount()
 									st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
 								}},
 							{ID: "offline_transcribe", Name: "Offline Transcription",
-								Run: func(nc *NodeCtx) { st.testOfflineTranscribe() }},
+								Run: func(nc *PhaseCtx) { st.testOfflineTranscribe() }},
 							{ID: "offline_wer", Name: "Offline WER",
-								Run: func(nc *NodeCtx) { st.testOfflineWER() }},
+								Run: func(nc *PhaseCtx) { st.testOfflineWER() }},
 							{ID: "offline_keyword_match", Name: "Offline Keyword Match",
-								Run: func(nc *NodeCtx) { st.testOfflineKeywordMatch() }},
+								Run: func(nc *PhaseCtx) { st.testOfflineKeywordMatch() }},
 						},
 					},
 				},
@@ -3300,7 +3300,7 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 		ID:   "ota_group",
 		Name: "OTA Update",
 		Tag:  "ota",
-		Setup: func(nc *NodeCtx) error {
+		Setup: func(nc *PhaseCtx) error {
 			baseVersion := st.fwVersion
 			if baseVersion == "" {
 				baseVersion = "unknown"
@@ -3332,7 +3332,7 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 			CleanBLEState(st.ctx)
 			return nil
 		},
-		Teardown: func(nc *NodeCtx) {
+		Teardown: func(nc *PhaseCtx) {
 			if st.otaConn != nil {
 				st.otaConn.Disconnect()
 				st.otaConn = nil
@@ -3344,17 +3344,17 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 		},
 		Children: []*TestNode{
 			{ID: "ota_pre_hash_read", Name: "OTA Pre-Hash Read",
-				Run: func(nc *NodeCtx) { st.testOTAPreHashRead() }},
+				Run: func(nc *PhaseCtx) { st.testOTAPreHashRead() }},
 			{ID: "ota_dfu_upload", Name: "OTA DFU Upload",
-				Run: func(nc *NodeCtx) { st.testOTADFUUpload() }},
+				Run: func(nc *PhaseCtx) { st.testOTADFUUpload() }},
 			{ID: "ota_upload_throughput", Name: "OTA Upload Throughput",
-				Run: func(nc *NodeCtx) { st.testOTAThroughput() }},
+				Run: func(nc *PhaseCtx) { st.testOTAThroughput() }},
 			{ID: "ota_pending_mark", Name: "OTA Pending Mark",
-				Run: func(nc *NodeCtx) { st.testOTAPendingMark() }},
+				Run: func(nc *PhaseCtx) { st.testOTAPendingMark() }},
 			{ID: "ota_reset_swap", Name: "OTA Reset & Swap",
-				Run: func(nc *NodeCtx) { st.testOTAResetAndSwap() }},
+				Run: func(nc *PhaseCtx) { st.testOTAResetAndSwap() }},
 			{ID: "ota_dis_version", Name: "OTA DIS Version",
-				Run: func(nc *NodeCtx) { st.testOTADISVersion() }},
+				Run: func(nc *PhaseCtx) { st.testOTADISVersion() }},
 		},
 	}
 }
