@@ -209,7 +209,7 @@ func (st *NativeSystemTest) saveArtifact(name string, data interface{}) {
 }
 
 func (st *NativeSystemTest) testBootLog(ctx *RunContext) {
-	r := TestResult{TestID: "boot_log", Group: "Boot"}
+	r := TestResult{TestID: "boot_log"}
 
 	if ctx.UARTPort == "" {
 		r.Verdict = "SKIP"
@@ -245,7 +245,7 @@ func (st *NativeSystemTest) testBootLog(ctx *RunContext) {
 }
 
 func (st *NativeSystemTest) testBLEAdvertising() {
-	r := TestResult{TestID: "ble_advertising", Group: "BLE Connectivity"}
+	r := TestResult{TestID: "ble_advertising"}
 
 	if st.ble == nil {
 		r.Verdict = "SKIP"
@@ -354,7 +354,7 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 }
 
 func (st *NativeSystemTest) testBLEConnect() {
-	r := TestResult{TestID: "ble_connect", Group: "BLE Connectivity"}
+	r := TestResult{TestID: "ble_connect"}
 
 	if st.deviceAddr == "" {
 		r.Verdict = "SKIP"
@@ -444,7 +444,7 @@ func (st *NativeSystemTest) testBLEConnect() {
 }
 
 func (st *NativeSystemTest) testGATTDiscovery() {
-	r := TestResult{TestID: "ble_gatt_discovery", Group: "BLE Connectivity"}
+	r := TestResult{TestID: "ble_gatt_discovery"}
 
 	if st.conn == nil {
 		r.Verdict = "SKIP"
@@ -533,7 +533,7 @@ func (st *NativeSystemTest) testGATTDiscovery() {
 }
 
 func (st *NativeSystemTest) testDIS() {
-	r := TestResult{TestID: "ble_dis", Group: "BLE Connectivity"}
+	r := TestResult{TestID: "ble_dis"}
 
 	if st.conn == nil {
 		r.Verdict = "SKIP"
@@ -577,7 +577,7 @@ func (st *NativeSystemTest) testDIS() {
 }
 
 func (st *NativeSystemTest) testTimeSync() {
-	r := TestResult{TestID: "ble_time_sync", Group: "System Services"}
+	r := TestResult{TestID: "ble_time_sync"}
 
 	if st.conn == nil {
 		r.Verdict = "SKIP"
@@ -625,7 +625,7 @@ func (st *NativeSystemTest) testTimeSync() {
 }
 
 func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameName string) {
-	r := TestResult{TestID: testID, Group: "LED Visual"}
+	r := TestResult{TestID: testID}
 
 	if st.camera == nil {
 		r.Verdict = "SKIP"
@@ -848,7 +848,7 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 func (st *NativeSystemTest) testRefTranscribe() {
 	if st.speechWAV == "" {
 		st.addResult(TestResult{
-			TestID: "ref_transcribe", Group: "Audio Path — Online", Verdict: "FAIL",
+			TestID: "ref_transcribe", Verdict: "FAIL",
 			Detail: "Reference speech WAV not found",
 		})
 		return
@@ -856,13 +856,13 @@ func (st *NativeSystemTest) testRefTranscribe() {
 	st.refText = transcribeWAV(st.speechWAV)
 	if st.refText == "" {
 		st.addResult(TestResult{
-			TestID: "ref_transcribe", Group: "Audio Path — Online", Verdict: "FAIL",
+			TestID: "ref_transcribe", Verdict: "FAIL",
 			Detail: "ASR returned empty text for reference speech",
 		})
 		return
 	}
 	st.addResult(TestResult{
-		TestID: "ref_transcribe", Group: "Audio Path — Online", Verdict: "PASS",
+		TestID: "ref_transcribe", Verdict: "PASS",
 		Measured: len(strings.Fields(st.refText)), LowerLimit: 1, Units: "words",
 		Detail: fmt.Sprintf("%d words from reference speech", len(strings.Fields(st.refText))),
 	})
@@ -873,7 +873,7 @@ func (st *NativeSystemTest) testOnlineTranscribe() {
 	wt := st.onlineWtResult
 	if dec == nil || dec.DurationS < 3.0 || wt == nil || wt.AudioPct < 20 {
 		st.addResult(TestResult{
-			TestID: "online_transcribe", Group: "Audio Path — Online", Verdict: "FAIL",
+			TestID: "online_transcribe", Verdict: "FAIL",
 			Detail: st.onlineDecodeFailReason(),
 		})
 		return
@@ -881,14 +881,14 @@ func (st *NativeSystemTest) testOnlineTranscribe() {
 	st.onlineText = transcribeWAV(st.onlineCompactPath)
 	if st.onlineText == "" {
 		st.addResult(TestResult{
-			TestID: "online_transcribe", Group: "Audio Path — Online", Verdict: "FAIL",
+			TestID: "online_transcribe", Verdict: "FAIL",
 			Detail: "ASR returned empty text",
 		})
 		return
 	}
 	st.onlineTranscribed = true
 	st.addResult(TestResult{
-		TestID: "online_transcribe", Group: "Audio Path — Online", Verdict: "PASS",
+		TestID: "online_transcribe", Verdict: "PASS",
 		Measured: len(strings.Fields(st.onlineText)), LowerLimit: 1, Units: "words",
 		Detail: fmt.Sprintf("%d words transcribed", len(strings.Fields(st.onlineText))),
 	})
@@ -898,7 +898,6 @@ func (st *NativeSystemTest) testOnlineFrameCount() {
 	n := st.onlineFrameCount
 	r := TestResult{
 		TestID:     "ble_audio_stream",
-		Group:      "Audio Path — Online",
 		Measured:   n,
 		LowerLimit: 10,
 		Units:      "frames",
@@ -928,7 +927,6 @@ func (st *NativeSystemTest) testOnlineAudioActivity() {
 	if wt != nil {
 		r := TestResult{
 			TestID:     "online_audio_activity",
-			Group:      "Audio Path — Online",
 			Verdict:    "PASS",
 			Measured:   round1(wt.AudioPct),
 			LowerLimit: 5,
@@ -942,7 +940,7 @@ func (st *NativeSystemTest) testOnlineAudioActivity() {
 		st.addResult(r)
 	} else {
 		st.addResult(TestResult{
-			TestID: "online_audio_activity", Group: "Audio Path — Online", Verdict: "FAIL",
+			TestID: "online_audio_activity", Verdict: "FAIL",
 			Detail: "Walltime decode failed (missing libopus or no audio data)",
 		})
 	}
@@ -950,20 +948,20 @@ func (st *NativeSystemTest) testOnlineAudioActivity() {
 
 func (st *NativeSystemTest) testOnlineWER() {
 	if !st.onlineTranscribed {
-		st.addResult(TestResult{TestID: "online_wer", Group: "Audio Path — Online", Verdict: "FAIL",
+		st.addResult(TestResult{TestID: "online_wer", Verdict: "FAIL",
 			Detail: st.onlineDecodeFailReason()})
 		return
 	}
-	st.reportWER("online_wer", "Audio Path — Online", st.onlineText, "online")
+	st.reportWER("online_wer", st.onlineText, "online")
 }
 
 func (st *NativeSystemTest) testOnlineKeywordMatch() {
 	if !st.onlineTranscribed {
-		st.addResult(TestResult{TestID: "online_keyword_match", Group: "Audio Path — Online", Verdict: "FAIL",
+		st.addResult(TestResult{TestID: "online_keyword_match", Verdict: "FAIL",
 			Detail: st.onlineDecodeFailReason()})
 		return
 	}
-	st.reportKeywordMatch("online_keyword_match", "Audio Path — Online", st.onlineText, "online")
+	st.reportKeywordMatch("online_keyword_match", st.onlineText, "online")
 }
 
 func (st *NativeSystemTest) onlineDecodeFailReason() string {
@@ -984,16 +982,16 @@ func (st *NativeSystemTest) onlineDecodeFailReason() string {
 }
 
 // reportWER emits a single WER test result.
-func (st *NativeSystemTest) reportWER(testID, group, text, prefix string) {
+func (st *NativeSystemTest) reportWER(testID, text, prefix string) {
 	if text == "" {
-		st.addResult(TestResult{TestID: testID, Group: group, Verdict: "FAIL",
+		st.addResult(TestResult{TestID: testID, Verdict: "FAIL",
 			Detail: "Transcription returned empty text"})
 		return
 	}
 
 	refText := st.refText
 	if refText == "" {
-		st.addResult(TestResult{TestID: testID, Group: group, Verdict: "FAIL",
+		st.addResult(TestResult{TestID: testID, Verdict: "FAIL",
 			Detail: fmt.Sprintf("No reference transcription (captured %d words)", len(strings.Fields(text)))})
 		return
 	}
@@ -1003,7 +1001,6 @@ func (st *NativeSystemTest) reportWER(testID, group, text, prefix string) {
 	hypWords := len(strings.Fields(text))
 	r := TestResult{
 		TestID:     testID,
-		Group:      group,
 		Measured:   round1(wer * 100),
 		LowerLimit: 0,
 		UpperLimit: 30,
@@ -1030,15 +1027,15 @@ func (st *NativeSystemTest) reportWER(testID, group, text, prefix string) {
 }
 
 // reportKeywordMatch emits a single keyword match test result.
-func (st *NativeSystemTest) reportKeywordMatch(testID, group, text, prefix string) {
+func (st *NativeSystemTest) reportKeywordMatch(testID, text, prefix string) {
 	if text == "" {
-		st.addResult(TestResult{TestID: testID, Group: group, Verdict: "FAIL",
+		st.addResult(TestResult{TestID: testID, Verdict: "FAIL",
 			Detail: "Transcription returned empty text"})
 		return
 	}
 	refText := st.refText
 	if refText == "" {
-		st.addResult(TestResult{TestID: testID, Group: group, Verdict: "FAIL",
+		st.addResult(TestResult{TestID: testID, Verdict: "FAIL",
 			Detail: "No reference transcription for comparison"})
 		return
 	}
@@ -1056,7 +1053,6 @@ func (st *NativeSystemTest) reportKeywordMatch(testID, group, text, prefix strin
 
 	r := TestResult{
 		TestID:     testID,
-		Group:      group,
 		Verdict:    "PASS",
 		Measured:   foundCount,
 		LowerLimit: 2,
@@ -1169,7 +1165,7 @@ func (st *NativeSystemTest) captureOnlineAudioBleak(audioS, collectS int) error 
 }
 
 func (st *NativeSystemTest) testOfflineStoragePrep() {
-	r := TestResult{TestID: "offline_storage_prep", Group: "Audio Path — Offline"}
+	r := TestResult{TestID: "offline_storage_prep"}
 
 	if st.conn == nil {
 		r.Verdict = "FAIL"
@@ -1345,7 +1341,7 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 }
 
 func (st *NativeSystemTest) testOfflineRecording() {
-	r := TestResult{TestID: "offline_recording", Group: "Audio Path — Offline"}
+	r := TestResult{TestID: "offline_recording"}
 
 	if !st.offlineReady {
 		r.Verdict = "FAIL"
@@ -1412,7 +1408,7 @@ func (st *NativeSystemTest) testOfflineRecording() {
 }
 
 func (st *NativeSystemTest) testBLEReconnect() {
-	r := TestResult{TestID: "ble_reconnect", Group: "BLE Connectivity"}
+	r := TestResult{TestID: "ble_reconnect"}
 
 	if st.ble == nil {
 		r.Verdict = "SKIP"
@@ -1780,7 +1776,7 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 			detail = fmt.Sprintf("Decoded %.1fs (need >=1.0s)", st.offlineDecDurationS)
 		}
 		st.addResult(TestResult{
-			TestID: "offline_transcribe", Group: "Audio Path — Offline", Verdict: "FAIL",
+			TestID: "offline_transcribe", Verdict: "FAIL",
 			Detail: detail,
 		})
 		return
@@ -1788,14 +1784,14 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 	st.offlineText = transcribeWAV(st.offlineWerWavPath)
 	if st.offlineText == "" {
 		st.addResult(TestResult{
-			TestID: "offline_transcribe", Group: "Audio Path — Offline", Verdict: "FAIL",
+			TestID: "offline_transcribe", Verdict: "FAIL",
 			Detail: "ASR returned empty text",
 		})
 		return
 	}
 	st.offlineTranscribed = true
 	st.addResult(TestResult{
-		TestID: "offline_transcribe", Group: "Audio Path — Offline", Verdict: "PASS",
+		TestID: "offline_transcribe", Verdict: "PASS",
 		Measured: len(strings.Fields(st.offlineText)), LowerLimit: 1, Units: "words",
 		Detail: fmt.Sprintf("%d words transcribed", len(strings.Fields(st.offlineText))),
 	})
@@ -1804,7 +1800,6 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 func (st *NativeSystemTest) testOfflineSyncFrameCount() {
 	r := TestResult{
 		TestID: "offline_audio_sync",
-		Group:  "Audio Path — Offline",
 	}
 	if !st.offlineSyncDone {
 		r.Verdict = "FAIL"
@@ -1830,23 +1825,23 @@ func (st *NativeSystemTest) testOfflineSyncFrameCount() {
 func (st *NativeSystemTest) testOfflineWER() {
 	if !st.offlineTranscribed {
 		detail := fmt.Sprintf("Audio decode insufficient: decoded %.1fs (need >=1.0s)", st.offlineDecDurationS)
-		st.addResult(TestResult{TestID: "offline_wer", Group: "Audio Path — Offline", Verdict: "FAIL", Detail: detail})
+		st.addResult(TestResult{TestID: "offline_wer", Verdict: "FAIL", Detail: detail})
 		return
 	}
-	st.reportWER("offline_wer", "Audio Path — Offline", st.offlineText, "offline")
+	st.reportWER("offline_wer", st.offlineText, "offline")
 }
 
 func (st *NativeSystemTest) testOfflineKeywordMatch() {
 	if !st.offlineTranscribed {
 		detail := fmt.Sprintf("Audio decode insufficient: decoded %.1fs (need >=1.0s)", st.offlineDecDurationS)
-		st.addResult(TestResult{TestID: "offline_keyword_match", Group: "Audio Path — Offline", Verdict: "FAIL", Detail: detail})
+		st.addResult(TestResult{TestID: "offline_keyword_match", Verdict: "FAIL", Detail: detail})
 		return
 	}
-	st.reportKeywordMatch("offline_keyword_match", "Audio Path — Offline", st.offlineText, "offline")
+	st.reportKeywordMatch("offline_keyword_match", st.offlineText, "offline")
 }
 
 func (st *NativeSystemTest) testBattery() {
-	r := TestResult{TestID: "ble_battery", Group: "System Services"}
+	r := TestResult{TestID: "ble_battery"}
 
 	if st.conn == nil {
 		r.Verdict = "SKIP"
@@ -2257,7 +2252,6 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 		st.addResult(TestResult{
 			TestID: "flash_golden_base", Verdict: "FAIL",
 			Detail: fmt.Sprintf("Flash failed: %v", err),
-			Group:  "Firmware Flash",
 		})
 		return
 	}
@@ -2266,7 +2260,6 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 	st.addResult(TestResult{
 		TestID: "flash_golden_base", Verdict: "PASS",
 		Detail: fmt.Sprintf("Flashed golden-base %s via %s + 15s boot settle", ver, st.programmer.Name()),
-		Group:  "Firmware Flash",
 	})
 }
 
@@ -3102,24 +3095,30 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 			st.meta["fw_version"] = st.fwVersion
 		},
 		Children: []*TestNode{
-			// Setup results
-			{ID: "workspace_extract", Name: "Workspace Extract",
-				Run: func(nc *PhaseCtx) { st.testWorkspaceExtract() }},
-			{ID: "firmware_hashes", Name: "Firmware Hashes",
-				Run: func(nc *PhaseCtx) { st.testFirmwareHashes() }},
+			// Workspace setup
+			{
+				ID: "setup_group", Name: "Setup", Tag: "setup",
+				Children: []*TestNode{
+					{ID: "workspace_extract", Name: "Workspace Extract",
+						Run: func(nc *PhaseCtx) { st.testWorkspaceExtract() }},
+					{ID: "firmware_hashes", Name: "Firmware Hashes",
+						Run: func(nc *PhaseCtx) { st.testFirmwareHashes() }},
+				},
+			},
 
 			// Flash golden-base
-			{ID: "flash_golden_base", Name: "Flash Golden Base", Tag: "flash",
+			{ID: "flash_golden_base", Name: "Firmware Flash", Tag: "flash",
 				Run: func(nc *PhaseCtx) { st.testFlashGoldenBase() }},
 
 			// Boot log
-			{ID: "boot_log", Name: "Boot Log",
+			{ID: "boot_log", Name: "Boot", Tag: "boot",
 				Run: func(nc *PhaseCtx) { st.testBootLog(nc.RunCtx) }},
 
 			// BLE tests
 			{
 				ID:   "ble_tests",
-				Name: "BLE Tests",
+				Name: "BLE Connectivity",
+				Tag:  "ble",
 				Setup: func(nc *PhaseCtx) error {
 					fmt.Println("\n  Resetting device for BLE test...")
 					ctx := nc.RunCtx
@@ -3175,38 +3174,33 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 					return nil
 				},
 				Children: []*TestNode{
-					// BLE Connect group
-					{
-						ID:       "ble_group",
-						Name:     "BLE Connect",
+					{ID: "ble_advertising", Name: "BLE Advertising Scan",
 						Requires: []Capability{CapBLE},
-						Children: []*TestNode{
-							{ID: "ble_advertising", Name: "BLE Advertising Scan",
-								Requires: []Capability{CapBLE},
-								Run:      func(nc *PhaseCtx) { st.testBLEAdvertising() }},
-							{ID: "ble_connect", Name: "BLE Connect",
-								Requires: []Capability{CapBLE},
-								Run:      func(nc *PhaseCtx) { st.testBLEConnect() }},
-							{ID: "ble_gatt_discovery", Name: "GATT Service Discovery",
-								Requires: []Capability{CapBLE},
-								Run:      func(nc *PhaseCtx) { st.testGATTDiscovery() }},
-						},
-					},
-					{ID: "ble_dis", Name: "Device Information Service", Tag: "ble",
+						Run:      func(nc *PhaseCtx) { st.testBLEAdvertising() }},
+					{ID: "ble_connect", Name: "BLE Connect",
+						Requires: []Capability{CapBLE},
+						Run:      func(nc *PhaseCtx) { st.testBLEConnect() }},
+					{ID: "ble_gatt_discovery", Name: "GATT Service Discovery",
+						Requires: []Capability{CapBLE},
+						Run:      func(nc *PhaseCtx) { st.testGATTDiscovery() }},
+					{ID: "ble_dis", Name: "Device Information Service",
 						Requires: []Capability{CapBLE},
 						Run:      func(nc *PhaseCtx) { st.testDIS() }},
-					{ID: "ble_time_sync", Name: "Time Sync", Tag: "time",
+				},
+			},
+
+			// System services
+			{
+				ID: "system_services", Name: "System Services", Tag: "services",
+				Children: []*TestNode{
+					{ID: "ble_time_sync", Name: "Time Sync",
 						Requires: []Capability{CapBLE},
 						Run:      func(nc *PhaseCtx) { st.testTimeSync() }},
-					{ID: "ble_battery", Name: "Battery Level", Tag: "ble",
+					{ID: "ble_battery", Name: "Battery Level",
 						Requires: []Capability{CapBLE},
 						Run:      func(nc *PhaseCtx) { st.testBattery() }},
 				},
 			},
-
-			// Reference transcription
-			{ID: "ref_transcribe", Name: "Reference Transcription", Tag: "audio_online",
-				Run: func(nc *PhaseCtx) { st.testRefTranscribe() }},
 
 			// Online audio
 			{
@@ -3217,6 +3211,8 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 					return st.captureOnlineAudio()
 				},
 				Children: []*TestNode{
+					{ID: "ref_transcribe", Name: "Reference Transcription",
+						Run: func(nc *PhaseCtx) { st.testRefTranscribe() }},
 					{ID: "ble_audio_stream", Name: "BLE Audio Stream",
 						Run: func(nc *PhaseCtx) {
 							st.testOnlineFrameCount()
@@ -3236,7 +3232,7 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 			// Offline audio
 			{
 				ID:   "offline_group",
-				Name: "Offline Audio Path",
+				Name: "Audio Path — Offline",
 				Tag:  "audio_offline",
 				Children: []*TestNode{
 					{ID: "offline_storage_prep", Name: "Offline Storage Prep",
