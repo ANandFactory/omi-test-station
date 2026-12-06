@@ -56,7 +56,7 @@ type sltState struct {
 	rawLines []string
 }
 
-func (p *sltPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
+func (p *sltPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 	info := p.Info()
 	st := &sltState{ctx: ctx, info: info}
 
@@ -75,12 +75,7 @@ func (p *sltPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 		}
 	}
 
-	return &station.PhaseResult{
-		Results:    nc.Results,
-		RawLines:   st.rawLines,
-		Meta:       nc.Meta,
-		GroupOrder: []string{"SLT > Setup", "SLT > Verify", "SLT > Audio Path", "SLT > Teardown"},
-	}, runErr
+	return nc, runErr
 }
 
 func (st *sltState) buildTree() *station.TestNode {

@@ -43,7 +43,7 @@ func (p *mfgPhase) Info() station.PhaseInfo {
 	}
 }
 
-func (p *mfgPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
+func (p *mfgPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 	start := time.Now()
 
 	stepNames := make([]string, len(p.steps))
@@ -170,16 +170,13 @@ func (p *mfgPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 
 	ctx.RunDir = station.SavePipelineReport(runs, ctx, verdict, elapsed)
 
-	result := &station.PhaseResult{
-		Meta: map[string]string{},
-	}
+	nc := station.NewNodeCtx(ctx)
 
 	stationTest := station.SetupResult("station_validate", "PASS",
 		fmt.Sprintf("Station %s (%s) -- %s", station.StationID, station.StationLocation, station.StationOperator), 0)
 	stationTest.Phase = "Setup"
 	stationTest.Group = "Setup > Setup"
-	result.Results = append(result.Results, stationTest)
-	result.GroupOrder = append(result.GroupOrder, "Setup > Setup")
+	nc.Results = append(nc.Results, stationTest)
 
 	for _, r := range runs {
 		if r.Result == nil {
@@ -188,26 +185,23 @@ func (p *mfgPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 				Phase: r.Info.Name, Group: r.Info.Name + " > Tests",
 				Detail: r.Error.Error(),
 			}
-			result.Results = append(result.Results, skipped)
-			result.GroupOrder = append(result.GroupOrder, r.Info.Name+" > Tests")
+			nc.Results = append(nc.Results, skipped)
 			continue
 		}
-		result.Results = append(result.Results, r.Result.Results...)
-		result.GroupOrder = append(result.GroupOrder, r.Result.GroupOrder...)
+		nc.Results = append(nc.Results, r.Result.Results...)
 	}
 
 	mergeTest := station.TeardownResult("results_merge", "PASS",
 		fmt.Sprintf("%d tests from %d phases merged", totalP+totalF+totalS, len(runs)), 0)
 	mergeTest.Phase = "Teardown"
 	mergeTest.Group = "Teardown > Teardown"
-	result.Results = append(result.Results, mergeTest)
-	result.GroupOrder = append(result.GroupOrder, "Teardown > Teardown")
+	nc.Results = append(nc.Results, mergeTest)
 
 	var err error
 	if !allPass {
 		err = fmt.Errorf("manufacturing: %d tests failed", totalF)
 	}
-	return result, err
+	return nc, err
 }
 
 func (p *mfgPhase) Doctor() {

@@ -22,7 +22,6 @@ type MachineInfo = sdk.MachineInfo
 type NodeCtx = sdk.NodeCtx
 type Phase = sdk.Phase
 type PhaseInfo = sdk.PhaseInfo
-type PhaseResult = sdk.PhaseResult
 type PowerProfiler = sdk.PowerProfiler
 type PowerSamples = sdk.PowerSamples
 type Programmer = sdk.Programmer

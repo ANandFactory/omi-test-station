@@ -54,7 +54,7 @@ type fctState struct {
 	tonePlayer *station.AudioPlayer
 }
 
-func (p *fctPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
+func (p *fctPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 	info := p.Info()
 	st := &fctState{ctx: ctx, info: info}
 
@@ -73,12 +73,7 @@ func (p *fctPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 		}
 	}
 
-	return &station.PhaseResult{
-		Results:    nc.Results,
-		RawLines:   st.rawLines,
-		Meta:       nc.Meta,
-		GroupOrder: groupOrder(),
-	}, runErr
+	return nc, runErr
 }
 
 func (st *fctState) buildTree() *station.TestNode {

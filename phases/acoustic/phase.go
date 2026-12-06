@@ -55,7 +55,7 @@ type acousticState struct {
 	rawLines []string
 }
 
-func (p *acousticPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
+func (p *acousticPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 	info := p.Info()
 	st := &acousticState{ctx: ctx, info: info}
 
@@ -74,12 +74,7 @@ func (p *acousticPhase) Run(ctx *station.RunContext) (*station.PhaseResult, erro
 		}
 	}
 
-	return &station.PhaseResult{
-		Results:    nc.Results,
-		RawLines:   st.rawLines,
-		Meta:       nc.Meta,
-		GroupOrder: []string{"Acoustic > Setup", "Acoustic > Verify", "Acoustic > Microphone", "Acoustic > Audio Pipeline", "Acoustic > Teardown"},
-	}, runErr
+	return nc, runErr
 }
 
 func (st *acousticState) buildTree() *station.TestNode {

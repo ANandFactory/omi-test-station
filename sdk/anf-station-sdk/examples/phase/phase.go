@@ -39,30 +39,29 @@ func (p *Phase) Info() station.PhaseInfo {
 	}
 }
 
-func (p *Phase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
+func (p *Phase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 	info := p.Info()
-	result := &station.PhaseResult{
-		Meta: map[string]string{},
-	}
+	nc := station.NewNodeCtx(ctx)
+	nc.PhaseName = info.Name
 
 	// 1. Preflight — read device identity, verify it's provisioned
 	preflight, err := ctx.Preflight()
-	result.Results = append(result.Results, preflight)
+	nc.Results = append(nc.Results, preflight)
 	if err != nil {
-		return result, err
+		return nc, err
 	}
 
 	// 2. Create run directory for artifacts
 	if err := ctx.CreateRunDir(info.ID); err != nil {
-		return result, fmt.Errorf("create run dir: %w", err)
+		return nc, fmt.Errorf("create run dir: %w", err)
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
 	// 3. Flash firmware
 	flash, err := ctx.Flash(info.FirmwareImages)
-	result.Results = append(result.Results, flash)
+	nc.Results = append(nc.Results, flash)
 	if err != nil {
-		return result, err
+		return nc, err
 	}
 
 	// 4. Run UART autotest — sends command, parses test results
@@ -72,10 +71,12 @@ func (p *Phase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 		EndPrefix:  "[AUTOTEST",
 		MetaPrefix: "[META]",
 	})
-	result.Results = append(result.Results, uartResults...)
-	result.Meta = meta
+	nc.Results = append(nc.Results, uartResults...)
+	for k, v := range meta {
+		nc.Meta[k] = v
+	}
 
-	return result, err
+	return nc, err
 }
 
 func (p *Phase) Doctor() {

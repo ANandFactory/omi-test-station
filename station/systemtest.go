@@ -3016,7 +3016,7 @@ asyncio.run(sync())
 
 // --- Entry point ---
 
-func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) ([]TestResult, map[string]string, error) {
+func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) (*NodeCtx, error) {
 	ver := ctx.FWVersion
 	if ver == "" {
 		ver = VersionString()
@@ -3046,13 +3046,17 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 		st.stopLogcat()
 	}
 
-	writeSystemResults(ctx.RunDir, nc.Results, st.meta)
+	for k, v := range st.meta {
+		nc.Meta[k] = v
+	}
+
+	writeSystemResults(ctx.RunDir, nc.Results, nc.Meta)
 
 	passed, failed, skipped := Summarize(nc.Results)
 	fmt.Printf("\nSystem Test: %dP/%dF/%dS (verdict: %s, %s)\n",
 		passed, failed, skipped, nr.Verdict, nr.Duration.Truncate(time.Millisecond))
 
-	return nc.Results, st.meta, nil
+	return nc, nil
 }
 
 // --- Tree builder ---

@@ -25,9 +25,9 @@ var (
 	tuneHook     TuneFunc
 )
 
-func RegisterCommand(name string, fn CommandFunc)   { commandHooks[name] = fn }
-func RegisterDoctorHook(fn DoctorFunc)              { doctorHook = fn }
-func RegisterTuneHook(fn TuneFunc)                  { tuneHook = fn }
+func RegisterCommand(name string, fn CommandFunc) { commandHooks[name] = fn }
+func RegisterDoctorHook(fn DoctorFunc)            { doctorHook = fn }
+func RegisterTuneHook(fn TuneFunc)                { tuneHook = fn }
 
 func bgCtx() context.Context { return context.Background() }
 
@@ -197,7 +197,7 @@ func ParseRunFlags(args []string) *RunContext {
 	return ConfigToRunContext(fs)
 }
 
-func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) {
+func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, nc *NodeCtx) {
 	if ctx.RunDir == "" {
 		if err := ctx.CreateRunDir(info.ID); err != nil {
 			fmt.Fprintf(os.Stderr, "  cannot create run dir: %v\n", err)
@@ -206,7 +206,7 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 	}
 
 	p := GetProduct()
-	summary := result.Summary()
+	summary := nc.Summary()
 
 	deviceID := ctx.DutID
 	serialNumber := ""
@@ -219,11 +219,11 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		}
 	}
 	if deviceID == ctx.DutID {
-		if id, ok := result.Meta["device_id"]; ok && id != "" {
+		if id, ok := nc.Meta["device_id"]; ok && id != "" {
 			deviceID = id
 		}
 	}
-	if sn, ok := result.Meta["provision_serial"]; ok && sn != "" {
+	if sn, ok := nc.Meta["provision_serial"]; ok && sn != "" {
 		serialNumber = sn
 	}
 
@@ -247,16 +247,16 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 			Machine:     machineInfo,
 			Instruments: ctx.Instruments.Describe(),
 		},
-		Results:    result.Results,
+		Results:    nc.Results,
 		Summary:    summary,
-		GroupOrder: result.GroupOrder,
+		GroupOrder: nc.GroupOrder(),
 	}
 	fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
 	resultsFile := fmt.Sprintf("%s_results.json", info.ID)
 	os.WriteFile(filepath.Join(ctx.RunDir, resultsFile), fctJSON, 0644)
 
 	var elapsed float64
-	for _, r := range result.Results {
+	for _, r := range nc.Results {
 		elapsed += float64(r.DurationMs) / 1000.0
 	}
 
@@ -308,7 +308,7 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 		Gates:          map[string]Gate{info.Stage: {Verdict: summary.Verdict}},
 		FirmwareHashes: BuildFirmwareHashes(),
 		Subunits:       BuildSubunits(hwIDs),
-		Meta:           MergeMeta(result.Meta, BuildMachineMeta(machineInfo, ctx.Instruments.Describe())),
+		Meta:           MergeMeta(nc.Meta, BuildMachineMeta(machineInfo, ctx.Instruments.Describe())),
 	}
 
 	{
@@ -326,7 +326,7 @@ func WriteAndUploadResult(ctx *RunContext, info PhaseInfo, result *PhaseResult) 
 	PrintVerdictBanner(info.Name, summary.Verdict, summary.Pass, summary.Fail, summary.Skip,
 		fmt.Sprintf("%.1fs", elapsed))
 
-	for _, r := range result.Results {
+	for _, r := range nc.Results {
 		icon := map[string]string{"PASS": "P", "FAIL": "F", "SKIP": "S"}[r.Verdict]
 		if icon == "" {
 			icon = "?"
@@ -421,7 +421,7 @@ func formatResultDetail(r TestResult) string {
 
 type PhaseRunResult struct {
 	Info     PhaseInfo
-	Result   *PhaseResult
+	Result   *NodeCtx
 	Duration time.Duration
 	Error    error
 }
@@ -497,7 +497,7 @@ func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, 
 
 		seen := map[string]bool{}
 		var groups []string
-		for _, g := range r.Result.GroupOrder {
+		for _, g := range r.Result.GroupOrder() {
 			if !seen[g] {
 				groups = append(groups, g)
 				seen[g] = true

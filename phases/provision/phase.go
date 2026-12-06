@@ -29,17 +29,15 @@ func (p *provisionPhase) Info() station.PhaseInfo {
 	}
 }
 
-func (p *provisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
+func (p *provisionPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 	info := p.Info()
-	result := &station.PhaseResult{
-		Meta:       map[string]string{},
-		GroupOrder: []string{"Provision > Tests"},
-	}
 
 	ctx.DetectProbeIfNeeded()
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
-		return result, fmt.Errorf("create run dir: %w", err)
+		nc := station.NewNodeCtx(ctx)
+		nc.PhaseName = info.Name
+		return nc, fmt.Errorf("create run dir: %w", err)
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
@@ -48,9 +46,6 @@ func (p *provisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult, err
 	st := &provisionState{ctx: ctx}
 	tree := buildProvisionTree(st)
 	nr := station.Walk(tree, nc)
-
-	result.Results = nc.Results
-	result.Meta = nc.Meta
 
 	if chipUID := nc.Meta["chip_uid"]; chipUID != "" {
 		if serial := nc.Meta["provision_serial"]; serial != "" {
@@ -64,9 +59,9 @@ func (p *provisionPhase) Run(ctx *station.RunContext) (*station.PhaseResult, err
 	}
 
 	if nr.Verdict == "FAIL" {
-		return result, fmt.Errorf("provision failed")
+		return nc, fmt.Errorf("provision failed")
 	}
-	return result, nil
+	return nc, nil
 }
 
 func (p *provisionPhase) Doctor() {

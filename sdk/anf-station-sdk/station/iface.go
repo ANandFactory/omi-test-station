@@ -2,12 +2,11 @@ package station
 
 import (
 	"embed"
-	"strings"
 )
 
 type Phase interface {
 	Info() PhaseInfo
-	Run(ctx *RunContext) (*PhaseResult, error)
+	Run(ctx *RunContext) (*NodeCtx, error)
 	Doctor()
 }
 
@@ -58,63 +57,6 @@ func (p PhaseInfo) GoldenJSON() []byte {
 	return p.FirmwareImages["golden.json"]
 }
 
-type PhaseResult struct {
-	Results    []TestResult
-	RawLines   []string
-	Meta       map[string]string
-	GroupOrder []string
-}
-
-// ApplyPhaseName prefixes all results and GroupOrder with "phaseName > ".
-// Use this for phases that don't go through NodeCtx (e.g., system phase).
-func (r *PhaseResult) ApplyPhaseName(phaseName string) {
-	for i := range r.Results {
-		PrefixGroup(&r.Results[i], phaseName)
-	}
-	for i, g := range r.GroupOrder {
-		if !strings.HasPrefix(g, phaseName+" > ") {
-			r.GroupOrder[i] = phaseName + " > " + g
-		}
-	}
-}
-
-func (r *PhaseResult) Verdict() string {
-	for _, t := range r.Results {
-		if t.Verdict == "FAIL" {
-			return "FAIL"
-		}
-		if t.Verdict == "SKIP" && !t.Optional {
-			return "FAIL"
-		}
-	}
-	return "PASS"
-}
-
-func (r *PhaseResult) Summary() FCTSummary {
-	s := FCTSummary{Total: len(r.Results)}
-	for _, t := range r.Results {
-		switch t.Verdict {
-		case "PASS":
-			s.Pass++
-		case "FAIL":
-			s.Fail++
-		case "SKIP":
-			s.Skip++
-		}
-	}
-	if s.Fail > 0 {
-		s.Verdict = "FAIL"
-	} else {
-		for _, t := range r.Results {
-			if t.Verdict == "SKIP" && !t.Optional {
-				s.Verdict = "FAIL"
-				return s
-			}
-		}
-		s.Verdict = "PASS"
-	}
-	return s
-}
 
 type UARTConfig struct {
 	Commands   []string

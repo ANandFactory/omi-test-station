@@ -76,182 +76,184 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 				Name: "Tests",
 				Tag:  "tests",
 				Children: []*station.TestNode{
-			{
-				ID:   "golden_manifest",
-				Name: "Golden Manifest",
-				Run: func(nc *station.NodeCtx) {
-					station.SetFirmware(st.info.AppHex(), st.info.NetHex())
-					fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
-					nc.AddResult(station.TestResult{
-						TestID: "golden_manifest", Verdict: "PASS",
-						Measured:   fwSizeKB,
-						LowerLimit: 1, UpperLimit: 2048,
-						Comparator: "GELE", Units: "KB", DurationMs: 0,
-						Detail: fmt.Sprintf("v%s, APP=%dKB NET=%dKB", station.GoldenFirmwareVersion(), len(st.info.AppHex())/1024, len(st.info.NetHex())/1024),
-					})
-				},
-			},
-			{
-				ID:   "flash_golden_fw",
-				Name: "Flash Golden Firmware",
-				Run: func(nc *station.NodeCtx) {
-					fmt.Printf("Flashing golden production firmware...\n")
-					t0 := time.Now()
-					fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
-					var flashErr error
-
-					if st.ctx.Instruments.Programmer != nil {
-						// Rule 2: recover before flash when APPROTECT may be active
-						opts := station.FlashOpts{RecoverDebug: st.ctx.Pipeline}
-						if !st.ctx.Pipeline && st.ctx.PreserveState {
-							opts = station.FlashOpts{PreserveState: true}
-						}
-						flashErr = station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
-					} else {
-						flashArgs := []string{"--preserve-uicr", "--no-recover"}
-						if st.ctx.ProbeSerial != "" {
-							flashArgs = append(flashArgs, "--jlink", st.ctx.ProbeSerial)
-						}
-						flashErr = station.CmdFlash(flashArgs)
-					}
-
-					flashDur := int(time.Since(t0).Milliseconds())
-					fmt.Println()
-
-					if flashErr == nil {
-						nc.AddResult(station.TestResult{
-							TestID: "flash_firmware", Verdict: "PASS",
-							Measured:   fwSizeKB,
-							LowerLimit: 1, UpperLimit: 2048,
-							Comparator: "GELE", Units: "KB", DurationMs: flashDur,
-							Detail: fmt.Sprintf("APP+NET flashed and verified (app=%s net=%s)", station.AppHash, station.NetHash),
-						})
-					} else {
-						nc.AddResult(station.TestResult{
-							TestID: "flash_firmware", Verdict: "FAIL",
-							Measured: "failed", Units: "KB", DurationMs: flashDur,
-							Detail: flashErr.Error(),
-						})
-					}
-				},
-			},
-			{
-				ID:   "firmware_integrity",
-				Name: "Firmware Integrity",
-				Run: func(nc *station.NodeCtx) {
-					appHash := station.AppHash
-					netHash := station.NetHash
-					nc.AddResult(station.TestResult{
-						TestID: "firmware_integrity", Verdict: "PASS",
-						Measured:   fmt.Sprintf("%s,%s", appHash, netHash),
-						LowerLimit: appHash, UpperLimit: netHash,
-						Comparator: "EQ", Units: "sha256", DurationMs: 0,
-						Detail: fmt.Sprintf("APP sha256=%s NET sha256=%s", appHash, netHash),
-					})
-				},
-			},
-			// Rule 4: UICR restore happens here — Flash Golden is the shipping gate
-			{
-				ID:   "uicr_restore",
-				Name: "UICR Restore",
-				Run: func(nc *station.NodeCtx) {
-					serial := st.ctx.PipelineSerial
-					if serial == "" {
-						// Standalone mode — check if UICR survived
-						t0 := time.Now()
-						postFlashSerial := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
-						ms := int(time.Since(t0).Milliseconds())
-						if postFlashSerial != "" {
+					{
+						ID:   "golden_manifest",
+						Name: "Golden Manifest",
+						Run: func(nc *station.NodeCtx) {
+							station.SetFirmware(st.info.AppHex(), st.info.NetHex())
+							fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
 							nc.AddResult(station.TestResult{
-								TestID: "uicr_cache", Verdict: "PASS",
-								Measured: postFlashSerial, Units: "serial", DurationMs: ms,
-								Detail: "UICR serial intact after golden flash",
+								TestID: "golden_manifest", Verdict: "PASS",
+								Measured:   fwSizeKB,
+								LowerLimit: 1, UpperLimit: 2048,
+								Comparator: "GELE", Units: "KB", DurationMs: 0,
+								Detail: fmt.Sprintf("v%s, APP=%dKB NET=%dKB", station.GoldenFirmwareVersion(), len(st.info.AppHex())/1024, len(st.info.NetHex())/1024),
 							})
-						} else {
+						},
+					},
+					{
+						ID:   "flash_golden_fw",
+						Name: "Flash Golden Firmware",
+						Run: func(nc *station.NodeCtx) {
+							fmt.Printf("Flashing golden production firmware...\n")
+							t0 := time.Now()
+							fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
+							var flashErr error
+
+							if st.ctx.Instruments.Programmer != nil {
+								// Rule 2: recover before flash when APPROTECT may be active
+								opts := station.FlashOpts{RecoverDebug: st.ctx.Pipeline}
+								if !st.ctx.Pipeline && st.ctx.PreserveState {
+									opts = station.FlashOpts{PreserveState: true}
+								}
+								flashErr = station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
+							} else {
+								flashArgs := []string{"--preserve-uicr", "--no-recover"}
+								if st.ctx.ProbeSerial != "" {
+									flashArgs = append(flashArgs, "--jlink", st.ctx.ProbeSerial)
+								}
+								flashErr = station.CmdFlash(flashArgs)
+							}
+
+							flashDur := int(time.Since(t0).Milliseconds())
+							fmt.Println()
+
+							if flashErr == nil {
+								nc.AddResult(station.TestResult{
+									TestID: "flash_firmware", Verdict: "PASS",
+									Measured:   fwSizeKB,
+									LowerLimit: 1, UpperLimit: 2048,
+									Comparator: "GELE", Units: "KB", DurationMs: flashDur,
+									Detail: fmt.Sprintf("APP+NET flashed and verified (app=%s net=%s)", station.AppHash, station.NetHash),
+								})
+							} else {
+								nc.AddResult(station.TestResult{
+									TestID: "flash_firmware", Verdict: "FAIL",
+									Measured: "failed", Units: "KB", DurationMs: flashDur,
+									Detail: flashErr.Error(),
+								})
+							}
+						},
+					},
+					{
+						ID:   "firmware_integrity",
+						Name: "Firmware Integrity",
+						Run: func(nc *station.NodeCtx) {
+							appHash := station.AppHash
+							netHash := station.NetHash
 							nc.AddResult(station.TestResult{
-								TestID: "uicr_cache", Verdict: "PASS",
-								Measured: "empty", Units: "serial", DurationMs: ms,
-								Detail: "UICR cache empty (identity preserved in platform DB)",
+								TestID: "firmware_integrity", Verdict: "PASS",
+								Measured:   fmt.Sprintf("%s,%s", appHash, netHash),
+								LowerLimit: appHash, UpperLimit: netHash,
+								Comparator: "EQ", Units: "sha256", DurationMs: 0,
+								Detail: fmt.Sprintf("APP sha256=%s NET sha256=%s", appHash, netHash),
 							})
-						}
-						return
-					}
+						},
+					},
+					// Rule 4: UICR restore happens here — Flash Golden is the shipping gate
+					{
+						ID:   "uicr_restore",
+						Name: "UICR Restore",
+						Run: func(nc *station.NodeCtx) {
+							serial := st.ctx.PipelineSerial
+							if serial == "" {
+								// Standalone mode — check if UICR survived
+								t0 := time.Now()
+								postFlashSerial := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
+								ms := int(time.Since(t0).Milliseconds())
+								if postFlashSerial != "" {
+									nc.AddResult(station.TestResult{
+										TestID: "uicr_cache", Verdict: "PASS",
+										Measured: postFlashSerial, Units: "serial", DurationMs: ms,
+										Detail: "UICR serial intact after golden flash",
+									})
+								} else {
+									nc.AddResult(station.TestResult{
+										TestID: "uicr_cache", Verdict: "PASS",
+										Measured: "empty", Units: "serial", DurationMs: ms,
+										Detail: "UICR cache empty (identity preserved in platform DB)",
+									})
+								}
+								return
+							}
 
-					// Pipeline mode — restore UICR serial + board_rev
-					t0 := time.Now()
-					fmt.Printf("  Restoring UICR serial: %s\n", serial)
-					if err := station.WriteUICRSerialViaInstrument(st.ctx.Instruments.Programmer, serial); err != nil {
-						nc.AddResult(station.TestResult{
-							TestID: "uicr_write", Verdict: "FAIL",
-							DurationMs: int(time.Since(t0).Milliseconds()),
-							Detail:     fmt.Sprintf("UICR serial write failed: %v", err),
-						})
-						return
-					}
+							// Pipeline mode — restore UICR serial + board_rev
+							t0 := time.Now()
+							fmt.Printf("  Restoring UICR serial: %s\n", serial)
+							if err := station.WriteUICRSerialViaInstrument(st.ctx.Instruments.Programmer, serial); err != nil {
+								nc.AddResult(station.TestResult{
+									TestID: "uicr_write", Verdict: "FAIL",
+									DurationMs: int(time.Since(t0).Milliseconds()),
+									Detail:     fmt.Sprintf("UICR serial write failed: %v", err),
+								})
+								return
+							}
 
-					readback := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
-					if readback != serial {
-						nc.AddResult(station.TestResult{
-							TestID: "uicr_write", Verdict: "FAIL",
-							Measured: readback, LowerLimit: serial, UpperLimit: serial,
-							Comparator: "EQ", Units: "serial",
-							DurationMs: int(time.Since(t0).Milliseconds()),
-							Detail:     fmt.Sprintf("UICR readback mismatch: got %q, expected %q", readback, serial),
-						})
-						return
-					}
-					nc.AddResult(station.TestResult{
-						TestID: "uicr_write", Verdict: "PASS",
-						Measured: readback, LowerLimit: serial, UpperLimit: serial,
-						Comparator: "EQ", Units: "serial",
-						DurationMs: int(time.Since(t0).Milliseconds()),
-						Detail:     "UICR serial restored and verified",
-					})
-
-					if station.BoardRev != "" {
-						fmt.Printf("  Restoring UICR board rev: %s\n", station.BoardRev)
-						if err := station.WriteUICRBoardRevViaInstrument(st.ctx.Instruments.Programmer, station.BoardRev); err != nil {
+							readback := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
+							if readback != serial {
+								nc.AddResult(station.TestResult{
+									TestID: "uicr_write", Verdict: "FAIL",
+									Measured: readback, LowerLimit: serial, UpperLimit: serial,
+									Comparator: "EQ", Units: "serial",
+									DurationMs: int(time.Since(t0).Milliseconds()),
+									Detail:     fmt.Sprintf("UICR readback mismatch: got %q, expected %q", readback, serial),
+								})
+								return
+							}
 							nc.AddResult(station.TestResult{
-								TestID: "uicr_board_rev", Verdict: "FAIL",
-								Detail: fmt.Sprintf("UICR board_rev write failed: %v", err),
+								TestID: "uicr_write", Verdict: "PASS",
+								Measured: readback, LowerLimit: serial, UpperLimit: serial,
+								Comparator: "EQ", Units: "serial",
+								DurationMs: int(time.Since(t0).Milliseconds()),
+								Detail:     "UICR serial restored and verified",
 							})
-							return
-						}
-						nc.AddResult(station.TestResult{
-							TestID: "uicr_board_rev", Verdict: "PASS",
-							Measured: station.BoardRev, Units: "rev",
-							Detail: "UICR board revision restored",
-						})
-					}
-				},
-			},
-			// Shipping gate — verify serial is present
-			{
-				ID:   "shipping_gate",
-				Name: "Shipping Gate",
-				Run: func(nc *station.NodeCtx) {
-					if st.ctx.PipelineSerial == "" {
-						nc.AddResult(station.TestResult{
-							TestID: "shipping_gate", Verdict: "SKIP", Optional: true,
-							Detail: "Standalone mode — no pipeline serial to verify",
-						})
-						return
-					}
-					gate := station.VerifyUICRGateViaInstrument(st.ctx.Instruments.Programmer, st.ctx.PipelineSerial)
-					gate.TestID = "shipping_gate"
-					nc.AddResult(gate)
-				},
-			},
-			}},
+
+							if station.BoardRev != "" {
+								fmt.Printf("  Restoring UICR board rev: %s\n", station.BoardRev)
+								if err := station.WriteUICRBoardRevViaInstrument(st.ctx.Instruments.Programmer, station.BoardRev); err != nil {
+									nc.AddResult(station.TestResult{
+										TestID: "uicr_board_rev", Verdict: "FAIL",
+										Detail: fmt.Sprintf("UICR board_rev write failed: %v", err),
+									})
+									return
+								}
+								nc.AddResult(station.TestResult{
+									TestID: "uicr_board_rev", Verdict: "PASS",
+									Measured: station.BoardRev, Units: "rev",
+									Detail: "UICR board revision restored",
+								})
+							}
+						},
+					},
+					// Shipping gate — verify serial is present
+					{
+						ID:   "shipping_gate",
+						Name: "Shipping Gate",
+						Run: func(nc *station.NodeCtx) {
+							if st.ctx.PipelineSerial == "" {
+								nc.AddResult(station.TestResult{
+									TestID: "shipping_gate", Verdict: "SKIP", Optional: true,
+									Detail: "Standalone mode — no pipeline serial to verify",
+								})
+								return
+							}
+							gate := station.VerifyUICRGateViaInstrument(st.ctx.Instruments.Programmer, st.ctx.PipelineSerial)
+							gate.TestID = "shipping_gate"
+							nc.AddResult(gate)
+						},
+					},
+				}},
 		},
 	}
 }
 
-func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
+func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 	info := p.Info()
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
-		return &station.PhaseResult{Meta: map[string]string{}}, fmt.Errorf("create run dir: %w", err)
+		nc := station.NewNodeCtx(ctx)
+		nc.PhaseName = info.Name
+		return nc, fmt.Errorf("create run dir: %w", err)
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
@@ -265,17 +267,11 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) (*station.PhaseResult, e
 	fmt.Printf("\nTestNode tree: %dP/%dF/%dS (verdict: %s, %s)\n",
 		passed, failed, skipped, nr.Verdict, nr.Duration.Truncate(time.Millisecond))
 
-	result := &station.PhaseResult{
-		Results:    nc.Results,
-		Meta:       nc.Meta,
-		GroupOrder: []string{"Flash Golden > Setup", "Flash Golden > Tests"},
-	}
-
 	var err error
 	if nr.Verdict == "FAIL" {
 		err = fmt.Errorf("flash golden: %d tests failed", failed)
 	}
-	return result, err
+	return nc, err
 }
 
 func (p *flashGoldenPhase) Doctor() {

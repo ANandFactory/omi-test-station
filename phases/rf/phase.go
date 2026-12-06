@@ -51,7 +51,7 @@ type rfState struct {
 	rawLines []string
 }
 
-func (p *rfPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
+func (p *rfPhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 	info := p.Info()
 	st := &rfState{ctx: ctx, info: info}
 
@@ -70,12 +70,7 @@ func (p *rfPhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
 		}
 	}
 
-	return &station.PhaseResult{
-		Results:    nc.Results,
-		RawLines:   st.rawLines,
-		Meta:       nc.Meta,
-		GroupOrder: []string{"RF > Setup", "RF > Verify", "RF > BLE Radio", "RF > Teardown"},
-	}, runErr
+	return nc, runErr
 }
 
 func (st *rfState) buildTree() *station.TestNode {

@@ -334,6 +334,69 @@ func PrefixGroup(r *TestResult, phaseName string) {
 	}
 }
 
+// ApplyPhaseName prefixes all results' Group and Phase with phaseName.
+func (nc *NodeCtx) ApplyPhaseName(phaseName string) {
+	for i := range nc.Results {
+		PrefixGroup(&nc.Results[i], phaseName)
+		if nc.Results[i].Phase == "" {
+			nc.Results[i].Phase = phaseName
+		}
+	}
+}
+
+// GroupOrder returns unique group names in the order they appear in results.
+func (nc *NodeCtx) GroupOrder() []string {
+	seen := map[string]bool{}
+	var order []string
+	for _, r := range nc.Results {
+		if r.Group != "" && !seen[r.Group] {
+			seen[r.Group] = true
+			order = append(order, r.Group)
+		}
+	}
+	return order
+}
+
+// Verdict returns PASS if all results passed, FAIL otherwise.
+func (nc *NodeCtx) Verdict() string {
+	for _, t := range nc.Results {
+		if t.Verdict == "FAIL" {
+			return "FAIL"
+		}
+		if t.Verdict == "SKIP" && !t.Optional {
+			return "FAIL"
+		}
+	}
+	return "PASS"
+}
+
+// Summary returns pass/fail/skip counts as an FCTSummary.
+func (nc *NodeCtx) Summary() FCTSummary {
+	s := FCTSummary{Total: len(nc.Results)}
+	for _, t := range nc.Results {
+		switch t.Verdict {
+		case "PASS":
+			s.Pass++
+		case "FAIL":
+			s.Fail++
+		case "SKIP":
+			s.Skip++
+		}
+	}
+	if s.Fail > 0 {
+		s.Verdict = "FAIL"
+	} else {
+		for _, t := range nc.Results {
+			if t.Verdict == "SKIP" && !t.Optional {
+				s.Verdict = "FAIL"
+				return s
+			}
+		}
+		s.Verdict = "PASS"
+	}
+	return s
+}
+
 // Summarize returns pass/fail/skip counts from results.
 func Summarize(results []TestResult) (passed, failed, skipped int) {
 	for _, r := range results {

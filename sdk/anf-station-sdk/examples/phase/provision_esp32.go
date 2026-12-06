@@ -32,30 +32,29 @@ func (p *Phase) Info() station.PhaseInfo {
 	}
 }
 
-func (p *Phase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
-	result := &station.PhaseResult{
-		Meta: map[string]string{},
-	}
+func (p *Phase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
+	nc := station.NewNodeCtx(ctx)
+	nc.PhaseName = "Provision"
 
 	// 1. Read device identity (eFuse MAC for ESP32, FICR UID for nRF)
 	preflight, err := ctx.Preflight()
-	result.Results = append(result.Results, preflight)
+	nc.Results = append(nc.Results, preflight)
 	if err != nil {
-		return result, err
+		return nc, err
 	}
 
 	if err := ctx.CreateRunDir("provision"); err != nil {
-		return result, fmt.Errorf("create run dir: %w", err)
+		return nc, fmt.Errorf("create run dir: %w", err)
 	}
 
 	// 2. Device-specific provisioning logic
 	// Example: register device on platform, write serial to OTP/UICR
-	result.Results = append(result.Results, station.SetupResult(
+	nc.Results = append(nc.Results, station.SetupResult(
 		"register", "PASS",
 		fmt.Sprintf("registered %s", ctx.Identity.Serial), 0,
 	))
 
-	return result, nil
+	return nc, nil
 }
 
 func (p *Phase) Doctor() {

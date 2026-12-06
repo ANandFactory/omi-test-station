@@ -1007,11 +1007,13 @@ func shelfLifeNode(st *ppState) *station.TestNode {
 	}
 }
 
-func (p *powerProfilePhase) Run(ctx *station.RunContext) (*station.PhaseResult, error) {
+func (p *powerProfilePhase) Run(ctx *station.RunContext) (*station.NodeCtx, error) {
 	info := p.Info()
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
-		return &station.PhaseResult{Meta: map[string]string{}}, fmt.Errorf("create run dir: %w", err)
+		nc := station.NewNodeCtx(ctx)
+		nc.PhaseName = info.Name
+		return nc, fmt.Errorf("create run dir: %w", err)
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
@@ -1026,17 +1028,11 @@ func (p *powerProfilePhase) Run(ctx *station.RunContext) (*station.PhaseResult, 
 	fmt.Printf("\nPower Profile: %dP/%dF/%dS (verdict: %s, %s)\n",
 		passed, failed, skipped, nr.Verdict, nr.Duration.Truncate(time.Millisecond))
 
-	result := &station.PhaseResult{
-		Results:    nc.Results,
-		Meta:       nc.Meta,
-		GroupOrder: []string{"Power Profile > Setup", "Power Profile > Power Profile", "Power Profile > Battery Life"},
-	}
-
 	var err error
 	if nr.Verdict == "FAIL" {
 		err = fmt.Errorf("power profile: %d tests failed", failed)
 	}
-	return result, err
+	return nc, err
 }
 
 func (p *powerProfilePhase) Doctor() {
