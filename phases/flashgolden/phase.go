@@ -152,79 +152,99 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 							})
 						},
 					},
-					// Rule 4: UICR restore happens here — Flash Golden is the shipping gate
 					{
 						ID:   "uicr_restore",
 						Name: "UICR Restore",
-						Run: func(nc *station.PhaseCtx) {
-							serial := st.ctx.PipelineSerial
-							if serial == "" {
-								// Standalone mode — check if UICR survived
-								t0 := time.Now()
-								postFlashSerial := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
-								ms := int(time.Since(t0).Milliseconds())
-								if postFlashSerial != "" {
-									nc.AddResult(station.TestResult{
-										TestID: "uicr_cache", Verdict: "PASS",
-										Measured: postFlashSerial, Units: "serial", DurationMs: ms,
-										Detail: "UICR serial intact after golden flash",
-									})
-								} else {
-									nc.AddResult(station.TestResult{
-										TestID: "uicr_cache", Verdict: "PASS",
-										Measured: "empty", Units: "serial", DurationMs: ms,
-										Detail: "UICR cache empty (identity preserved in platform DB)",
-									})
-								}
-								return
-							}
+						Children: []*station.TestNode{
+							{
+								ID:   "uicr_write",
+								Name: "UICR Serial",
+								Run: func(nc *station.PhaseCtx) {
+									serial := st.ctx.PipelineSerial
+									if serial == "" {
+										t0 := time.Now()
+										postFlashSerial := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
+										ms := int(time.Since(t0).Milliseconds())
+										if postFlashSerial != "" {
+											nc.AddResult(station.TestResult{
+												TestID: "uicr_cache", Verdict: "PASS",
+												Measured: postFlashSerial, Units: "serial", DurationMs: ms,
+												Detail: "UICR serial intact after golden flash",
+											})
+										} else {
+											nc.AddResult(station.TestResult{
+												TestID: "uicr_cache", Verdict: "PASS",
+												Measured: "empty", Units: "serial", DurationMs: ms,
+												Detail: "UICR cache empty (identity preserved in platform DB)",
+											})
+										}
+										return
+									}
 
-							// Pipeline mode — restore UICR serial + board_rev
-							t0 := time.Now()
-							fmt.Printf("  Restoring UICR serial: %s\n", serial)
-							if err := station.WriteUICRSerialViaInstrument(st.ctx.Instruments.Programmer, serial); err != nil {
-								nc.AddResult(station.TestResult{
-									TestID: "uicr_write", Verdict: "FAIL",
-									DurationMs: int(time.Since(t0).Milliseconds()),
-									Detail:     fmt.Sprintf("UICR serial write failed: %v", err),
-								})
-								return
-							}
+									t0 := time.Now()
+									fmt.Printf("  Restoring UICR serial: %s\n", serial)
+									if err := station.WriteUICRSerialViaInstrument(st.ctx.Instruments.Programmer, serial); err != nil {
+										nc.AddResult(station.TestResult{
+											TestID: "uicr_write", Verdict: "FAIL",
+											DurationMs: int(time.Since(t0).Milliseconds()),
+											Detail:     fmt.Sprintf("UICR serial write failed: %v", err),
+										})
+										return
+									}
 
-							readback := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
-							if readback != serial {
-								nc.AddResult(station.TestResult{
-									TestID: "uicr_write", Verdict: "FAIL",
-									Measured: readback, LowerLimit: serial, UpperLimit: serial,
-									Comparator: "EQ", Units: "serial",
-									DurationMs: int(time.Since(t0).Milliseconds()),
-									Detail:     fmt.Sprintf("UICR readback mismatch: got %q, expected %q", readback, serial),
-								})
-								return
-							}
-							nc.AddResult(station.TestResult{
-								TestID: "uicr_write", Verdict: "PASS",
-								Measured: readback, LowerLimit: serial, UpperLimit: serial,
-								Comparator: "EQ", Units: "serial",
-								DurationMs: int(time.Since(t0).Milliseconds()),
-								Detail:     "UICR serial restored and verified",
-							})
-
-							if station.BoardRev != "" {
-								fmt.Printf("  Restoring UICR board rev: %s\n", station.BoardRev)
-								if err := station.WriteUICRBoardRevViaInstrument(st.ctx.Instruments.Programmer, station.BoardRev); err != nil {
+									readback := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
+									if readback != serial {
+										nc.AddResult(station.TestResult{
+											TestID: "uicr_write", Verdict: "FAIL",
+											Measured: readback, LowerLimit: serial, UpperLimit: serial,
+											Comparator: "EQ", Units: "serial",
+											DurationMs: int(time.Since(t0).Milliseconds()),
+											Detail:     fmt.Sprintf("UICR readback mismatch: got %q, expected %q", readback, serial),
+										})
+										return
+									}
 									nc.AddResult(station.TestResult{
-										TestID: "uicr_board_rev", Verdict: "FAIL",
-										Detail: fmt.Sprintf("UICR board_rev write failed: %v", err),
+										TestID: "uicr_write", Verdict: "PASS",
+										Measured: readback, LowerLimit: serial, UpperLimit: serial,
+										Comparator: "EQ", Units: "serial",
+										DurationMs: int(time.Since(t0).Milliseconds()),
+										Detail:     "UICR serial restored and verified",
 									})
-									return
-								}
-								nc.AddResult(station.TestResult{
-									TestID: "uicr_board_rev", Verdict: "PASS",
-									Measured: station.BoardRev, Units: "rev",
-									Detail: "UICR board revision restored",
-								})
-							}
+								},
+							},
+							{
+								ID:   "uicr_board_rev",
+								Name: "UICR Board Rev",
+								Run: func(nc *station.PhaseCtx) {
+									if st.ctx.PipelineSerial == "" {
+										nc.AddResult(station.TestResult{
+											TestID: "uicr_board_rev", Verdict: "SKIP", Optional: true,
+											Detail: "Standalone mode — no board rev to restore",
+										})
+										return
+									}
+									if station.BoardRev == "" {
+										nc.AddResult(station.TestResult{
+											TestID: "uicr_board_rev", Verdict: "SKIP", Optional: true,
+											Detail: "No board revision configured",
+										})
+										return
+									}
+									fmt.Printf("  Restoring UICR board rev: %s\n", station.BoardRev)
+									if err := station.WriteUICRBoardRevViaInstrument(st.ctx.Instruments.Programmer, station.BoardRev); err != nil {
+										nc.AddResult(station.TestResult{
+											TestID: "uicr_board_rev", Verdict: "FAIL",
+											Detail: fmt.Sprintf("UICR board_rev write failed: %v", err),
+										})
+										return
+									}
+									nc.AddResult(station.TestResult{
+										TestID: "uicr_board_rev", Verdict: "PASS",
+										Measured: station.BoardRev, Units: "rev",
+										Detail: "UICR board revision restored",
+									})
+								},
+							},
 						},
 					},
 					// Shipping gate — verify serial is present
