@@ -129,60 +129,45 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 			"--firmware", t.hex,
 			"--serial-number", n.serial,
 			"--core", t.core,
-			// 8MHz SWD: nrfutil-device 2.23.3 worker watchdog kills verify at default 2MHz (4s heartbeat timeout).
-			// J-Link V9 reliable up to 8MHz; 10MHz causes verify mismatches.
 			"--swd-clock-frequency", "8000",
 			"--options", fmt.Sprintf("chip_erase_mode=%s,verify=%s", eraseMode, verifyMode),
 		}
 
 		out, err := RunNrfutil(args...)
 		if err != nil {
-			if strings.Contains(out, "Timed out") || strings.Contains(out, "Cannot connect") {
-				fmt.Printf("  %s: probe timeout — recovering J-Link and retrying...\n", t.label)
-				KillJLink()
+			// nrfutil flash failed — fall back to nrfjprog (worker process model, clean USB state)
+			fmt.Printf("  %s: nrfutil failed, trying nrfjprog fallback...\n", t.label)
+			KillJLink()
+			time.Sleep(1 * time.Second)
+
+			nrfjprogArgs := []string{"--program", t.hex, "--chiperase", "-s", n.serial}
+			if t.core == "Network" {
+				nrfjprogArgs = append(nrfjprogArgs, "--coprocessor", "CP_NETWORK")
+			}
+			if verifyMode == "VERIFY_READ" {
+				nrfjprogArgs = append(nrfjprogArgs, "--verify")
+			}
+			cmd := exec.Command("nrfjprog", nrfjprogArgs...)
+			fbOut, fbErr := cmd.CombinedOutput()
+			KillJLink()
+			if fbErr != nil {
+				// nrfjprog also failed — try recover then nrfjprog once more
+				fmt.Printf("  %s: nrfjprog failed too, recovering and retrying...\n", t.label)
 				n.Recover(t.recoverAP)
-				KillJLink()
 				time.Sleep(2 * time.Second)
-				out, err = RunNrfutil(args...)
-				if err != nil {
-					return fmt.Errorf("flash %s (after recover): %w\nOutput: %s", t.label, err, out)
-				}
-				fmt.Printf("  %s: Verified OK (after probe recover)\n", t.label)
+				cmd2 := exec.Command("nrfjprog", nrfjprogArgs...)
+				fbOut2, fbErr2 := cmd2.CombinedOutput()
 				KillJLink()
-				continue
+				if fbErr2 != nil {
+					return fmt.Errorf("flash %s: nrfutil: %w, nrfjprog: %v, nrfjprog(retry): %v\nOutput: %s\n%s\n%s",
+						t.label, err, fbErr, fbErr2, out, string(fbOut), string(fbOut2))
+				}
+				_ = fbOut2
 			}
-			if strings.Contains(out, "ap-protection") || strings.Contains(out, "NotAvailableBecauseProtection") || strings.Contains(out, "Memory access error") || strings.Contains(out, "memory protection") {
-				fmt.Printf("  %s: protection blocks flash — recovering %s and retrying...\n", t.label, t.recoverAP)
-				KillJLink()
-				if recErr := n.Recover(t.recoverAP); recErr != nil {
-					return fmt.Errorf("flash %s (protection recover %s): %w", t.label, t.recoverAP, recErr)
-				}
-				time.Sleep(2 * time.Second)
-				out, err = RunNrfutil(args...)
-				if err != nil {
-					return fmt.Errorf("flash %s (after protection recover): %w\nOutput: %s", t.label, err, out)
-				}
-				fmt.Printf("  %s: OK (after protection recover)\n", t.label)
-				KillJLink()
-				continue
-			}
-			if strings.Contains(out, "memory did not") || strings.Contains(out, "verify failed") {
-				fmt.Printf("  %s: verify mismatch — recovering and retrying...\n", t.label)
-				KillJLink()
-				n.Recover(t.recoverAP)
-				KillJLink()
-				time.Sleep(2 * time.Second)
-				out, err = RunNrfutil(args...)
-				if err != nil {
-					return fmt.Errorf("flash %s (after verify recover): %w\nOutput: %s", t.label, err, out)
-				}
-				fmt.Printf("  %s: Verified OK (after verify recover)\n", t.label)
-				KillJLink()
-				continue
-			}
-			return fmt.Errorf("flash %s: %w\nOutput: %s", t.label, err, out)
+			fmt.Printf("  %s: OK (via nrfjprog)\n", t.label)
+			continue
 		}
-		fmt.Printf("  %s: Verified OK\n", t.label)
+		fmt.Printf("  %s: OK\n", t.label)
 		KillJLink()
 	}
 
