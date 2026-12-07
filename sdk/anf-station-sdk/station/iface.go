@@ -12,7 +12,7 @@ type Phase interface {
 	TestResults() []TestResult
 	TestMeta() map[string]string
 	Verdict() string
-	Summary() FCTSummary
+	Summary() RunSummary
 	GroupOrder() []string
 	ApplyPhaseName(name string)
 }
@@ -63,7 +63,6 @@ func (p PhaseInfo) GoldenJSON() []byte {
 	}
 	return p.FirmwareImages["golden.json"]
 }
-
 
 type UARTConfig struct {
 	Commands   []string

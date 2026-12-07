@@ -9,7 +9,7 @@ func CmdGuide() {
 	prog := ActiveProgram()
 	bin := prog.BinaryName
 	if bin == "" {
-		bin = "omi-fct"
+		bin = "omi-test"
 	}
 	info := GetPhaseInfo()
 

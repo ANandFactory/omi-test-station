@@ -37,7 +37,7 @@ func GeneratePipelineReport(runDir string) error {
 		return fmt.Errorf("read manifest: %w", err)
 	}
 
-	var results FCTResults
+	var results RunResults
 	if err := json.Unmarshal(resultsData, &results); err != nil {
 		return fmt.Errorf("parse results: %w", err)
 	}
@@ -157,7 +157,7 @@ func buildPhaseHierarchy(tests []TestResult, order []PhaseOrderEntry) []reportPh
 	return ordered
 }
 
-func renderPipelineHTML(phases []reportPhase, manifest RunManifest, results FCTResults) string {
+func renderPipelineHTML(phases []reportPhase, manifest RunManifest, results RunResults) string {
 	var b strings.Builder
 	e := html.EscapeString
 

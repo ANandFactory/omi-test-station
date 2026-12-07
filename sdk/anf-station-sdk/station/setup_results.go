@@ -107,16 +107,13 @@ func TeardownMeasured(testID, verdict string, measured any, lower, upper any, un
 
 func InjectResultsIntoRun(runDir string, prefix []TestResult, suffix []TestResult, phaseID string) error {
 	resultsFile := filepath.Join(runDir, phaseID+"_results.json")
-	if phaseID == "fct" {
-		resultsFile = filepath.Join(runDir, "fct_results.json")
-	}
 
 	data, err := os.ReadFile(resultsFile)
 	if err != nil {
 		return fmt.Errorf("read results: %w", err)
 	}
 
-	var doc FCTResults
+	var doc RunResults
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return fmt.Errorf("parse results: %w", err)
 	}
@@ -127,7 +124,7 @@ func InjectResultsIntoRun(runDir string, prefix []TestResult, suffix []TestResul
 	merged = append(merged, suffix...)
 
 	doc.Results = merged
-	doc.Summary = FCTSummary{Total: len(merged)}
+	doc.Summary = RunSummary{Total: len(merged)}
 	for _, r := range merged {
 		switch r.Verdict {
 		case "PASS":

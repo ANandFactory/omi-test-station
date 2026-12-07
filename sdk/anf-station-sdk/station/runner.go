@@ -239,7 +239,7 @@ func WriteAndUploadResult(ctx *RunContext, phase Phase) {
 
 	machineInfo := GetMachineInfo()
 
-	fctData := FCTResults{
+	runData := RunResults{
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 		Station: &StationMetadata{
 			ID:          StationID,
@@ -253,9 +253,9 @@ func WriteAndUploadResult(ctx *RunContext, phase Phase) {
 		Summary:    summary,
 		GroupOrder: phase.GroupOrder(),
 	}
-	fctJSON, _ := json.MarshalIndent(fctData, "", "  ")
+	runJSON, _ := json.MarshalIndent(runData, "", "  ")
 	resultsFile := fmt.Sprintf("%s_results.json", info.ID)
-	os.WriteFile(filepath.Join(ctx.RunDir, resultsFile), fctJSON, 0644)
+	os.WriteFile(filepath.Join(ctx.RunDir, resultsFile), runJSON, 0644)
 
 	var elapsed float64
 	for _, r := range results {
@@ -556,7 +556,7 @@ func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, 
 
 	machineInfo := GetMachineInfo()
 
-	mergedResults := FCTResults{
+	mergedResults := RunResults{
 		Timestamp: now.Format(time.RFC3339),
 		Station: &StationMetadata{
 			ID:          StationID,
@@ -567,7 +567,7 @@ func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, 
 			Instruments: ctx.Instruments.Describe(),
 		},
 		Results: allTests,
-		Summary: FCTSummary{
+		Summary: RunSummary{
 			Pass: totalP, Fail: totalF, Skip: totalS,
 			Total: totalP + totalF + totalS, Verdict: verdict,
 		},

@@ -386,9 +386,9 @@ func (nc *PhaseCtx) Verdict() string {
 	return "PASS"
 }
 
-// Summary returns pass/fail/skip counts as an FCTSummary.
-func (nc *PhaseCtx) Summary() FCTSummary {
-	s := FCTSummary{Total: len(nc.Results)}
+// Summary returns pass/fail/skip counts as a RunSummary.
+func (nc *PhaseCtx) Summary() RunSummary {
+	s := RunSummary{Total: len(nc.Results)}
 	for _, t := range nc.Results {
 		switch t.Verdict {
 		case "PASS":

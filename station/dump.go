@@ -130,7 +130,7 @@ func CmdDump(args []string) error {
 			return fmt.Errorf("extract source: %w", err)
 		}
 		os.Remove(destPath)
-		fmt.Println("Source ready. Edit in source/, then run: ../omi-fct patch")
+		fmt.Println("Source ready. Edit in source/, then run: ./<binary> patch")
 		return nil
 	}
 
@@ -169,7 +169,7 @@ func dumpSource(baseURL, token, phaseID, version, outputDir string) error {
 		return fmt.Errorf("extract source: %w", err)
 	}
 	os.Remove(zipPath)
-	fmt.Println("Source ready. Edit in source/, then run: ../omi-fct patch")
+	fmt.Println("Source ready. Edit in source/, then run: ./<binary> patch")
 	return nil
 }
 

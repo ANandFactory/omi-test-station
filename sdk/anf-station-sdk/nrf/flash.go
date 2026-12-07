@@ -79,7 +79,7 @@ func DetectJLink() (string, error) {
 }
 
 func extractFirmware() (string, error) {
-	tmpDir, err := os.MkdirTemp("", "omi-fct-fw-*")
+	tmpDir, err := os.MkdirTemp("", "omi-fw-*")
 	if err != nil {
 		return "", err
 	}

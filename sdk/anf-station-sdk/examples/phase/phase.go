@@ -78,6 +78,6 @@ func (p *Phase) Run(ctx *station.RunContext) error {
 }
 
 func (p *Phase) Doctor() {
-	fmt.Println("Checking FCT prerequisites...")
+	fmt.Println("Checking test prerequisites...")
 	// Add product-specific checks here
 }

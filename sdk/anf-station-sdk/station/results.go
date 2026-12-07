@@ -44,11 +44,11 @@ type PhaseOrderEntry struct {
 	Groups []string `json:"groups"`
 }
 
-type FCTResults struct {
+type RunResults struct {
 	Timestamp  string            `json:"timestamp"`
 	Station    *StationMetadata  `json:"station,omitempty"`
 	Results    []TestResult      `json:"results"`
-	Summary    FCTSummary        `json:"summary"`
+	Summary    RunSummary        `json:"summary"`
 	GroupOrder []string          `json:"group_order,omitempty"`
 	PhaseOrder []PhaseOrderEntry `json:"phase_order,omitempty"`
 }
@@ -62,7 +62,7 @@ type StationMetadata struct {
 	Instruments []InstrumentInfo `json:"instruments"`
 }
 
-type FCTSummary struct {
+type RunSummary struct {
 	Pass    int    `json:"pass"`
 	Fail    int    `json:"fail"`
 	Skip    int    `json:"skip"`
