@@ -151,18 +151,18 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 				KillJLink()
 				continue
 			}
-			if strings.Contains(out, "ap-protection") || strings.Contains(out, "NotAvailableBecauseProtection") {
-				fmt.Printf("  %s: APPROTECT blocks flash — recovering %s and retrying...\n", t.label, t.recoverAP)
+			if strings.Contains(out, "ap-protection") || strings.Contains(out, "NotAvailableBecauseProtection") || strings.Contains(out, "Memory access error") || strings.Contains(out, "memory protection") {
+				fmt.Printf("  %s: protection blocks flash — recovering %s and retrying...\n", t.label, t.recoverAP)
 				KillJLink()
 				if recErr := n.Recover(t.recoverAP); recErr != nil {
-					return fmt.Errorf("flash %s (APPROTECT recover %s): %w", t.label, t.recoverAP, recErr)
+					return fmt.Errorf("flash %s (protection recover %s): %w", t.label, t.recoverAP, recErr)
 				}
 				time.Sleep(2 * time.Second)
 				out, err = RunNrfutil(args...)
 				if err != nil {
-					return fmt.Errorf("flash %s (after APPROTECT recover): %w\nOutput: %s", t.label, err, out)
+					return fmt.Errorf("flash %s (after protection recover): %w\nOutput: %s", t.label, err, out)
 				}
-				fmt.Printf("  %s: Verified OK (after APPROTECT recover)\n", t.label)
+				fmt.Printf("  %s: OK (after protection recover)\n", t.label)
 				KillJLink()
 				continue
 			}
