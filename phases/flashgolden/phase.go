@@ -103,10 +103,15 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 							var flashErr error
 
 							if st.ctx.Instruments.Programmer != nil {
-								// Rule 2: recover before flash when APPROTECT may be active
-								opts := station.FlashOpts{RecoverDebug: st.ctx.Pipeline}
-								if !st.ctx.Pipeline && st.ctx.PreserveState {
+								opts := station.FlashOpts{}
+								if st.ctx.Pipeline {
+									// In MFG pipeline: OTA only touches APP core, so NET is unchanged.
+									// Mock firmware doesn't enable APPROTECT, so recover is unnecessary.
+									opts.SkipNetCore = true
+								} else if st.ctx.PreserveState {
 									opts = station.FlashOpts{PreserveState: true}
+								} else {
+									opts.RecoverDebug = true
 								}
 								flashErr = station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
 							} else {

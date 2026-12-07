@@ -90,8 +90,12 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 	}
 
 	hasNetHex := false
-	if info, err := os.Stat(netHex); err == nil && info.Size() > 0 {
-		hasNetHex = true
+	if !opts.SkipNetCore {
+		if info, err := os.Stat(netHex); err == nil && info.Size() > 0 {
+			hasNetHex = true
+		}
+	} else {
+		fmt.Println("  NET core: skipped (SkipNetCore)")
 	}
 
 	// Rule 1: always use ERASE_ALL (per-core erase). Never ERASE_CTRL_AP.
@@ -101,6 +105,12 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 		fmt.Println("  Using ERASE_RANGES_TOUCHED_BY_FIRMWARE (preserving UICR)")
 	} else {
 		fmt.Println("  Using ERASE_ALL (per-core erase)")
+	}
+
+	verifyMode := "VERIFY_READ"
+	if opts.SkipVerify {
+		verifyMode = "VERIFY_NONE"
+		fmt.Println("  Verify: NONE (downstream tests validate)")
 	}
 
 	type flashTarget struct {
@@ -125,7 +135,7 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 			// 8MHz SWD: nrfutil-device 2.23.3 worker watchdog kills verify at default 2MHz (4s heartbeat timeout).
 			// J-Link V9 reliable up to 8MHz; 10MHz causes verify mismatches.
 			"--swd-clock-frequency", "8000",
-			"--options", fmt.Sprintf("chip_erase_mode=%s,verify=VERIFY_READ", eraseMode),
+			"--options", fmt.Sprintf("chip_erase_mode=%s,verify=%s", eraseMode, verifyMode),
 		}
 
 		out, err := RunNrfutil(args...)

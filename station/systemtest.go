@@ -2240,9 +2240,9 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 		return
 	}
 	fmt.Printf("Flashing golden-base %s via %s...\n", ver, st.programmer.Name())
-	opts := FlashOpts{FullErase: true, RecoverDebug: true}
+	opts := FlashOpts{FullErase: true, RecoverDebug: true, SkipVerify: true}
 	if st.ctx.PreserveState {
-		opts = FlashOpts{FullErase: false, PreserveState: true}
+		opts = FlashOpts{FullErase: false, PreserveState: true, SkipVerify: true}
 	}
 	images := []string{appHexPath}
 	if netHexPath != "" {
@@ -2255,11 +2255,11 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 		})
 		return
 	}
-	fmt.Println("  Waiting 15s for device to boot...")
-	time.Sleep(15 * time.Second)
+	fmt.Println("  Waiting 5s for device to boot...")
+	time.Sleep(5 * time.Second)
 	st.addResult(TestResult{
 		TestID: "flash_golden_base", Verdict: "PASS",
-		Detail: fmt.Sprintf("Flashed golden-base %s via %s + 15s boot settle", ver, st.programmer.Name()),
+		Detail: fmt.Sprintf("Flashed golden-base %s via %s + 5s boot settle", ver, st.programmer.Name()),
 	})
 }
 
@@ -2478,13 +2478,13 @@ func (st *NativeSystemTest) testOTAResetAndSwap() {
 		fmt.Println("  [OTA] Hardware reset via programmer...")
 		st.ctx.Instruments.Programmer.Reset()
 	}
-	fmt.Println("  Waiting 15s for MCUboot swap + reboot...")
-	time.Sleep(15 * time.Second)
+	fmt.Println("  Waiting 8s for MCUboot swap + reboot...")
+	time.Sleep(8 * time.Second)
 
 	st.addResult(TestResult{
 		TestID:  "ota_reset_swap_" + st.otaVersionSuffix,
 		Verdict: "PASS",
-		Detail:  "MCUboot reset triggered, 15s settle complete",
+		Detail:  "MCUboot reset triggered, 8s settle complete",
 	})
 }
 

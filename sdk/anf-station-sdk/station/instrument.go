@@ -33,6 +33,8 @@ type FlashOpts struct {
 	FullErase     bool
 	RecoverDebug  bool
 	PreserveState bool
+	SkipVerify    bool
+	SkipNetCore   bool
 	Extra         map[string]bool
 }
 
