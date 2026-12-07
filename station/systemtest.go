@@ -2255,11 +2255,11 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 		})
 		return
 	}
-	fmt.Println("  Waiting 5s for device to boot...")
-	time.Sleep(5 * time.Second)
+	fmt.Println("  Waiting 10s for device to boot...")
+	time.Sleep(10 * time.Second)
 	st.addResult(TestResult{
 		TestID: "flash_golden_base", Verdict: "PASS",
-		Detail: fmt.Sprintf("Flashed golden-base %s via %s + 5s boot settle", ver, st.programmer.Name()),
+		Detail: fmt.Sprintf("Flashed golden-base %s via %s + 10s boot settle", ver, st.programmer.Name()),
 	})
 }
 
