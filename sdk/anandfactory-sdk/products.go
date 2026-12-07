@@ -31,10 +31,10 @@ func (c *Client) CreateProduct(ctx context.Context, name string) (*Product, erro
 }
 
 type ProductUpdateParams struct {
-	Name               string           `json:"name,omitempty"`
-	PersistentIDSource string           `json:"persistent_id_source,omitempty"`
-	SerialPrefix       string           `json:"serial_prefix,omitempty"`
-	ActivationMode     string           `json:"activation_mode,omitempty"`
+	Name               string            `json:"name,omitempty"`
+	PersistentIDSource string            `json:"persistent_id_source,omitempty"`
+	SerialPrefix       string            `json:"serial_prefix,omitempty"`
+	ActivationMode     string            `json:"activation_mode,omitempty"`
 	HardwareIDSchema   []HardwareIDField `json:"hardware_id_schema,omitempty"`
 }
 

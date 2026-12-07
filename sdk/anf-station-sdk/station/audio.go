@@ -77,7 +77,6 @@ func SetSystemVolume(pct int) {
 	}
 }
 
-
 func (p *AudioPlayer) Stop() {
 	if p == nil {
 		return

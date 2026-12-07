@@ -186,7 +186,6 @@ func RegisterPhaseForDescribe(p Phase) {
 	registeredPhases = []Phase{p}
 }
 
-
 func mergedCapabilities() Capabilities {
 	var merged Capabilities
 	for _, p := range registeredPhases {

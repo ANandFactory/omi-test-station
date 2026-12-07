@@ -170,10 +170,10 @@ func (e *EsptoolIdentifier) readMAC() error {
 	return fmt.Errorf("could not parse MAC from esptool output")
 }
 
-func (e *EsptoolIdentifier) ReadSerial() string       { return e.serial }
-func (e *EsptoolIdentifier) ReadChipUID() string       { return e.mac }
-func (e *EsptoolIdentifier) ReadBoardRev() string      { return "" }
-func (e *EsptoolIdentifier) HasCachedIdentity() bool   { return e.serial != "" }
+func (e *EsptoolIdentifier) ReadSerial() string      { return e.serial }
+func (e *EsptoolIdentifier) ReadChipUID() string     { return e.mac }
+func (e *EsptoolIdentifier) ReadBoardRev() string    { return "" }
+func (e *EsptoolIdentifier) HasCachedIdentity() bool { return e.serial != "" }
 
 func (e *EsptoolIdentifier) ReadHardwareIDs() station.HardwareIDs {
 	return station.HardwareIDs{

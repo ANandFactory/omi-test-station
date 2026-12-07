@@ -478,9 +478,9 @@ func (d *Device) ExportStatus(ctx context.Context, rootID, taskID string) (*Expo
 
 // FirmwareCheckResult is returned by CheckFirmware.
 type FirmwareCheckResult struct {
-	UpToDate       bool            `json:"up_to_date"`
-	CurrentVersion string          `json:"current_version"`
-	Available      *FirmwareInfo   `json:"available,omitempty"`
+	UpToDate       bool          `json:"up_to_date"`
+	CurrentVersion string        `json:"current_version"`
+	Available      *FirmwareInfo `json:"available,omitempty"`
 }
 
 // FirmwareInfo describes an available firmware version.
@@ -539,8 +539,8 @@ func (d *Device) DownloadFirmwareURL(firmwareID string) string {
 func (d *Device) ReportFirmwareUpdate(ctx context.Context, firmwareVersionID, status, errorMsg string) error {
 	body, _ := json.Marshal(map[string]string{
 		"firmware_version_id": firmwareVersionID,
-		"status":             status,
-		"error_message":      errorMsg,
+		"status":              status,
+		"error_message":       errorMsg,
 	})
 	_, err := d.post(ctx, "/api/v1/devices/firmware/report", body)
 	return err

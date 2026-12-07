@@ -3,16 +3,16 @@ package anandfactory
 import "time"
 
 type Product struct {
-	ID                 string           `json:"id"`
-	OrgID              string           `json:"org_id"`
-	Name               string           `json:"name"`
-	LogoPath           string           `json:"logo_path,omitempty"`
-	PersistentIDSource string           `json:"persistent_id_source"`
-	SerialPrefix       string           `json:"serial_prefix"`
-	ActivationMode     string           `json:"activation_mode"`
+	ID                 string            `json:"id"`
+	OrgID              string            `json:"org_id"`
+	Name               string            `json:"name"`
+	LogoPath           string            `json:"logo_path,omitempty"`
+	PersistentIDSource string            `json:"persistent_id_source"`
+	SerialPrefix       string            `json:"serial_prefix"`
+	ActivationMode     string            `json:"activation_mode"`
 	HardwareIDSchema   []HardwareIDField `json:"hardware_id_schema"`
-	CreatedAt          time.Time        `json:"created_at"`
-	UpdatedAt          time.Time        `json:"updated_at"`
+	CreatedAt          time.Time         `json:"created_at"`
+	UpdatedAt          time.Time         `json:"updated_at"`
 }
 
 type HardwareIDField struct {
@@ -77,12 +77,12 @@ type Station struct {
 }
 
 type StationDetail struct {
-	Station          *Station           `json:"station"`
-	Products         []StationRef       `json:"products"`
-	Revisions        []StationRef       `json:"revisions"`
-	Programs         []StationRef       `json:"programs"`
-	Token            string             `json:"token,omitempty"`
-	UploadTokenPlain string             `json:"upload_token,omitempty"`
+	Station          *Station     `json:"station"`
+	Products         []StationRef `json:"products"`
+	Revisions        []StationRef `json:"revisions"`
+	Programs         []StationRef `json:"programs"`
+	Token            string       `json:"token,omitempty"`
+	UploadTokenPlain string       `json:"upload_token,omitempty"`
 }
 
 type StationRef struct {
@@ -139,10 +139,10 @@ type Org struct {
 }
 
 type Role struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Capabilities []string `json:"capabilities"`
-	IsSystem     bool     `json:"is_system"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Capabilities []string  `json:"capabilities"`
+	IsSystem     bool      `json:"is_system"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
@@ -204,30 +204,30 @@ type PatchComment struct {
 }
 
 type Stats struct {
-	Stations        int  `json:"stations"`
-	ProgramReleases int  `json:"program_releases"`
-	TestRuns        int  `json:"test_runs"`
-	Passed          int  `json:"passed"`
-	Failed          int  `json:"failed"`
-	Products        int  `json:"products"`
-	Orgs            int  `json:"orgs,omitempty"`
+	Stations        int    `json:"stations"`
+	ProgramReleases int    `json:"program_releases"`
+	TestRuns        int    `json:"test_runs"`
+	Passed          int    `json:"passed"`
+	Failed          int    `json:"failed"`
+	Products        int    `json:"products"`
+	Orgs            int    `json:"orgs,omitempty"`
 	OrgID           string `json:"org_id,omitempty"`
-	IsAdmin         bool `json:"is_admin,omitempty"`
+	IsAdmin         bool   `json:"is_admin,omitempty"`
 }
 
 type ProductAccess struct {
-	ProductID string `json:"product_id"`
-	OrgID     string `json:"org_id"`
-	RoleID    string `json:"role_id"`
-	Role      *Role  `json:"role,omitempty"`
+	ProductID string    `json:"product_id"`
+	OrgID     string    `json:"org_id"`
+	RoleID    string    `json:"role_id"`
+	Role      *Role     `json:"role,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
 type StationAccess struct {
-	StationID string `json:"station_id"`
-	OrgID     string `json:"org_id"`
-	RoleID    string `json:"role_id"`
-	Role      *Role  `json:"role,omitempty"`
+	StationID string    `json:"station_id"`
+	OrgID     string    `json:"org_id"`
+	RoleID    string    `json:"role_id"`
+	Role      *Role     `json:"role,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -242,14 +242,14 @@ type PatchSet struct {
 }
 
 type Identity struct {
-	TokenType    string `json:"token_type"`
-	TokenPrefix  string `json:"token_prefix"`
-	OrgID        string `json:"org_id,omitempty"`
-	OrgName      string `json:"org_name,omitempty"`
-	AdminID      string `json:"admin_id,omitempty"`
-	AdminName    string `json:"admin_name,omitempty"`
-	Email        string `json:"email,omitempty"`
-	EmailVerified bool  `json:"email_verified,omitempty"`
+	TokenType     string `json:"token_type"`
+	TokenPrefix   string `json:"token_prefix"`
+	OrgID         string `json:"org_id,omitempty"`
+	OrgName       string `json:"org_name,omitempty"`
+	AdminID       string `json:"admin_id,omitempty"`
+	AdminName     string `json:"admin_name,omitempty"`
+	Email         string `json:"email,omitempty"`
+	EmailVerified bool   `json:"email_verified,omitempty"`
 }
 
 type BuildConfig struct {
@@ -359,11 +359,11 @@ type ServiceBudget struct {
 }
 
 type InvokeResponse struct {
-	Content     string `json:"content"`
-	Model       string `json:"model"`
-	InputTokens int    `json:"input_tokens"`
-	OutputTokens int   `json:"output_tokens"`
-	TotalTokens int    `json:"total_tokens"`
+	Content      string `json:"content"`
+	Model        string `json:"model"`
+	InputTokens  int    `json:"input_tokens"`
+	OutputTokens int    `json:"output_tokens"`
+	TotalTokens  int    `json:"total_tokens"`
 }
 
 type TranscribeResponse struct {
@@ -373,18 +373,18 @@ type TranscribeResponse struct {
 }
 
 type ServiceUsageEntry struct {
-	ID            string `json:"id"`
-	OrgID         string `json:"org_id"`
-	DeviceID      string `json:"device_id"`
-	ProviderID    string `json:"provider_id"`
-	Service       string `json:"service"`
-	Model         string `json:"model"`
-	InputTokens   int    `json:"input_tokens"`
-	OutputTokens  int    `json:"output_tokens"`
-	TotalTokens   int    `json:"total_tokens"`
-	CostCents     int    `json:"cost_cents"`
-	AudioSeconds  float64 `json:"audio_seconds"`
-	CreatedAt     string `json:"created_at"`
+	ID           string  `json:"id"`
+	OrgID        string  `json:"org_id"`
+	DeviceID     string  `json:"device_id"`
+	ProviderID   string  `json:"provider_id"`
+	Service      string  `json:"service"`
+	Model        string  `json:"model"`
+	InputTokens  int     `json:"input_tokens"`
+	OutputTokens int     `json:"output_tokens"`
+	TotalTokens  int     `json:"total_tokens"`
+	CostCents    int     `json:"cost_cents"`
+	AudioSeconds float64 `json:"audio_seconds"`
+	CreatedAt    string  `json:"created_at"`
 }
 
 type ServiceUsageSummary struct {
@@ -520,28 +520,28 @@ type MediaHookMetrics struct {
 }
 
 type MediaShare struct {
-	ID          string   `json:"id"`
-	RootID      string   `json:"root_id"`
-	Scope       string   `json:"scope"`
-	FromMs      int64    `json:"from_ms,omitempty"`
-	ToMs        int64    `json:"to_ms,omitempty"`
-	Permissions []string `json:"permissions"`
-	ExpiresAt   *string  `json:"expires_at,omitempty"`
-	MaxUses     int      `json:"max_uses"`
-	CreatedBy   string   `json:"created_by,omitempty"`
-	CreatedAt   string   `json:"created_at"`
-	Revoked     bool     `json:"revoked"`
-	Active      bool     `json:"active"`
+	ID          string             `json:"id"`
+	RootID      string             `json:"root_id"`
+	Scope       string             `json:"scope"`
+	FromMs      int64              `json:"from_ms,omitempty"`
+	ToMs        int64              `json:"to_ms,omitempty"`
+	Permissions []string           `json:"permissions"`
+	ExpiresAt   *string            `json:"expires_at,omitempty"`
+	MaxUses     int                `json:"max_uses"`
+	CreatedBy   string             `json:"created_by,omitempty"`
+	CreatedAt   string             `json:"created_at"`
+	Revoked     bool               `json:"revoked"`
+	Active      bool               `json:"active"`
 	Metrics     *MediaShareMetrics `json:"metrics,omitempty"`
 }
 
 type MediaShareMetrics struct {
-	Views         int    `json:"views"`
-	ListenCount   int    `json:"listen_count"`
-	ViewCount     int    `json:"view_count"`
-	DownloadCount int    `json:"download_count"`
-	BytesServed   int64  `json:"bytes_served"`
-	UniqueIPs     int    `json:"unique_ips"`
+	Views         int     `json:"views"`
+	ListenCount   int     `json:"listen_count"`
+	ViewCount     int     `json:"view_count"`
+	DownloadCount int     `json:"download_count"`
+	BytesServed   int64   `json:"bytes_served"`
+	UniqueIPs     int     `json:"unique_ips"`
 	FirstAccessed *string `json:"first_accessed_at,omitempty"`
 	LastAccessed  *string `json:"last_accessed_at,omitempty"`
 }
@@ -578,17 +578,17 @@ type MediaTranscodeEndpointCreateRequest struct {
 }
 
 type MediaRecording struct {
-	RecordingID string  `json:"recording_id"`
-	DeviceID    string  `json:"device_id"`
-	Status      string  `json:"status"`
-	StartMs     int64   `json:"start_ms"`
-	EndMs       int64   `json:"end_ms"`
-	DurationMs  int64   `json:"duration_ms"`
-	EntryCount  int     `json:"entry_count"`
-	LSNStart    uint64  `json:"lsn_start"`
-	LSNEnd      uint64  `json:"lsn_end"`
-	Lanes       []int   `json:"lanes"`
-	PlayURL     string  `json:"play_url"`
+	RecordingID string `json:"recording_id"`
+	DeviceID    string `json:"device_id"`
+	Status      string `json:"status"`
+	StartMs     int64  `json:"start_ms"`
+	EndMs       int64  `json:"end_ms"`
+	DurationMs  int64  `json:"duration_ms"`
+	EntryCount  int    `json:"entry_count"`
+	LSNStart    uint64 `json:"lsn_start"`
+	LSNEnd      uint64 `json:"lsn_end"`
+	Lanes       []int  `json:"lanes"`
+	PlayURL     string `json:"play_url"`
 }
 
 type MediaRecordingEvent struct {

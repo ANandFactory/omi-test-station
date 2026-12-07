@@ -200,12 +200,12 @@ func (c *Client) StationProvision(ctx context.Context, stationID string, params 
 }
 
 type ProvisionParams struct {
-	ProductID      string            `json:"product_id"`
-	PersistentID   string            `json:"persistent_id"`
-	RevisionID     string            `json:"revision_id,omitempty"`
-	ProgramID      string            `json:"program_id,omitempty"`
-	RunID          string            `json:"run_id,omitempty"`
-	HardwareIDs    map[string]string `json:"hardware_ids,omitempty"`
+	ProductID    string            `json:"product_id"`
+	PersistentID string            `json:"persistent_id"`
+	RevisionID   string            `json:"revision_id,omitempty"`
+	ProgramID    string            `json:"program_id,omitempty"`
+	RunID        string            `json:"run_id,omitempty"`
+	HardwareIDs  map[string]string `json:"hardware_ids,omitempty"`
 }
 
 func (c *Client) AssignStationProduct(ctx context.Context, stationID, productID string) error {

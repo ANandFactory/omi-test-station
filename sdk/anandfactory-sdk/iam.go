@@ -217,14 +217,14 @@ type AuditLogFilters struct {
 }
 
 type AuditLog struct {
-	ID        int64            `json:"id"`
-	Timestamp time.Time        `json:"timestamp"`
-	Action    string           `json:"action"`
-	ActorID   string           `json:"actor_id"`
-	ActorName string           `json:"actor_name"`
-	IP        string           `json:"ip"`
-	RequestID string           `json:"request_id"`
-	Details   json.RawMessage  `json:"details"`
+	ID        int64           `json:"id"`
+	Timestamp time.Time       `json:"timestamp"`
+	Action    string          `json:"action"`
+	ActorID   string          `json:"actor_id"`
+	ActorName string          `json:"actor_name"`
+	IP        string          `json:"ip"`
+	RequestID string          `json:"request_id"`
+	Details   json.RawMessage `json:"details"`
 }
 
 func (c *Client) ListAuditLogs(ctx context.Context, filters *AuditLogFilters, opts *ListOptions) ([]AuditLog, error) {

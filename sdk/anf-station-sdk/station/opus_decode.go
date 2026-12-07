@@ -157,4 +157,3 @@ func DecodeOpusWalltime(frames [][]byte, timestamps []float64, outputPath string
 		SizeBytes:  info.Size(),
 	}, nil
 }
-

@@ -237,22 +237,22 @@ func (c *Client) RemoveDeviceFromGroup(ctx context.Context, groupID, deviceID st
 // --- Firmware Versions ---
 
 type FirmwareVersionInfo struct {
-	ID                   string         `json:"id"`
-	ProductID            string         `json:"product_id"`
-	Version              string         `json:"version"`
-	Channel              string         `json:"channel"`
-	ArtifactHash         string         `json:"artifact_hash"`
-	ArtifactSize         int64          `json:"artifact_size"`
-	ReleaseNotes         string         `json:"release_notes"`
-	TestGroupID          string         `json:"test_group_id"`
-	TestPassThreshold    int            `json:"test_pass_threshold"`
-	FailureHaltThreshold int            `json:"failure_halt_threshold"`
-	RolloutPercent       int            `json:"rollout_percent"`
-	RolloutStage         string         `json:"rollout_stage"`
-	InstalledCount       int64          `json:"installed_count,omitempty"`
-	FailedCount          int64          `json:"failed_count,omitempty"`
-	TotalUpdates         int64          `json:"total_updates,omitempty"`
-	CreatedAt            string         `json:"created_at"`
+	ID                   string `json:"id"`
+	ProductID            string `json:"product_id"`
+	Version              string `json:"version"`
+	Channel              string `json:"channel"`
+	ArtifactHash         string `json:"artifact_hash"`
+	ArtifactSize         int64  `json:"artifact_size"`
+	ReleaseNotes         string `json:"release_notes"`
+	TestGroupID          string `json:"test_group_id"`
+	TestPassThreshold    int    `json:"test_pass_threshold"`
+	FailureHaltThreshold int    `json:"failure_halt_threshold"`
+	RolloutPercent       int    `json:"rollout_percent"`
+	RolloutStage         string `json:"rollout_stage"`
+	InstalledCount       int64  `json:"installed_count,omitempty"`
+	FailedCount          int64  `json:"failed_count,omitempty"`
+	TotalUpdates         int64  `json:"total_updates,omitempty"`
+	CreatedAt            string `json:"created_at"`
 }
 
 type FirmwareCreateParams struct {

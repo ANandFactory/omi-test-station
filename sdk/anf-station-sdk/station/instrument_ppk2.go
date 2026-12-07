@@ -144,10 +144,10 @@ func (p *PPK2Profiler) send(cmd map[string]interface{}) (map[string]interface{},
 }
 
 type ppk2Dump struct {
-	Samples    []float64        `json:"samples"`
-	Flags      []ppk2DumpFlag   `json:"flags"`
-	DurationS  float64          `json:"duration_s"`
-	SampleRate int              `json:"sample_rate"`
+	Samples    []float64      `json:"samples"`
+	Flags      []ppk2DumpFlag `json:"flags"`
+	DurationS  float64        `json:"duration_s"`
+	SampleRate int            `json:"sample_rate"`
 }
 
 type ppk2DumpFlag struct {

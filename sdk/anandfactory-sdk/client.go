@@ -52,18 +52,18 @@ type cachedSession struct {
 }
 
 type sessionState struct {
-	session    *cachedSession
-	renewing   bool                // single-flight: true while a goroutine is renewing
-	failKind   sessionFailKind     // why the last renewal failed
-	failUntil  time.Time           // backoff: don't retry until this time
+	session   *cachedSession
+	renewing  bool            // single-flight: true while a goroutine is renewing
+	failKind  sessionFailKind // why the last renewal failed
+	failUntil time.Time       // backoff: don't retry until this time
 }
 
 type sessionFailKind int
 
 const (
-	sessionOK         sessionFailKind = iota
-	sessionFailTransient              // 500, timeout — retry after cooldown
-	sessionFailPermanent              // 402, 403 — stop trying
+	sessionOK            sessionFailKind = iota
+	sessionFailTransient                 // 500, timeout — retry after cooldown
+	sessionFailPermanent                 // 402, 403 — stop trying
 )
 
 // New creates a client for the given server URL and auth token.
@@ -416,7 +416,7 @@ func (c *Client) downloadToFile(ctx context.Context, path, destPath string) erro
 }
 
 const (
-	sessionRenewThreshold = 0.80 // start background renewal at 80% of TTL
+	sessionRenewThreshold    = 0.80 // start background renewal at 80% of TTL
 	sessionTransientCooldown = 30 * time.Second
 )
 

@@ -30,7 +30,7 @@ func GetBuildManifest() BuildManifest {
 		Operator:    StationOperator,
 		FWAppSHA256: AppHash,
 		FWNetSHA256: NetHash,
-		PublicKey:    ANFPublicKey,
+		PublicKey:   ANFPublicKey,
 		BuildMode:   BuildMode,
 	}
 }

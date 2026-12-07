@@ -297,7 +297,6 @@ func probeCompanionApp() string {
 	return version
 }
 
-
 func (f *InstrumentFlags) AutoDetect(detected DetectedInstruments) {
 	if f.Programmer.IsEmpty() {
 		if len(detected.JLinkProbes) == 1 {

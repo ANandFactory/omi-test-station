@@ -37,7 +37,6 @@ func EffectiveBaseURL() string {
 	return anf.DefaultBaseURL
 }
 
-
 func Platform() *anf.Client {
 	platformOnce.Do(func() {
 		token := ANFToken

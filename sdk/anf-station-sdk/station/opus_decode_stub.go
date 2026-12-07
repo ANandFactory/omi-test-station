@@ -27,4 +27,3 @@ func DecodeOpusFrames(frames [][]byte, outputPath string) (*DecodeResult, error)
 func DecodeOpusWalltime(frames [][]byte, timestamps []float64, outputPath string, captureStart, captureEnd float64) (*WalltimeDecodeResult, error) {
 	return nil, opusError()
 }
-

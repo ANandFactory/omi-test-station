@@ -315,7 +315,6 @@ var configExample string
 
 func GetConfigExample() string { return configExample }
 
-
 func SaveConfigYAML(path string, cfg StationYAML) error {
 	data, err := yaml.Marshal(cfg)
 	if err != nil {

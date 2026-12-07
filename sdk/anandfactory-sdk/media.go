@@ -80,7 +80,9 @@ func (c *Client) MediaStreamEndpoint(ctx context.Context, rootID string) (string
 	if err != nil {
 		return "", err
 	}
-	r, err := decode[struct{ WSEndpoint string `json:"ws_endpoint"` }](data)
+	r, err := decode[struct {
+		WSEndpoint string `json:"ws_endpoint"`
+	}](data)
 	if err != nil {
 		return "", err
 	}

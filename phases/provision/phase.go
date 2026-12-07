@@ -75,12 +75,12 @@ func (p *provisionPhase) Doctor() {
 }
 
 type provisionState struct {
-	ctx      *station.RunContext
-	prog     station.Programmer
-	existing station.UICRIdentity
-	chipUID  string
-	ficrInfo station.HardwareIDs
-	serial   string
+	ctx        *station.RunContext
+	prog       station.Programmer
+	existing   station.UICRIdentity
+	chipUID    string
+	ficrInfo   station.HardwareIDs
+	serial     string
 	deviceUUID string
 }
 

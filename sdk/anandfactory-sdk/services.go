@@ -215,7 +215,9 @@ func (c *Client) GetProviderInstructions(ctx context.Context, id string, showCre
 	if err != nil {
 		return "", err
 	}
-	result, err := decode[struct{ Instructions string `json:"instructions"` }](data)
+	result, err := decode[struct {
+		Instructions string `json:"instructions"`
+	}](data)
 	if err != nil {
 		return "", err
 	}
@@ -412,4 +414,3 @@ func IsLimitExceeded(err error) bool {
 	}
 	return false
 }
-

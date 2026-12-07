@@ -117,7 +117,7 @@ type resumeMsg struct {
 type serverMsg struct {
 	Type     string   `json:"type"`
 	ChunkSeq uint64   `json:"chunk_seq,omitempty"` // soft_ack
-	Safe     []uint64 `json:"safe,omitempty"`       // durable_ack
+	Safe     []uint64 `json:"safe,omitempty"`      // durable_ack
 	Error    string   `json:"error,omitempty"`
 	Reason   string   `json:"reason,omitempty"`
 }

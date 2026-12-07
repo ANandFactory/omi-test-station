@@ -8,16 +8,16 @@ import (
 const (
 	OpusSampleRate    = 16000
 	OpusChannels      = 1
-	OpusFrameSamples  = 320 // 20ms at 16kHz
+	OpusFrameSamples  = 320  // 20ms at 16kHz
 	OpusFrameDuration = 0.02 // seconds
 )
 
 type DecodeResult struct {
-	Decoded    int     `json:"decoded"`
-	Errors     int     `json:"errors"`
-	DurationS  float64 `json:"duration_s"`
-	File       string  `json:"file,omitempty"`
-	SizeBytes  int64   `json:"size_bytes,omitempty"`
+	Decoded   int     `json:"decoded"`
+	Errors    int     `json:"errors"`
+	DurationS float64 `json:"duration_s"`
+	File      string  `json:"file,omitempty"`
+	SizeBytes int64   `json:"size_bytes,omitempty"`
 }
 
 type WalltimeDecodeResult struct {

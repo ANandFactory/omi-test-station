@@ -43,11 +43,11 @@ func (e *TaskError) Error() string {
 // PollPolicy configures how the SDK polls for async task completion.
 // Uses the same exponential backoff + jitter pattern as RetryPolicy.
 type PollPolicy struct {
-	InitialDelay time.Duration // first poll delay (default: 500ms)
-	MaxDelay     time.Duration // cap on poll interval (default: 10s)
-	Multiplier   float64       // backoff multiplier (default: 1.5)
-	Jitter       bool          // add randomized jitter (default: true)
-	MaxWait      time.Duration // total wall-clock timeout (default: 10min)
+	InitialDelay time.Duration                                        // first poll delay (default: 500ms)
+	MaxDelay     time.Duration                                        // cap on poll interval (default: 10s)
+	Multiplier   float64                                              // backoff multiplier (default: 1.5)
+	Jitter       bool                                                 // add randomized jitter (default: true)
+	MaxWait      time.Duration                                        // total wall-clock timeout (default: 10min)
 	OnPoll       func(task *Task, attempt int, elapsed time.Duration) // optional progress callback
 }
 

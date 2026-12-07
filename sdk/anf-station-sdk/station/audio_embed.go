@@ -32,8 +32,8 @@ func extractEmbeddedAudio() string {
 	return audioExtractDir
 }
 
-func GetEmbeddedSpeechWAV() []byte    { return embeddedSpeechWAV }
-func GetEmbeddedAADWakeTone() []byte   { return embeddedAADWakeTone }
+func GetEmbeddedSpeechWAV() []byte   { return embeddedSpeechWAV }
+func GetEmbeddedAADWakeTone() []byte { return embeddedAADWakeTone }
 
 // EmbeddedAudioPath returns the path to an extracted embedded audio file,
 // or "" if the file isn't embedded.
