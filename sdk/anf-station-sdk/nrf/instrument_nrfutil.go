@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -153,13 +154,38 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 
 func (n *NrfutilProgrammer) Recover(coproc string) error {
 	core := nrfutilCore(coproc)
-	KillJLink()
-	out, err := RunNrfutil("device", "recover", "--serial-number", n.serial, "--core", core, "--swd-clock-frequency", "8000")
-	if err != nil {
-		return fmt.Errorf("recover %s: %w\nOutput: %s", core, err, out)
+	const maxRetries = 5
+	var out string
+	var err error
+	for i := 1; i <= maxRetries; i++ {
+		KillJLink()
+		if i > 1 {
+			fmt.Printf("  recover attempt %d/%d...\n", i, maxRetries)
+			resetJLinkUSB(n.serial)
+			time.Sleep(3 * time.Second)
+		}
+		out, err = RunNrfutil("device", "recover", "--serial-number", n.serial, "--core", core, "--swd-clock-frequency", "8000")
+		if err == nil {
+			KillJLink()
+			return nil
+		}
 	}
-	KillJLink()
-	return nil
+	return fmt.Errorf("recover %s after %d attempts: %w\nOutput: %s", core, maxRetries, err, out)
+}
+
+func resetJLinkUSB(serial string) {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	instanceID := fmt.Sprintf("USB\\VID_1366&PID_0105\\000%s", serial)
+	disable := exec.Command("powershell", "-NoProfile", "-Command",
+		fmt.Sprintf("Get-PnpDevice -InstanceId '%s' | Disable-PnpDevice -Confirm:$false", instanceID))
+	disable.Run()
+	time.Sleep(3 * time.Second)
+	enable := exec.Command("powershell", "-NoProfile", "-Command",
+		fmt.Sprintf("Get-PnpDevice -InstanceId '%s' | Enable-PnpDevice -Confirm:$false", instanceID))
+	enable.Run()
+	time.Sleep(5 * time.Second)
 }
 
 func (n *NrfutilProgrammer) Reset() error {
