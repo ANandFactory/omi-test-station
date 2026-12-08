@@ -105,9 +105,10 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 							if st.ctx.Instruments.Programmer != nil {
 								opts := station.FlashOpts{}
 								if st.ctx.Pipeline {
-									// In MFG pipeline: OTA only touches APP core, so NET is unchanged.
-									// Mock firmware doesn't enable APPROTECT, so recover is unnecessary.
+									// Pipeline: preserve UICR (serial, board rev, APPROTECT disable from Provision).
+									// ERASE_ALL would wipe UICR, re-enabling APPROTECT on next cold boot.
 									opts.SkipNetCore = true
+									opts.PreserveState = true
 								} else if st.ctx.PreserveState {
 									opts = station.FlashOpts{PreserveState: true}
 								} else {
