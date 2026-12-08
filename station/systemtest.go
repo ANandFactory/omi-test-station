@@ -2257,11 +2257,32 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 		})
 		return
 	}
-	fmt.Println("  Waiting 10s for device to boot...")
-	time.Sleep(10 * time.Second)
+	bootStart := time.Now()
+	fmt.Println("  Waiting for device to boot (up to 10s)...")
+	settled := false
+	for elapsed := time.Duration(0); elapsed < 10*time.Second; elapsed = time.Since(bootStart) {
+		time.Sleep(1 * time.Second)
+		if st.ble != nil {
+			if devs, err := st.ble.Scan(context.Background(), 2); err == nil {
+				for _, d := range devs {
+					if strings.Contains(d.Name, "Omi") || strings.Contains(d.Name, "Friend") {
+						fmt.Printf("  Device advertising after %.0fs\n", time.Since(bootStart).Seconds())
+						settled = true
+						break
+					}
+				}
+			}
+		}
+		if settled {
+			break
+		}
+	}
+	if !settled {
+		fmt.Println("  Boot timeout — proceeding anyway")
+	}
 	st.addResult(TestResult{
 		TestID: "flash_golden_base", Verdict: "PASS",
-		Detail: fmt.Sprintf("Flashed golden-base %s via %s + 10s boot settle", ver, st.programmer.Name()),
+		Detail: fmt.Sprintf("Flashed golden-base %s via %s + %.0fs boot settle", ver, st.programmer.Name(), time.Since(bootStart).Seconds()),
 	})
 }
 
@@ -2485,32 +2506,27 @@ func (st *NativeSystemTest) testOTAResetAndSwap() {
 		fmt.Println("  [OTA] Hardware reset via programmer...")
 		st.ctx.Instruments.Programmer.Reset()
 	}
-	fmt.Println("  Waiting 8s for MCUboot swap + reboot...")
-	time.Sleep(8 * time.Second)
+	ble := st.ctx.Instruments.BLE
+	if ble != nil {
+		ble.Close()
+	}
+	fmt.Println("  [OTA] Toggling BLE (MCUboot swap completes during toggle)...")
+	ToggleBluetooth()
+	time.Sleep(1 * time.Second)
+	if ble != nil {
+		ble.Open(context.Background())
+	}
 
 	st.addResult(TestResult{
 		TestID:  "ota_reset_swap_" + st.otaVersionSuffix,
 		Verdict: "PASS",
-		Detail:  "MCUboot reset triggered, 8s settle complete",
+		Detail:  "MCUboot reset + BLE toggle swap overlap complete",
 	})
 }
 
 func (st *NativeSystemTest) testOTADISVersion() {
 	cleanMock := strings.TrimPrefix(st.otaMockVersion, "v")
-
 	ble := st.ctx.Instruments.BLE
-	if ble != nil {
-		fmt.Println("  [OTA] Closing BLE before GATT cache clear...")
-		ble.Close()
-	}
-	fmt.Println("  [OTA] Toggling Bluetooth to clear GATT cache...")
-	ToggleBluetooth()
-	fmt.Println("  [OTA] Waiting 5s for device to settle after OTA swap...")
-	time.Sleep(5 * time.Second)
-	if ble != nil {
-		fmt.Println("  [OTA] Reopening BLE host...")
-		ble.Open(context.Background())
-	}
 
 	var disVer string
 	for attempt := 0; attempt < 3; attempt++ {
