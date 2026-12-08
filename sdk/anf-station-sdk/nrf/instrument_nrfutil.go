@@ -135,37 +135,7 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 
 		out, err := RunNrfutil(args...)
 		if err != nil {
-			// nrfutil flash failed — fall back to nrfjprog (worker process model, clean USB state)
-			fmt.Printf("  %s: nrfutil failed, trying nrfjprog fallback...\n", t.label)
-			KillJLink()
-			time.Sleep(1 * time.Second)
-
-			nrfjprogArgs := []string{"--program", t.hex, "--chiperase", "-s", n.serial}
-			if t.core == "Network" {
-				nrfjprogArgs = append(nrfjprogArgs, "--coprocessor", "CP_NETWORK")
-			}
-			if verifyMode == "VERIFY_READ" {
-				nrfjprogArgs = append(nrfjprogArgs, "--verify")
-			}
-			cmd := exec.Command("nrfjprog", nrfjprogArgs...)
-			fbOut, fbErr := cmd.CombinedOutput()
-			KillJLink()
-			if fbErr != nil {
-				// nrfjprog also failed — try recover then nrfjprog once more
-				fmt.Printf("  %s: nrfjprog failed too, recovering and retrying...\n", t.label)
-				n.Recover(t.recoverAP)
-				time.Sleep(2 * time.Second)
-				cmd2 := exec.Command("nrfjprog", nrfjprogArgs...)
-				fbOut2, fbErr2 := cmd2.CombinedOutput()
-				KillJLink()
-				if fbErr2 != nil {
-					return fmt.Errorf("flash %s: nrfutil: %w, nrfjprog: %v, nrfjprog(retry): %v\nOutput: %s\n%s\n%s",
-						t.label, err, fbErr, fbErr2, out, string(fbOut), string(fbOut2))
-				}
-				_ = fbOut2
-			}
-			fmt.Printf("  %s: OK (via nrfjprog)\n", t.label)
-			continue
+			return fmt.Errorf("flash %s: %w\nOutput: %s", t.label, err, out)
 		}
 		fmt.Printf("  %s: OK\n", t.label)
 		KillJLink()
@@ -186,28 +156,7 @@ func (n *NrfutilProgrammer) Recover(coproc string) error {
 	KillJLink()
 	out, err := RunNrfutil("device", "recover", "--serial-number", n.serial, "--core", core, "--swd-clock-frequency", "8000")
 	if err != nil {
-		// nrfutil recover fails on J-Link V9 due to in-process USB state corruption.
-		// nrfjprog uses a worker process that releases USB handles on exit.
-		fmt.Printf("  nrfutil recover failed, trying nrfjprog fallback...\n")
-		KillJLink()
-		nrfjprogCore := coproc
-		if coproc == "CP_APPLICATION" || coproc == "Application" {
-			nrfjprogCore = ""
-		}
-		var args []string
-		args = append(args, "--recover", "-s", n.serial)
-		if nrfjprogCore == "CP_NETWORK" || nrfjprogCore == "Network" {
-			args = append(args, "--coprocessor", "CP_NETWORK")
-		}
-		cmd := exec.Command("nrfjprog", args...)
-		fbOut, fbErr := cmd.CombinedOutput()
-		KillJLink()
-		if fbErr != nil {
-			return fmt.Errorf("recover %s: nrfutil: %w, nrfjprog: %v\nOutput: %s\n%s", core, err, fbErr, out, string(fbOut))
-		}
-		time.Sleep(1 * time.Second)
-		fmt.Printf("  %s: recovered via nrfjprog fallback\n", core)
-		return nil
+		return fmt.Errorf("recover %s: %w\nOutput: %s", core, err, out)
 	}
 	KillJLink()
 	return nil
