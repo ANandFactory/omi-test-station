@@ -702,23 +702,26 @@ func (st *NativeSystemTest) reconnect() bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	devices, err := st.ble.Scan(ctx, 15)
-	if err != nil {
-		fmt.Printf("  reconnect scan failed: %v\n", err)
-		return false
-	}
-	var addr string
-	for _, d := range devices {
-		if productionBLENames[d.Name] {
-			addr = d.Address
-			break
-		}
-	}
+	addr := st.deviceAddr
 	if addr == "" {
-		fmt.Println("  reconnect: device not found in scan")
-		return false
+		devices, err := st.ble.Scan(ctx, 15)
+		if err != nil {
+			fmt.Printf("  reconnect scan failed: %v\n", err)
+			return false
+		}
+		for _, d := range devices {
+			if productionBLENames[d.Name] {
+				addr = d.Address
+				break
+			}
+		}
+		if addr == "" {
+			fmt.Println("  reconnect: device not found in scan")
+			return false
+		}
+		st.deviceAddr = addr
 	}
-	st.deviceAddr = addr
+	fmt.Printf("  Direct connect to %s...\n", addr)
 	conn, err := st.ble.Connect(ctx, addr)
 	if err != nil {
 		fmt.Printf("  reconnect connect failed: %v\n", err)
@@ -2274,7 +2277,12 @@ func (st *NativeSystemTest) testOTAPreHashRead() {
 	}
 
 	fmt.Println("  [OTA] Connecting via BLE for SMP...")
-	conn := otaScanConnect(ble, 3)
+	var conn BLEConnection
+	if st.deviceAddr != "" {
+		conn = otaDirectConnect(ble, st.deviceAddr, 3)
+	} else {
+		conn = otaScanConnect(ble, 3)
+	}
 	if conn == nil {
 		st.addResult(TestResult{
 			TestID: "ota_pre_hash_read_" + st.otaVersionSuffix, Verdict: "FAIL",
@@ -2554,6 +2562,20 @@ func (st *NativeSystemTest) testOTADISVersion() {
 	}
 }
 
+func otaDirectConnect(ble BLEHost, addr string, maxAttempts int) BLEConnection {
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		fmt.Printf("  [OTA] BLE connect attempt %d/%d (direct %s)...\n", attempt+1, maxAttempts, addr)
+		conn, err := ble.Connect(context.Background(), addr)
+		if err == nil {
+			return conn
+		}
+		fmt.Printf("  Attempt %d failed: %v — toggling BLE...\n", attempt+1, err)
+		ToggleBluetooth()
+		time.Sleep(1 * time.Second)
+	}
+	return nil
+}
+
 func otaScanConnect(ble BLEHost, maxAttempts int) BLEConnection {
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		fmt.Printf("  [OTA] BLE connect attempt %d/%d...\n", attempt+1, maxAttempts)
@@ -2584,31 +2606,26 @@ func otaScanConnect(ble BLEHost, maxAttempts int) BLEConnection {
 	return nil
 }
 
-// readDISViaInstrument scans to verify device is advertising, then connects and reads DIS firmware revision.
+// readDISViaInstrument connects to the device and reads DIS firmware revision.
+// Skips scan when knownAddr is set (direct connect is faster).
 func readDISViaInstrument(ble BLEHost, knownAddr string) string {
-	devices, err := ble.Scan(context.Background(), 5)
-	if err != nil {
-		fmt.Printf("  BLE scan error: %v\n", err)
-	} else {
-		found := false
+	if knownAddr == "" {
+		devices, err := ble.Scan(context.Background(), 5)
+		if err != nil {
+			fmt.Printf("  BLE scan error: %v\n", err)
+			return ""
+		}
 		for _, d := range devices {
-			if d.Address == knownAddr || strings.Contains(d.Name, "Omi") || strings.Contains(d.Name, "Friend") {
-				found = true
+			if strings.Contains(d.Name, "Omi") || strings.Contains(d.Name, "Friend") {
 				fmt.Printf("  BLE scan: found %s (%s) RSSI=%d\n", d.Address, d.Name, d.RSSI)
-				if knownAddr == "" {
-					knownAddr = d.Address
-				}
+				knownAddr = d.Address
 				break
 			}
 		}
-		if !found {
+		if knownAddr == "" {
 			fmt.Printf("  BLE scan: device not found in %d results\n", len(devices))
+			return ""
 		}
-	}
-
-	if knownAddr == "" {
-		fmt.Println("  No device address to connect")
-		return ""
 	}
 
 	conn, err := ble.Connect(context.Background(), knownAddr)
@@ -3329,6 +3346,10 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 				st.ctx.Instruments.BLE.Close()
 			}
 			ToggleBluetooth()
+			time.Sleep(1 * time.Second)
+			if st.ctx.Instruments.BLE != nil {
+				st.ctx.Instruments.BLE.Open(context.Background())
+			}
 			fmt.Println("  BLE state clean.")
 			return nil
 		},
