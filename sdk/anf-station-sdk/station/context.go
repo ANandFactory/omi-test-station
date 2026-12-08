@@ -49,6 +49,9 @@ type RunContext struct {
 	// Test filtering (--only / --skip group names)
 	OnlyGroups []string
 	SkipGroups []string
+
+	// Extra results injected by the pipeline orchestrator (e.g. instrument transitions)
+	PipelineExtra []TestResult
 }
 
 func (ctx *RunContext) DetectProbeIfNeeded() {

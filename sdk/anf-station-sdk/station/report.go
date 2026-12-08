@@ -114,10 +114,12 @@ func buildPhaseHierarchy(tests []TestResult, order []PhaseOrderEntry) []reportPh
 
 	for _, p := range phaseMap {
 		pVerdict := "PASS"
+		var phaseDurMs float64
 		for i := range p.SubGroups {
 			sg := &p.SubGroups[i]
 			sgVerdict := "PASS"
 			for _, t := range sg.Tests {
+				phaseDurMs += float64(t.DurationMs)
 				if t.Verdict == "FAIL" {
 					sgVerdict = "FAIL"
 				} else if t.Verdict == "SKIP" && sgVerdict == "PASS" {
@@ -135,6 +137,7 @@ func buildPhaseHierarchy(tests []TestResult, order []PhaseOrderEntry) []reportPh
 			pVerdict = "SKIP"
 		}
 		p.Verdict = pVerdict
+		p.Duration = phaseDurMs / 1000.0
 	}
 
 	var ordered []reportPhase
@@ -214,6 +217,7 @@ h1{font-size:1.3rem;font-weight:600;margin-bottom:2px}
 .tr .meas{width:80px;text-align:right;font-family:monospace;font-size:.72rem;color:#555}
 .tr .lim{width:90px;text-align:right;font-family:monospace;font-size:.68rem;color:#999}
 .tr .unit{width:45px;font-size:.68rem;color:#999;padding-left:4px}
+.tr .dur{width:50px;text-align:right;font-family:monospace;font-size:.68rem;color:#777;padding-right:6px}
 .tr .vrd{width:48px;text-align:center;font-weight:600;border-radius:3px;padding:1px 5px;font-size:.68rem}
 .tr .vrd.PASS{background:#e8f5e9;color:#2e7d32} .tr .vrd.FAIL{background:#fce4ec;color:#c62828} .tr .vrd.SKIP{background:#fff8e1;color:#f57f17}
 .tr .det{color:#888;font-size:.68rem;padding-left:6px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -283,7 +287,17 @@ h1{font-size:1.3rem;font-weight:600;margin-bottom:2px}
 		b.WriteString(`<div class="phase-hdr` + collClass + `" onclick="toggle(this)">`)
 		b.WriteString(`<span class="toggle">&#9660;</span>`)
 		b.WriteString(e(p.Name))
-		b.WriteString(fmt.Sprintf(` <span style="color:#999;font-weight:400;font-size:.75rem">(%d tests)</span>`, testCount))
+		phaseDurStr := ""
+		if p.Duration >= 60 {
+			phaseDurStr = fmt.Sprintf("%dm%.0fs", int(p.Duration)/60, float64(int(p.Duration)%60))
+		} else if p.Duration > 0 {
+			phaseDurStr = fmt.Sprintf("%.1fs", p.Duration)
+		}
+		b.WriteString(fmt.Sprintf(` <span style="color:#999;font-weight:400;font-size:.75rem">(%d tests`, testCount))
+		if phaseDurStr != "" {
+			b.WriteString(fmt.Sprintf(` · %s`, phaseDurStr))
+		}
+		b.WriteString(`)</span>`)
 		b.WriteString(`<span class="badge ` + p.Verdict + `">` + p.Verdict + `</span>`)
 		b.WriteString(`</div>`)
 
@@ -316,11 +330,20 @@ h1{font-size:1.3rem;font-weight:600;margin-bottom:2px}
 				if meas == "<nil>" {
 					meas = ""
 				}
+				durStr := ""
+				if t.DurationMs > 0 {
+					if t.DurationMs >= 1000 {
+						durStr = fmt.Sprintf("%.1fs", float64(t.DurationMs)/1000.0)
+					} else {
+						durStr = fmt.Sprintf("%dms", t.DurationMs)
+					}
+				}
 				b.WriteString(`<div class="tr">`)
 				b.WriteString(`<span class="id">` + e(t.TestID) + `</span>`)
 				b.WriteString(`<span class="meas">` + e(meas) + `</span>`)
 				b.WriteString(`<span class="lim">` + e(limits) + `</span>`)
 				b.WriteString(`<span class="unit">` + e(t.Units) + `</span>`)
+				b.WriteString(`<span class="dur">` + durStr + `</span>`)
 				b.WriteString(`<span class="vrd ` + t.Verdict + `">` + t.Verdict + `</span>`)
 				b.WriteString(`<span class="det" title="` + e(t.Detail) + `">` + e(t.Detail) + `</span>`)
 				b.WriteString(`</div>`)

@@ -65,7 +65,20 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 		info := step.Info()
 
 		if i > 0 {
+			tdStart := time.Now()
 			ctx.Instruments.PhaseTeardown(context.Background())
+			tdDur := time.Since(tdStart)
+			prevName := p.steps[i-1].Info().Name
+			ctx.PipelineExtra = append(ctx.PipelineExtra, station.TestResult{
+				TestID:     fmt.Sprintf("transition_%s_to_%s", p.steps[i-1].Info().ID, info.ID),
+				Verdict:    "PASS",
+				Detail:     fmt.Sprintf("Instrument transition: %s → %s", prevName, info.Name),
+				Phase:      "Setup",
+				Group:      "Setup > Transitions",
+				StartMs:    tdStart.UnixMilli(),
+				EndMs:      time.Now().UnixMilli(),
+				DurationMs: int(tdDur.Milliseconds()),
+			})
 		}
 
 		if err := ctx.Instruments.CheckCapabilities(info.Capabilities); err != nil {
