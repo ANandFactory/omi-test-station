@@ -167,20 +167,33 @@ func Walk(node *TestNode, nc *PhaseCtx) NodeResult {
 
 	var setupErr error
 	if node.Setup != nil {
+		setupStart := time.Now()
 		setupErr = node.Setup(nc)
+		setupEnd := time.Now()
+		if setupErr != nil {
+			nr.Verdict = "FAIL"
+			nr.Detail = fmt.Sprintf("setup failed: %v", setupErr)
+			nc.AddResult(TestResult{
+				TestID:     node.ID + "_setup",
+				Verdict:    "FAIL",
+				Detail:     fmt.Sprintf("setup failed: %v", setupErr),
+				StartMs:    setupStart.UnixMilli(),
+				EndMs:      setupEnd.UnixMilli(),
+				DurationMs: int(setupEnd.UnixMilli() - setupStart.UnixMilli()),
+			})
+		} else {
+			nc.AddResult(TestResult{
+				TestID:     node.ID + "_setup",
+				Verdict:    "PASS",
+				StartMs:    setupStart.UnixMilli(),
+				EndMs:      setupEnd.UnixMilli(),
+				DurationMs: int(setupEnd.UnixMilli() - setupStart.UnixMilli()),
+			})
+		}
 	}
 
 	if setupErr != nil {
-		now := time.Now().UnixMilli()
-		nr.Verdict = "FAIL"
-		nr.Detail = fmt.Sprintf("setup failed: %v", setupErr)
-		nc.AddResult(TestResult{
-			TestID:  node.ID + "_setup",
-			Verdict: "FAIL",
-			Detail:  fmt.Sprintf("setup failed: %v", setupErr),
-			StartMs: t0.UnixMilli(),
-			EndMs:   now,
-		})
+		// already handled above
 	} else if node.Run != nil {
 		beforeCount := len(nc.Results)
 		startMs := time.Now().UnixMilli()
@@ -239,7 +252,16 @@ func Walk(node *TestNode, nc *PhaseCtx) NodeResult {
 	}
 
 	if node.Teardown != nil {
+		tdStart := time.Now()
 		node.Teardown(nc)
+		tdEnd := time.Now()
+		nc.AddResult(TestResult{
+			TestID:     node.ID + "_teardown",
+			Verdict:    "PASS",
+			StartMs:    tdStart.UnixMilli(),
+			EndMs:      tdEnd.UnixMilli(),
+			DurationMs: int(tdEnd.UnixMilli() - tdStart.UnixMilli()),
+		})
 	}
 
 	nc.currentGroup = prevGroup

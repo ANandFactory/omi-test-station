@@ -474,8 +474,27 @@ func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, 
 	stationTest.Group = "Setup > Setup"
 	allTests = append(allTests, stationTest)
 	totalP++
-	phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: "Setup", Groups: []string{"Setup"}})
-	groupOrder = append(groupOrder, "Setup > Setup")
+
+	setupGroups := []string{"Setup"}
+	if len(ctx.PipelineExtra) > 0 {
+		seenGroups := map[string]bool{"Setup": true}
+		for _, t := range ctx.PipelineExtra {
+			allTests = append(allTests, t)
+			totalP++
+			bare := t.Group
+			if parts := strings.SplitN(t.Group, " > ", 2); len(parts) == 2 {
+				bare = parts[1]
+			}
+			if !seenGroups[bare] {
+				setupGroups = append(setupGroups, bare)
+				seenGroups[bare] = true
+			}
+		}
+	}
+	phaseOrder = append(phaseOrder, PhaseOrderEntry{Name: "Setup", Groups: setupGroups})
+	for _, g := range setupGroups {
+		groupOrder = append(groupOrder, "Setup > "+g)
+	}
 
 	for _, r := range runs {
 		info := r.Phase.Info()
