@@ -171,6 +171,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 	fmt.Println()
 
 	ctx.RunDir = station.SavePipelineReport(runs, ctx, verdict, elapsed)
+	ctx.Pipeline = true
 
 	stationTest := station.SetupResult("station_validate", "PASS",
 		fmt.Sprintf("Station %s (%s) -- %s", station.StationID, station.StationLocation, station.StationOperator), 0)
