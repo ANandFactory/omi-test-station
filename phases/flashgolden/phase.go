@@ -107,7 +107,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 								if st.ctx.Pipeline {
 									// Pipeline: preserve UICR (serial, board rev, APPROTECT disable from Provision).
 									// ERASE_ALL would wipe UICR, re-enabling APPROTECT on next cold boot.
-									opts.SkipNetCore = true
+									// Flash both cores — this is the shipping safety net.
 									opts.PreserveState = true
 								} else if st.ctx.PreserveState {
 									opts = station.FlashOpts{PreserveState: true}
