@@ -2497,7 +2497,7 @@ func (st *NativeSystemTest) testOTADISVersion() {
 		ble.Close()
 	}
 	fmt.Println("  [OTA] Toggling Bluetooth to clear GATT cache...")
-	toggleBLEForGATTCacheClear()
+	ToggleBluetooth()
 	fmt.Println("  [OTA] Waiting 5s for device to settle after OTA swap...")
 	time.Sleep(5 * time.Second)
 	if ble != nil {
@@ -2519,8 +2519,8 @@ func (st *NativeSystemTest) testOTADISVersion() {
 			if ble != nil {
 				ble.Close()
 			}
-			toggleBLEForGATTCacheClear()
-			time.Sleep(5 * time.Second)
+			ToggleBluetooth()
+			time.Sleep(3 * time.Second)
 			if ble != nil {
 				ble.Open(context.Background())
 			}
@@ -3325,7 +3325,11 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 			}
 
 			fmt.Println("\n  [OTA] BLE cleanup for SMP...")
-			CleanBLEState(st.ctx)
+			if st.ctx.Instruments.BLE != nil && st.ctx.Instruments.BLE.IsOpen() {
+				st.ctx.Instruments.BLE.Close()
+			}
+			ToggleBluetooth()
+			fmt.Println("  BLE state clean.")
 			return nil
 		},
 		Teardown: func(nc *PhaseCtx) {
