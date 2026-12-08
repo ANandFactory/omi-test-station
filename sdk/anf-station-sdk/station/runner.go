@@ -428,6 +428,7 @@ type PhaseRunResult struct {
 }
 
 func SavePipelineReport(runs []PhaseRunResult, ctx *RunContext, verdict string, elapsed time.Duration) string {
+	ctx.Pipeline = true
 	p := GetProduct()
 	now := time.Now().UTC()
 	tsStr := now.Format("20060102-150405")
