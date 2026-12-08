@@ -747,7 +747,7 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	fmt.Println("\n  Online Audio Stream (BLE)")
 
 	audioS := 10
-	collectS := 15
+	collectS := 12
 
 	if st.conn == nil && st.deviceName != "" {
 		return st.captureOnlineAudioBleak(audioS, collectS)
@@ -1371,9 +1371,8 @@ func (st *NativeSystemTest) testOfflineRecording() {
 		}
 	}
 
-	// Wait for SD card remount after AAD wake
-	fmt.Println("  Waiting 3s for SD card remount...")
-	time.Sleep(3 * time.Second)
+	fmt.Println("  Waiting 2s for SD card remount...")
+	time.Sleep(2 * time.Second)
 
 	// Play speech while BLE disconnected — firmware writes to ring buffer
 	// via the offline path (transport.c:1810-1813: !conn → write_to_storage)
@@ -1395,7 +1394,7 @@ func (st *NativeSystemTest) testOfflineRecording() {
 		fmt.Println("  WARNING: no audio instrument — speech will not play")
 	}
 
-	recordS := 15
+	recordS := 12
 	fmt.Printf("  Recording for %ds (device writing to SD card offline)...\n", recordS)
 	time.Sleep(time.Duration(recordS) * time.Second)
 
@@ -1421,8 +1420,8 @@ func (st *NativeSystemTest) testBLEReconnect() {
 	}
 
 	if st.isNativeBLE() {
-		fmt.Println("  Waiting for SD flush (4s)...")
-		time.Sleep(4 * time.Second)
+		fmt.Println("  Waiting for SD flush (2s)...")
+		time.Sleep(2 * time.Second)
 
 		fmt.Println("  Restarting BLE bridge...")
 		time.Sleep(500 * time.Millisecond)
