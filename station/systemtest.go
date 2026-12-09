@@ -1920,14 +1920,16 @@ func transcribeWAV(wavPath string) string {
 		opts = &anf.TranscribeOptions{StationID: ANFStationUUID}
 	}
 
+	t0 := time.Now()
 	result, err := c.Transcribe(ctx, provider, programID, wavPath, opts)
+	elapsed := time.Since(t0)
 	if err != nil {
-		fmt.Printf("  transcribe error: %v\n", err)
+		fmt.Printf("  transcribe error (%.1fs): %v\n", elapsed.Seconds(), err)
 		return ""
 	}
 	text := strings.TrimSpace(result.Text)
 	if text != "" {
-		fmt.Printf("  transcribe: got %d words\n", len(strings.Fields(text)))
+		fmt.Printf("  transcribe: got %d words (%.1fs, %.0f KB)\n", len(strings.Fields(text)), elapsed.Seconds(), sizeKB)
 		return text
 	} else {
 		fmt.Printf("  transcribe: ASR returned empty text for %.1f KB audio\n", sizeKB)
