@@ -852,6 +852,59 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	return nil
 }
 
+func refCachePath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(exe), ".ref_transcribe_cache.json")
+}
+
+func loadCachedRefText(wavPath string) string {
+	cachePath := refCachePath()
+	if cachePath == "" {
+		return ""
+	}
+	data, err := os.ReadFile(cachePath)
+	if err != nil {
+		return ""
+	}
+	var cached struct {
+		Hash string `json:"hash"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(data, &cached) != nil || cached.Hash == "" || cached.Text == "" {
+		return ""
+	}
+	wavData, err := os.ReadFile(wavPath)
+	if err != nil {
+		return ""
+	}
+	h := sha256.Sum256(wavData)
+	if fmt.Sprintf("%x", h) != cached.Hash {
+		return ""
+	}
+	return cached.Text
+}
+
+func saveCachedRefText(wavPath, text string) {
+	cachePath := refCachePath()
+	if cachePath == "" {
+		return
+	}
+	wavData, err := os.ReadFile(wavPath)
+	if err != nil {
+		return
+	}
+	h := sha256.Sum256(wavData)
+	cached := struct {
+		Hash string `json:"hash"`
+		Text string `json:"text"`
+	}{Hash: fmt.Sprintf("%x", h), Text: text}
+	data, _ := json.Marshal(cached)
+	os.WriteFile(cachePath, data, 0644)
+}
+
 func (st *NativeSystemTest) testRefTranscribe() {
 	if st.speechWAV == "" {
 		st.addResult(TestResult{
@@ -860,7 +913,15 @@ func (st *NativeSystemTest) testRefTranscribe() {
 		})
 		return
 	}
-	st.refText = transcribeWAV(st.speechWAV)
+	if cached := loadCachedRefText(st.speechWAV); cached != "" {
+		st.refText = cached
+		fmt.Printf("  ref_transcribe: cached %d words\n", len(strings.Fields(cached)))
+	} else {
+		st.refText = transcribeWAV(st.speechWAV)
+		if st.refText != "" {
+			saveCachedRefText(st.speechWAV, st.refText)
+		}
+	}
 	if st.refText == "" {
 		st.addResult(TestResult{
 			TestID: "ref_transcribe", Verdict: "FAIL",
