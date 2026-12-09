@@ -24,6 +24,7 @@ instruments:
   speaker: "native"
   phone: ""
   power: "none"
+  qrcode: "terminal"
   uart: "COM4"
   baud: 230400
 
