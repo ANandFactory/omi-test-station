@@ -1941,50 +1941,10 @@ func transcribeWAV(wavPath string) string {
 	return ""
 }
 
-func transcribeRawOpus(frames [][]byte) string {
-	c := Platform()
-	if c == nil {
-		fmt.Println("  transcribe-raw: platform client not available")
-		return ""
-	}
-
-	provider := ANFSTTProvider
-	if provider == "" {
-		fmt.Println("  transcribe-raw: STT provider not configured")
-		return ""
-	}
-
-	programID := ANFProgramID
-	if programID == "" {
-		fmt.Println("  transcribe-raw: program ID not configured")
-		return ""
-	}
-
-	totalBytes := 0
-	for _, f := range frames {
-		totalBytes += len(f)
-	}
-	fmt.Printf("  transcribe-raw: sending %d Opus frames (%.1f KB)...\n", len(frames), float64(totalBytes)/1024)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-
-	var opts *anf.TranscribeOptions
-	if ANFStationUUID != "" {
-		opts = &anf.TranscribeOptions{StationID: ANFStationUUID}
-	}
-
-	result, err := transcribeRawSDK(c, ctx, provider, programID, frames, opts)
-	if err != nil {
-		fmt.Printf("  transcribe-raw error: %v\n", err)
-		return ""
-	}
-	text := strings.TrimSpace(result.Text)
-	if text != "" {
-		fmt.Printf("  transcribe-raw: got %d words\n", len(strings.Fields(text)))
-		return text
-	}
-	fmt.Printf("  transcribe-raw: ASR returned empty text for %d frames\n", len(frames))
+// transcribeRawOpus sends raw Opus frames for server-side STT.
+// Requires anandfactory-sdk TranscribeRaw method — returns "" until available,
+// which triggers WAV fallback at call sites.
+func transcribeRawOpus(_ [][]byte) string {
 	return ""
 }
 
