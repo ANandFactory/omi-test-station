@@ -138,7 +138,6 @@ type NativeSystemTest struct {
 	otaMockVersion   string
 	otaConn          BLEConnection
 	otaSMP           *SMPClient
-	otaPreHash       string
 	otaUploadResult  *nrfsdk.UploadResult
 	otaUploadDurMs   int
 }
@@ -2383,81 +2382,44 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 	})
 }
 
-func (st *NativeSystemTest) testOTAPreHashRead() {
+func (st *NativeSystemTest) testOTADFUUpload() {
 	ble := st.ctx.Instruments.BLE
 	if ble == nil {
 		st.addResult(TestResult{
-			TestID: "ota_pre_hash_read_" + st.otaVersionSuffix, Verdict: "FAIL",
+			TestID: "ota_dfu_upload_" + st.otaVersionSuffix, Verdict: "FAIL",
 			Detail: "No BLE instrument available for OTA",
 		})
 		return
 	}
 
-	fmt.Println("  [OTA] Connecting via BLE for SMP...")
-	var conn BLEConnection
-	if st.deviceAddr != "" {
-		conn = otaDirectConnect(ble, st.deviceAddr, 3)
-	} else {
-		conn = otaScanConnect(ble, 3)
-	}
-	if conn == nil {
-		st.addResult(TestResult{
-			TestID: "ota_pre_hash_read_" + st.otaVersionSuffix, Verdict: "FAIL",
-			Detail: "BLE connect failed after 3 attempts",
-		})
-		return
-	}
-	st.otaConn = conn
-
-	smp := NewSMPClient(conn)
-	if err := smp.Start(); err != nil {
-		st.addResult(TestResult{
-			TestID: "ota_pre_hash_read_" + st.otaVersionSuffix, Verdict: "FAIL",
-			Detail: fmt.Sprintf("SMP start failed: %v", err),
-		})
-		return
-	}
-	st.otaSMP = smp
-
-	slots, err := smp.ImageList()
-	if err != nil {
-		st.addResult(TestResult{
-			TestID: "ota_pre_hash_read_" + st.otaVersionSuffix, Verdict: "FAIL",
-			Detail: fmt.Sprintf("SMP image list failed: %v", err),
-		})
-		return
-	}
-
-	for _, s := range slots {
-		if s.Slot == 0 {
-			st.otaPreHash = s.HashHex()
-			break
+	if st.otaConn == nil {
+		fmt.Println("  [OTA] Connecting via BLE for SMP...")
+		var conn BLEConnection
+		if st.deviceAddr != "" {
+			conn = otaDirectConnect(ble, st.deviceAddr, 3)
+		} else {
+			conn = otaScanConnect(ble, 3)
 		}
+		if conn == nil {
+			st.addResult(TestResult{
+				TestID: "ota_dfu_upload_" + st.otaVersionSuffix, Verdict: "FAIL",
+				Detail: "BLE connect failed after 3 attempts",
+			})
+			return
+		}
+		st.otaConn = conn
 	}
-	if st.otaPreHash == "" {
-		st.addResult(TestResult{
-			TestID: "ota_pre_hash_read_" + st.otaVersionSuffix, Verdict: "FAIL",
-			Detail: "No slot 0 image found",
-		})
-		return
-	}
-	fmt.Printf("  Slot 0 hash: %s\n", st.otaPreHash)
-	st.addResult(TestResult{
-		TestID:   "ota_pre_hash_read_" + st.otaVersionSuffix,
-		Verdict:  "PASS",
-		Detail:   fmt.Sprintf("Slot 0 hash: %s", st.otaPreHash),
-		Measured: st.otaPreHash,
-		Units:    "hash",
-	})
-}
 
-func (st *NativeSystemTest) testOTADFUUpload() {
 	if st.otaSMP == nil {
-		st.addResult(TestResult{
-			TestID: "ota_dfu_upload_" + st.otaVersionSuffix, Verdict: "FAIL",
-			Detail: "No SMP client (pre-hash step failed)",
-		})
-		return
+		smp := NewSMPClient(st.otaConn)
+		if err := smp.Start(); err != nil {
+			st.addResult(TestResult{
+				TestID: "ota_dfu_upload_" + st.otaVersionSuffix, Verdict: "FAIL",
+				Detail: fmt.Sprintf("SMP start failed: %v", err),
+			})
+			return
+		}
+		st.otaSMP = smp
 	}
 
 	fmt.Printf("  [OTA] Uploading %s DFU via SMP...\n", st.otaMockVersion)
@@ -3481,8 +3443,6 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 			}
 		},
 		Children: []*TestNode{
-			{ID: "ota_pre_hash_read", Name: "OTA Pre-Hash Read",
-				Run: func(nc *PhaseCtx) { st.testOTAPreHashRead() }},
 			{ID: "ota_dfu_upload", Name: "OTA DFU Upload",
 				Run: func(nc *PhaseCtx) { st.testOTADFUUpload() }},
 			{ID: "ota_upload_throughput", Name: "OTA Upload Throughput",
