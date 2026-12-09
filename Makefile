@@ -760,7 +760,7 @@ define package_program
 	@echo ""
 	@if [ -f .gitmodules ] && [ ! -f sdk/anandfactory-sdk/go.mod ]; then \
 		echo "  Initializing SDK submodules..."; \
-		git submodule update --init --recursive 2>&1 | sed 's/^/    /'; \
+		git submodule update --init sdk/anandfactory-sdk sdk/anf-station-sdk 2>&1 | sed 's/^/    /'; \
 	fi
 	@mkdir -p $(BUILDDIR)
 	$(if $(and $(GOOS),$(GOARCH)), \
