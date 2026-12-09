@@ -830,7 +830,6 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	}
 	startTime = time.Now()
 
-	// Start ref transcription in background while capturing audio
 	if st.speechWAV != "" {
 		st.refTranscribeCh = make(chan string, 1)
 		go func() {
@@ -902,7 +901,8 @@ func (st *NativeSystemTest) testOnlineTranscribe() {
 	}
 	if len(st.onlineRawFrames) > 0 {
 		st.onlineText = transcribeRawOpus(st.onlineRawFrames)
-	} else {
+	}
+	if st.onlineText == "" {
 		st.onlineText = transcribeWAV(st.onlineCompactPath)
 	}
 	if st.onlineText == "" {
@@ -1811,7 +1811,8 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 	}
 	if len(st.offlineWerFrames) > 0 {
 		st.offlineText = transcribeRawOpus(st.offlineWerFrames)
-	} else {
+	}
+	if st.offlineText == "" {
 		st.offlineText = transcribeWAV(st.offlineWerWavPath)
 	}
 	if st.offlineText == "" {
