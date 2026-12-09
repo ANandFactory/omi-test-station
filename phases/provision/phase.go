@@ -388,9 +388,15 @@ func nodeProvisionAPI(st *provisionState) *station.TestNode {
 			if provResult.ActivationCode != "" {
 				nc.Meta["activation_code"] = provResult.ActivationCode
 			}
+			if provResult.Device != nil && provResult.Device.TrackingCode != "" {
+				nc.Meta["tracking_code"] = provResult.Device.TrackingCode
+			}
 
 			fmt.Printf("  Serial:    %s\n", st.serial)
 			fmt.Printf("  Device:    %s\n", st.deviceUUID)
+			if tc := nc.Meta["tracking_code"]; tc != "" {
+				fmt.Printf("  Tracking:  %s\n", tc)
+			}
 		},
 	}
 }
