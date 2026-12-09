@@ -391,6 +391,11 @@ func nodeProvisionAPI(st *provisionState) *station.TestNode {
 			if provResult.Device != nil && provResult.Device.TrackingCode != "" {
 				nc.Meta["tracking_code"] = provResult.Device.TrackingCode
 			}
+			if nc.Meta["tracking_code"] == "" && st.deviceUUID != "" {
+				if dev, err := client.GetDevice(context.Background(), st.deviceUUID); err == nil && dev.TrackingCode != "" {
+					nc.Meta["tracking_code"] = dev.TrackingCode
+				}
+			}
 
 			fmt.Printf("  Serial:    %s\n", st.serial)
 			fmt.Printf("  Device:    %s\n", st.deviceUUID)

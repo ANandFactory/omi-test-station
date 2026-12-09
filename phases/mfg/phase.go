@@ -189,8 +189,6 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 	if verdict == "PASS" && ctx.Instruments.QRCode != nil {
 		if tc := ctx.Meta["tracking_code"]; tc != "" {
 			ctx.Instruments.QRCode.Print(tc)
-		} else if ctx.PipelineSerial != "" {
-			ctx.Instruments.QRCode.Print(ctx.PipelineSerial)
 		}
 	}
 
