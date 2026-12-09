@@ -144,21 +144,6 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 						},
 					},
 					{
-						ID:   "firmware_integrity",
-						Name: "Firmware Integrity",
-						Run: func(nc *station.PhaseCtx) {
-							appHash := station.AppHash
-							netHash := station.NetHash
-							nc.AddResult(station.TestResult{
-								TestID: "firmware_integrity", Verdict: "PASS",
-								Measured:   fmt.Sprintf("%s,%s", appHash, netHash),
-								LowerLimit: appHash, UpperLimit: netHash,
-								Comparator: "EQ", Units: "sha256", DurationMs: 0,
-								Detail: fmt.Sprintf("APP sha256=%s NET sha256=%s", appHash, netHash),
-							})
-						},
-					},
-					{
 						ID:   "uicr_restore",
 						Name: "UICR Restore",
 						Children: []*station.TestNode{
