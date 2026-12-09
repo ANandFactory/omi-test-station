@@ -122,6 +122,9 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 			if rev, ok := meta["board_rev"]; ok && rev != "" {
 				ctx.PipelineBoardRev = rev
 			}
+			if tc, ok := meta["tracking_code"]; ok && tc != "" {
+				ctx.Meta["tracking_code"] = tc
+			}
 		}
 
 		run := station.PhaseRunResult{Phase: step, Duration: dur, Error: err}
