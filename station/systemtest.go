@@ -3162,9 +3162,7 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 			os.MkdirAll(st.runDir, 0755)
 			st.speechWAV = findSpeechWAV()
 
-			if c := Platform(); c != nil && ANFSTTProvider != "" && ANFProgramID != "" {
-				go c.Prewarm(context.Background(), "transcribe", ANFProgramID, "")
-			}
+			go Platform()
 
 			fmt.Println("=" + strings.Repeat("=", 59))
 			fmt.Println("System Test (TestNode tree)")
