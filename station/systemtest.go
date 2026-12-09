@@ -836,6 +836,7 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	time.Sleep(2 * time.Second)
 
 	st.onlineFrameCount = len(frames)
+	st.onlineRawFrames = frames
 	if st.onlineFrameCount == 0 {
 		return nil
 	}
@@ -1721,6 +1722,7 @@ func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint6
 
 	st.offlineSyncBytes = len(rawBytes)
 	st.offlineFrameCount = len(frames)
+	st.offlineRawFrames = frames
 
 	if len(frames) == 0 {
 		st.offlineSyncDetail = fmt.Sprintf("Synced %d bytes but no Opus frames extracted", len(rawBytes))
@@ -1751,6 +1753,7 @@ func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint6
 	captureFrames := int(captureS / 0.02)
 	if len(frames) > skipFrames+captureFrames {
 		trimmed := frames[skipFrames : skipFrames+captureFrames]
+		st.offlineWerFrames = trimmed
 		werWavPath = filepath.Join(st.runDir, "offline_audio_trimmed.wav")
 		trimResult, _ := DecodeOpusFrames(trimmed, werWavPath)
 		trimDur := 0.0
@@ -1761,10 +1764,12 @@ func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint6
 			skipFrames, float64(skipFrames)*0.02, len(trimmed), trimDur, durationS)
 	} else if len(frames) > skipFrames {
 		trimmed := frames[skipFrames:]
+		st.offlineWerFrames = trimmed
 		werWavPath = filepath.Join(st.runDir, "offline_audio_trimmed.wav")
 		DecodeOpusFrames(trimmed, werWavPath)
 		fmt.Printf("  [SYNC] Trimmed for WER: skip %d frames, take remaining %d frames\n", skipFrames, len(trimmed))
 	} else {
+		st.offlineWerFrames = frames
 		fmt.Printf("  [SYNC] WARNING: not enough frames (%d) to skip to speech offset (%d)\n", len(frames), skipFrames)
 	}
 
