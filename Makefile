@@ -758,6 +758,10 @@ define package_program
 	@echo "  Station: $(STATION_ID)"
 	@echo "  Mode: $(or $(BUILD_MODE),local)"
 	@echo ""
+	@if [ -f .gitmodules ] && [ ! -f sdk/anandfactory-sdk/go.mod ]; then \
+		echo "  Initializing SDK submodules..."; \
+		git submodule update --init --recursive 2>&1 | sed 's/^/    /'; \
+	fi
 	@mkdir -p $(BUILDDIR)
 	$(if $(and $(GOOS),$(GOARCH)), \
 		$(call do_build,$(1),$(2),$(GOOS),$(GOARCH),$(3)), \
