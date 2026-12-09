@@ -753,8 +753,8 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	SetSystemVolume(100)
 	fmt.Println("\n  Online Audio Stream (BLE)")
 
-	audioS := 7
-	collectS := 9
+	audioS := 8
+	collectS := 10
 
 	if st.conn == nil && st.deviceName != "" {
 		return st.captureOnlineAudioBleak(audioS, collectS)
@@ -810,6 +810,7 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 					}
 					frames = frames[:0]
 					timestamps = timestamps[:0]
+					time.Sleep(200 * time.Millisecond)
 				}
 			}
 		}
@@ -862,6 +863,22 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	return nil
 }
 
+func loadEmbeddedRefText(wavPath string) string {
+	hash, text := GetEmbeddedRefText()
+	if hash == "" || text == "" {
+		return ""
+	}
+	wavData, err := os.ReadFile(wavPath)
+	if err != nil {
+		return ""
+	}
+	h := sha256.Sum256(wavData)
+	if fmt.Sprintf("%x", h) != hash {
+		return ""
+	}
+	return text
+}
+
 func (st *NativeSystemTest) testRefTranscribe() {
 	if st.speechWAV == "" {
 		st.addResult(TestResult{
@@ -870,8 +887,9 @@ func (st *NativeSystemTest) testRefTranscribe() {
 		})
 		return
 	}
-	if st.refTranscribeCh != nil {
-		st.refText = <-st.refTranscribeCh
+	if embedded := loadEmbeddedRefText(st.speechWAV); embedded != "" {
+		st.refText = embedded
+		fmt.Printf("  ref_transcribe: embedded %d words\n", len(strings.Fields(embedded)))
 	} else {
 		st.refText = transcribeWAV(st.speechWAV)
 	}
@@ -901,8 +919,7 @@ func (st *NativeSystemTest) testOnlineTranscribe() {
 	}
 	if len(st.onlineRawFrames) > 0 {
 		st.onlineText = transcribeRawOpus(st.onlineRawFrames)
-	}
-	if st.onlineText == "" {
+	} else {
 		st.onlineText = transcribeWAV(st.onlineCompactPath)
 	}
 	if st.onlineText == "" {
@@ -1418,7 +1435,7 @@ func (st *NativeSystemTest) testOfflineRecording() {
 		fmt.Println("  WARNING: no audio instrument — speech will not play")
 	}
 
-	recordS := 8
+	recordS := 10
 	fmt.Printf("  Recording for %ds (device writing to SD card offline)...\n", recordS)
 	time.Sleep(time.Duration(recordS) * time.Second)
 
@@ -1811,8 +1828,7 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 	}
 	if len(st.offlineWerFrames) > 0 {
 		st.offlineText = transcribeRawOpus(st.offlineWerFrames)
-	}
-	if st.offlineText == "" {
+	} else {
 		st.offlineText = transcribeWAV(st.offlineWerWavPath)
 	}
 	if st.offlineText == "" {
@@ -1940,26 +1956,11 @@ func transcribeWAV(wavPath string) string {
 		opts = &anf.TranscribeOptions{StationID: ANFStationUUID}
 	}
 
-	var result *anf.TranscribeResponse
-	for attempt := 0; attempt < 3; attempt++ {
-		if attempt > 0 {
-			fmt.Printf("  transcribe: retry %d/3 after 2s...\n", attempt+1)
-			time.Sleep(2 * time.Second)
-		}
-		result, err = c.Transcribe(ctx, provider, programID, wavPath, opts)
-		if err != nil {
-			if strings.Contains(err.Error(), "502") || strings.Contains(err.Error(), "503") || strings.Contains(err.Error(), "504") {
-				continue
-			}
-			break
-		}
-		if result != nil && strings.TrimSpace(result.Text) != "" {
-			break
-		}
-		fmt.Printf("  transcribe: empty response (attempt %d/3)\n", attempt+1)
-	}
+	t0 := time.Now()
+	result, err := c.Transcribe(ctx, provider, programID, wavPath, opts)
+	elapsed := time.Since(t0)
 	if err != nil {
-		fmt.Printf("  transcribe error: %v\n", err)
+		fmt.Printf("  transcribe error (%.1fs): %v\n", elapsed.Seconds(), err)
 		return ""
 	}
 	if result == nil {
@@ -1967,17 +1968,56 @@ func transcribeWAV(wavPath string) string {
 	}
 	text := strings.TrimSpace(result.Text)
 	if text != "" {
-		fmt.Printf("  transcribe: got %d words\n", len(strings.Fields(text)))
+		fmt.Printf("  transcribe: got %d words (%.1fs, %.0f KB)\n", len(strings.Fields(text)), elapsed.Seconds(), sizeKB)
 		return text
 	}
 	fmt.Printf("  transcribe: ASR returned empty text for %.1f KB audio\n", sizeKB)
 	return ""
 }
 
-// transcribeRawOpus sends raw Opus frames for server-side STT.
-// Requires anandfactory-sdk TranscribeRaw method — returns "" until available,
-// which triggers WAV fallback at call sites.
-func transcribeRawOpus(_ [][]byte) string {
+func transcribeRawOpus(frames [][]byte) string {
+	c := Platform()
+	if c == nil {
+		return ""
+	}
+
+	provider := ANFSTTProvider
+	programID := ANFProgramID
+	if provider == "" || programID == "" {
+		return ""
+	}
+
+	totalBytes := 0
+	for _, f := range frames {
+		totalBytes += len(f)
+	}
+	fmt.Printf("  transcribe-raw: sending %d Opus frames (%.1f KB)...\n", len(frames), float64(totalBytes)/1024)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+
+	opts := &anf.TranscribeRawOptions{
+		Codec:      "opus",
+		SampleRate: 16000,
+		Channels:   1,
+	}
+	if ANFStationUUID != "" {
+		opts.StationID = ANFStationUUID
+	}
+
+	t0 := time.Now()
+	result, err := c.TranscribeRaw(ctx, provider, programID, frames, opts)
+	elapsed := time.Since(t0)
+	if err != nil {
+		fmt.Printf("  transcribe-raw error (%.1fs): %v\n", elapsed.Seconds(), err)
+		return ""
+	}
+	text := strings.TrimSpace(result.Text)
+	if text != "" {
+		fmt.Printf("  transcribe-raw: got %d words (%.1fs, %d frames)\n", len(strings.Fields(text)), elapsed.Seconds(), len(frames))
+		return text
+	}
+	fmt.Printf("  transcribe-raw: ASR returned empty text for %d frames (%.1fs)\n", len(frames), elapsed.Seconds())
 	return ""
 }
 
@@ -3159,6 +3199,8 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 			st.fwHashes = computeFirmwareHashes(workspace)
 			os.MkdirAll(st.runDir, 0755)
 			st.speechWAV = findSpeechWAV()
+
+			go Platform()
 
 			fmt.Println("=" + strings.Repeat("=", 59))
 			fmt.Println("System Test (TestNode tree)")

@@ -142,7 +142,7 @@ ldflags_for = $(BASE_LDFLAGS) \
 
 
 .PHONY: help clean setup doctor dev-env status dev deploy promote report-preview programs-sync vet fmt lint test \
-        companion-build companion-embed \
+        embed-ref companion-build companion-embed \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-power-profile build-mfg build-all \
         embed-system-firmware update-golden-fw \
@@ -188,6 +188,7 @@ help:
 	@echo ""
 	@echo "  make build-all                               Compile all binaries"
 	@echo "  make programs-sync                           Sync build configs to platform"
+	@echo "  make embed-ref                               Re-transcribe speech WAV → ref JSON"
 	@echo "  make firmware-build-fct                      Build test firmware + embed hex"
 	@echo "  make update-golden-fw VERSION=3.0.24         Update golden production firmware"
 	@echo "  make companion-build                         Build companion APK (requires VPS)"
@@ -371,6 +372,20 @@ companion-embed:
 	@echo "Embedded: $(COMPANION_APK)"
 	@echo "  Version: $(COMPANION_VERSION)"
 	@echo "  Hash:    $$(shasum -a 256 $(COMPANION_APK) | cut -d' ' -f1)"
+
+# ============================================================================
+#  Embed Reference Transcription
+# ============================================================================
+#   make embed-ref                 Transcribe embedded speech WAV → ref JSON
+#
+# Regenerates sdk/anf-station-sdk/station/embed/audio/conv_speech_10s.ref.json
+# with {hash, text} from the platform ASR. Run after changing the speech WAV.
+# Requires platform env vars (run `make dev-env PROGRAM=mfg` first).
+
+embed-ref:
+	@echo "=== Embedding reference transcription ==="
+	go run $(GO_TAGS) -ldflags "$(call ldflags_for,mfg)" ./cmd/embed-ref/
+	@echo "=== Done — commit the updated ref JSON ==="
 
 PROGRAM ?= fct
 

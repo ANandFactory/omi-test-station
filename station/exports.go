@@ -120,6 +120,7 @@ var GetPhaseInfo = sdk.GetPhaseInfo
 var GetRegisteredPhases = sdk.GetRegisteredPhases
 var GetEmbeddedSpeechWAV = sdk.GetEmbeddedSpeechWAV
 var GetEmbeddedAADWakeTone = sdk.GetEmbeddedAADWakeTone
+var GetEmbeddedRefText = sdk.GetEmbeddedRefText
 var GetCompanionAPK = sdk.GetCompanionAPK
 var GetConfigExample = sdk.GetConfigExample
 var HttpDoWithRetry = sdk.HttpDoWithRetry
