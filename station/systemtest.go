@@ -1939,18 +1939,37 @@ func transcribeWAV(wavPath string) string {
 		opts = &anf.TranscribeOptions{StationID: ANFStationUUID}
 	}
 
-	result, err := c.Transcribe(ctx, provider, programID, wavPath, opts)
+	var result *anf.TranscribeResponse
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			fmt.Printf("  transcribe: retry %d/3 after 2s...\n", attempt+1)
+			time.Sleep(2 * time.Second)
+		}
+		result, err = c.Transcribe(ctx, provider, programID, wavPath, opts)
+		if err != nil {
+			if strings.Contains(err.Error(), "502") || strings.Contains(err.Error(), "503") || strings.Contains(err.Error(), "504") {
+				continue
+			}
+			break
+		}
+		if result != nil && strings.TrimSpace(result.Text) != "" {
+			break
+		}
+		fmt.Printf("  transcribe: empty response (attempt %d/3)\n", attempt+1)
+	}
 	if err != nil {
 		fmt.Printf("  transcribe error: %v\n", err)
+		return ""
+	}
+	if result == nil {
 		return ""
 	}
 	text := strings.TrimSpace(result.Text)
 	if text != "" {
 		fmt.Printf("  transcribe: got %d words\n", len(strings.Fields(text)))
 		return text
-	} else {
-		fmt.Printf("  transcribe: ASR returned empty text for %.1f KB audio\n", sizeKB)
 	}
+	fmt.Printf("  transcribe: ASR returned empty text for %.1f KB audio\n", sizeKB)
 	return ""
 }
 
