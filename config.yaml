@@ -68,7 +68,7 @@ programs:
   mfg:
     id: "2dfa1489-56c3-4b68-a0d1-a3874287bac5"
     name: "Manufacturing"
-    version: "3.0.81"
+    version: "3.0.82"
   mfg-fast:
     id: "675544d7-05d2-4b1d-9594-1039bd393930"
     name: "Manufacturing Fast"
