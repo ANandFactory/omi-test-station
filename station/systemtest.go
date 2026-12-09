@@ -749,8 +749,8 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	SetSystemVolume(100)
 	fmt.Println("\n  Online Audio Stream (BLE)")
 
-	audioS := 10
-	collectS := 12
+	audioS := 8
+	collectS := 10
 
 	if st.conn == nil && st.deviceName != "" {
 		return st.captureOnlineAudioBleak(audioS, collectS)
@@ -806,7 +806,7 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 					}
 					frames = frames[:0]
 					timestamps = timestamps[:0]
-					time.Sleep(500 * time.Millisecond)
+					time.Sleep(200 * time.Millisecond)
 				}
 			}
 		}
@@ -1368,18 +1368,18 @@ func (st *NativeSystemTest) testOfflineRecording() {
 		if toneWAV != "" {
 			wavData, _ := os.ReadFile(toneWAV)
 			if len(wavData) > 0 {
-				fmt.Println("  AAD wake tone (2s — powers on mic + SD)...")
+				fmt.Println("  AAD wake tone (1.5s — powers on mic + SD)...")
 				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
 				if err == nil {
-					time.Sleep(2500 * time.Millisecond)
+					time.Sleep(1500 * time.Millisecond)
 					p.Stop()
 				}
 			}
 		}
 	}
 
-	fmt.Println("  Waiting 2s for SD card remount...")
-	time.Sleep(2 * time.Second)
+	fmt.Println("  Waiting 1s for SD card remount...")
+	time.Sleep(1 * time.Second)
 
 	// Play speech while BLE disconnected — firmware writes to ring buffer
 	// via the offline path (transport.c:1810-1813: !conn → write_to_storage)
@@ -1401,7 +1401,7 @@ func (st *NativeSystemTest) testOfflineRecording() {
 		fmt.Println("  WARNING: no audio instrument — speech will not play")
 	}
 
-	recordS := 12
+	recordS := 10
 	fmt.Printf("  Recording for %ds (device writing to SD card offline)...\n", recordS)
 	time.Sleep(time.Duration(recordS) * time.Second)
 
@@ -1427,8 +1427,8 @@ func (st *NativeSystemTest) testBLEReconnect() {
 	}
 
 	if st.isNativeBLE() {
-		fmt.Println("  Waiting for SD flush (2s)...")
-		time.Sleep(2 * time.Second)
+		fmt.Println("  Waiting for SD flush (1s)...")
+		time.Sleep(1 * time.Second)
 
 		fmt.Println("  Restarting BLE bridge...")
 		time.Sleep(500 * time.Millisecond)
@@ -1535,8 +1535,8 @@ func (st *NativeSystemTest) testBLEReconnect() {
 
 	st.conn = conn
 	st.deviceAddr = addr
-	fmt.Println("  Waiting for GATT to settle (3s)...")
-	time.Sleep(3 * time.Second)
+	fmt.Println("  Waiting for GATT to settle (1.5s)...")
+	time.Sleep(1500 * time.Millisecond)
 	r.Verdict = "PASS"
 	r.Detail = fmt.Sprintf("Reconnected (MTU=%d, %d services)", conn.MTU(), len(services))
 	st.addResult(r)
