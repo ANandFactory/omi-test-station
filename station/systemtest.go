@@ -107,7 +107,6 @@ type NativeSystemTest struct {
 
 	// Online audio capture state (populated by online_audio group Setup)
 	onlineFrameCount  int
-	onlineRawFrames   [][]byte
 	onlineDecResult   *DecodeResult
 	onlineWtResult    *WalltimeDecodeResult
 	onlineCompactPath string
@@ -115,8 +114,6 @@ type NativeSystemTest struct {
 	onlineTranscribed bool
 
 	// Offline sync decode state (populated by offline_audio_sync group Setup)
-	offlineRawFrames    [][]byte
-	offlineWerFrames    [][]byte
 	offlineFrameCount   int
 	offlineDecoded      int
 	offlineDecDurationS float64
@@ -833,7 +830,6 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	time.Sleep(2 * time.Second)
 
 	st.onlineFrameCount = len(frames)
-	st.onlineRawFrames = frames
 	if st.onlineFrameCount == 0 {
 		return nil
 	}
@@ -882,11 +878,7 @@ func (st *NativeSystemTest) testOnlineTranscribe() {
 		})
 		return
 	}
-	if len(st.onlineRawFrames) > 0 {
-		st.onlineText = transcribeRawOpus(st.onlineRawFrames)
-	} else {
-		st.onlineText = transcribeWAV(st.onlineCompactPath)
-	}
+	st.onlineText = transcribeWAV(st.onlineCompactPath)
 	if st.onlineText == "" {
 		st.addResult(TestResult{
 			TestID: "online_transcribe", Verdict: "FAIL",
@@ -1158,7 +1150,6 @@ func (st *NativeSystemTest) captureOnlineAudioBleak(audioS, collectS int) error 
 	}
 
 	st.onlineFrameCount = len(frames)
-	st.onlineRawFrames = frames
 	if st.onlineFrameCount == 0 {
 		return nil
 	}
@@ -1721,7 +1712,6 @@ func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint6
 
 	st.offlineSyncBytes = len(rawBytes)
 	st.offlineFrameCount = len(frames)
-	st.offlineRawFrames = frames
 
 	if len(frames) == 0 {
 		st.offlineSyncDetail = fmt.Sprintf("Synced %d bytes but no Opus frames extracted", len(rawBytes))
@@ -1752,7 +1742,6 @@ func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint6
 	captureFrames := int(captureS / 0.02)
 	if len(frames) > skipFrames+captureFrames {
 		trimmed := frames[skipFrames : skipFrames+captureFrames]
-		st.offlineWerFrames = trimmed
 		werWavPath = filepath.Join(st.runDir, "offline_audio_trimmed.wav")
 		trimResult, _ := DecodeOpusFrames(trimmed, werWavPath)
 		trimDur := 0.0
@@ -1763,12 +1752,10 @@ func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint6
 			skipFrames, float64(skipFrames)*0.02, len(trimmed), trimDur, durationS)
 	} else if len(frames) > skipFrames {
 		trimmed := frames[skipFrames:]
-		st.offlineWerFrames = trimmed
 		werWavPath = filepath.Join(st.runDir, "offline_audio_trimmed.wav")
 		DecodeOpusFrames(trimmed, werWavPath)
 		fmt.Printf("  [SYNC] Trimmed for WER: skip %d frames, take remaining %d frames\n", skipFrames, len(trimmed))
 	} else {
-		st.offlineWerFrames = frames
 		fmt.Printf("  [SYNC] WARNING: not enough frames (%d) to skip to speech offset (%d)\n", len(frames), skipFrames)
 	}
 
@@ -1794,11 +1781,7 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 		})
 		return
 	}
-	if len(st.offlineWerFrames) > 0 {
-		st.offlineText = transcribeRawOpus(st.offlineWerFrames)
-	} else {
-		st.offlineText = transcribeWAV(st.offlineWerWavPath)
-	}
+	st.offlineText = transcribeWAV(st.offlineWerWavPath)
 	if st.offlineText == "" {
 		st.addResult(TestResult{
 			TestID: "offline_transcribe", Verdict: "FAIL",
@@ -1936,53 +1919,6 @@ func transcribeWAV(wavPath string) string {
 	} else {
 		fmt.Printf("  transcribe: ASR returned empty text for %.1f KB audio\n", sizeKB)
 	}
-	return ""
-}
-
-func transcribeRawOpus(frames [][]byte) string {
-	c := Platform()
-	if c == nil {
-		fmt.Println("  transcribe-raw: platform client not available")
-		return ""
-	}
-
-	provider := ANFSTTProvider
-	if provider == "" {
-		fmt.Println("  transcribe-raw: STT provider not configured")
-		return ""
-	}
-
-	programID := ANFProgramID
-	if programID == "" {
-		fmt.Println("  transcribe-raw: program ID not configured")
-		return ""
-	}
-
-	totalBytes := 0
-	for _, f := range frames {
-		totalBytes += len(f)
-	}
-	fmt.Printf("  transcribe-raw: sending %d Opus frames (%.1f KB)...\n", len(frames), float64(totalBytes)/1024)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-
-	var opts *anf.TranscribeOptions
-	if ANFStationUUID != "" {
-		opts = &anf.TranscribeOptions{StationID: ANFStationUUID}
-	}
-
-	result, err := c.TranscribeRaw(ctx, provider, programID, frames, opts)
-	if err != nil {
-		fmt.Printf("  transcribe-raw error: %v\n", err)
-		return ""
-	}
-	text := strings.TrimSpace(result.Text)
-	if text != "" {
-		fmt.Printf("  transcribe-raw: got %d words\n", len(strings.Fields(text)))
-		return text
-	}
-	fmt.Printf("  transcribe-raw: ASR returned empty text for %d frames\n", len(frames))
 	return ""
 }
 

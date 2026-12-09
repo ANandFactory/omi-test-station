@@ -1,11 +1,8 @@
 package anandfactory
 
 import (
-	"bytes"
 	"context"
-	"encoding/binary"
 	"fmt"
-	"strconv"
 )
 
 func (c *Client) Calibrate(ctx context.Context, providerID, programID, imagePath string, opts *CalibrateOptions) (*CalibrationResult, error) {
@@ -218,9 +215,7 @@ func (c *Client) GetProviderInstructions(ctx context.Context, id string, showCre
 	if err != nil {
 		return "", err
 	}
-	result, err := decode[struct {
-		Instructions string `json:"instructions"`
-	}](data)
+	result, err := decode[struct{ Instructions string `json:"instructions"` }](data)
 	if err != nil {
 		return "", err
 	}
@@ -329,39 +324,6 @@ type TranscribeOptions struct {
 	DeviceSerial string
 }
 
-func (c *Client) TranscribeRaw(ctx context.Context, providerID, programID string, frames [][]byte, opts *TranscribeOptions) (*TranscribeResponse, error) {
-	var buf bytes.Buffer
-	for _, frame := range frames {
-		if err := binary.Write(&buf, binary.LittleEndian, uint32(len(frame))); err != nil {
-			return nil, fmt.Errorf("encode frame length: %w", err)
-		}
-		buf.Write(frame)
-	}
-
-	headers := map[string]string{
-		"X-Codec":       "opus",
-		"X-Sample-Rate": "16000",
-		"X-Channels":    "1",
-		"X-Frame-Count": strconv.Itoa(len(frames)),
-		"X-Provider-ID": providerID,
-		"X-Program-ID":  programID,
-	}
-	if opts != nil {
-		if opts.StationID != "" {
-			headers["X-Station-ID"] = opts.StationID
-		}
-		if opts.DeviceID != "" {
-			headers["X-Device-ID"] = opts.DeviceID
-		}
-	}
-
-	data, err := c.doWithHeaders(ctx, "POST", "/services/transcribe-raw", &buf, "application/octet-stream", headers)
-	if err != nil {
-		return nil, err
-	}
-	return decode[TranscribeResponse](data)
-}
-
 // --- Usage & Budget ---
 
 func (c *Client) ListServiceUsage(ctx context.Context) ([]ServiceUsageEntry, error) {
@@ -450,3 +412,4 @@ func IsLimitExceeded(err error) bool {
 	}
 	return false
 }
+
