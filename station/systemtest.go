@@ -3421,6 +3421,7 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 			if st.ctx.Instruments.BLE != nil && st.ctx.Instruments.BLE.IsOpen() {
 				st.ctx.Instruments.BLE.Close()
 			}
+			ToggleBluetooth()
 			if st.ctx.Instruments.BLE != nil {
 				st.ctx.Instruments.BLE.Open(context.Background())
 			}
