@@ -84,7 +84,7 @@ func (n *NrfutilProgrammer) Flash(images []string, opts station.FlashOpts) error
 			return fmt.Errorf("recover APPROTECT: %w", err)
 		}
 		fmt.Println("  CP_APPLICATION: OK (both cores erased)")
-		time.Sleep(2 * time.Second)
+		time.Sleep(1 * time.Second)
 	}
 
 	hasNetHex := false

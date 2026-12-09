@@ -113,6 +113,10 @@ type NativeSystemTest struct {
 	onlineText        string
 	onlineTranscribed bool
 
+	// Background ref transcription (started during capture, collected by testRefTranscribe)
+	refTranscribeOnce sync.Once
+	refTranscribeCh   chan string
+
 	// Offline sync decode state (populated by offline_audio_sync group Setup)
 	offlineFrameCount   int
 	offlineDecoded      int
@@ -746,8 +750,8 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	SetSystemVolume(100)
 	fmt.Println("\n  Online Audio Stream (BLE)")
 
-	audioS := 10
-	collectS := 12
+	audioS := 7
+	collectS := 9
 
 	if st.conn == nil && st.deviceName != "" {
 		return st.captureOnlineAudioBleak(audioS, collectS)
@@ -792,7 +796,7 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
 				if err == nil {
 					wakeT0 := time.Now()
-					for time.Since(wakeT0) < 5*time.Second && len(frames) == 0 {
+					for time.Since(wakeT0) < 3*time.Second && len(frames) == 0 {
 						time.Sleep(200 * time.Millisecond)
 					}
 					p.Stop()
@@ -803,7 +807,6 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 					}
 					frames = frames[:0]
 					timestamps = timestamps[:0]
-					time.Sleep(500 * time.Millisecond)
 				}
 			}
 		}
@@ -824,13 +827,21 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	}
 	startTime = time.Now()
 
+	// Start ref transcription in background while capturing audio
+	if st.speechWAV != "" {
+		st.refTranscribeCh = make(chan string, 1)
+		go func() {
+			st.refTranscribeCh <- transcribeWAV(st.speechWAV)
+		}()
+	}
+
 	fmt.Printf("  Capturing %ds (%ds audio + %ds buffer)...\n",
 		collectS, audioS, collectS-audioS)
 	time.Sleep(time.Duration(collectS) * time.Second)
 	if player != nil {
 		player.Stop()
 	}
-	time.Sleep(2 * time.Second)
+	time.Sleep(1 * time.Second)
 
 	st.onlineFrameCount = len(frames)
 	if st.onlineFrameCount == 0 {
@@ -856,7 +867,11 @@ func (st *NativeSystemTest) testRefTranscribe() {
 		})
 		return
 	}
-	st.refText = transcribeWAV(st.speechWAV)
+	if st.refTranscribeCh != nil {
+		st.refText = <-st.refTranscribeCh
+	} else {
+		st.refText = transcribeWAV(st.speechWAV)
+	}
 	if st.refText == "" {
 		st.addResult(TestResult{
 			TestID: "ref_transcribe", Verdict: "FAIL",
@@ -1361,18 +1376,18 @@ func (st *NativeSystemTest) testOfflineRecording() {
 		if toneWAV != "" {
 			wavData, _ := os.ReadFile(toneWAV)
 			if len(wavData) > 0 {
-				fmt.Println("  AAD wake tone (2s — powers on mic + SD)...")
+				fmt.Println("  AAD wake tone (1.5s — powers on mic + SD)...")
 				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
 				if err == nil {
-					time.Sleep(2500 * time.Millisecond)
+					time.Sleep(1500 * time.Millisecond)
 					p.Stop()
 				}
 			}
 		}
 	}
 
-	fmt.Println("  Waiting 2s for SD card remount...")
-	time.Sleep(2 * time.Second)
+	fmt.Println("  Waiting 1s for SD card remount...")
+	time.Sleep(1 * time.Second)
 
 	// Play speech while BLE disconnected — firmware writes to ring buffer
 	// via the offline path (transport.c:1810-1813: !conn → write_to_storage)
@@ -1394,7 +1409,7 @@ func (st *NativeSystemTest) testOfflineRecording() {
 		fmt.Println("  WARNING: no audio instrument — speech will not play")
 	}
 
-	recordS := 12
+	recordS := 8
 	fmt.Printf("  Recording for %ds (device writing to SD card offline)...\n", recordS)
 	time.Sleep(time.Duration(recordS) * time.Second)
 
@@ -1402,7 +1417,6 @@ func (st *NativeSystemTest) testOfflineRecording() {
 		st.bleakPlayer.Stop()
 		st.bleakPlayer = nil
 	}
-	time.Sleep(1 * time.Second)
 
 	r.Verdict = "PASS"
 	r.Detail = fmt.Sprintf("Audio played for %ds while BLE disconnected", recordS)
@@ -1420,11 +1434,10 @@ func (st *NativeSystemTest) testBLEReconnect() {
 	}
 
 	if st.isNativeBLE() {
-		fmt.Println("  Waiting for SD flush (2s)...")
-		time.Sleep(2 * time.Second)
+		fmt.Println("  Waiting for SD flush (1s)...")
+		time.Sleep(1 * time.Second)
 
 		fmt.Println("  Restarting BLE bridge...")
-		time.Sleep(500 * time.Millisecond)
 		if err := st.ble.Open(context.Background()); err != nil {
 			r.Verdict = "FAIL"
 			r.Detail = fmt.Sprintf("Bridge restart failed: %v", err)
@@ -1528,8 +1541,8 @@ func (st *NativeSystemTest) testBLEReconnect() {
 
 	st.conn = conn
 	st.deviceAddr = addr
-	fmt.Println("  Waiting for GATT to settle (3s)...")
-	time.Sleep(3 * time.Second)
+	fmt.Println("  Waiting for GATT to settle (1.5s)...")
+	time.Sleep(1500 * time.Millisecond)
 	r.Verdict = "PASS"
 	r.Detail = fmt.Sprintf("Reconnected (MTU=%d, %d services)", conn.MTU(), len(services))
 	st.addResult(r)
@@ -1555,13 +1568,13 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 				SetSystemVolume(100)
 				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
 				if err == nil {
-					time.Sleep(2500 * time.Millisecond)
+					time.Sleep(1500 * time.Millisecond)
 					p.Stop()
 				}
 			}
 		}
 	}
-	time.Sleep(3 * time.Second)
+	time.Sleep(1 * time.Second)
 
 	if st.conn != nil {
 		rawBytes, syncReadSeq, syncPktSize, syncErr := st.instrumentRingSync()
@@ -2501,7 +2514,7 @@ func (st *NativeSystemTest) testOTAResetAndSwap() {
 		st.otaConn.Disconnect()
 		st.otaConn = nil
 	}
-	time.Sleep(2 * time.Second)
+	time.Sleep(1 * time.Second)
 	if st.ctx.Instruments.Programmer != nil {
 		fmt.Println("  [OTA] Hardware reset via programmer...")
 		st.ctx.Instruments.Programmer.Reset()
@@ -3161,7 +3174,7 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 						RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 						KillJLink()
 					}
-					time.Sleep(2 * time.Second)
+					time.Sleep(1 * time.Second)
 
 					fmt.Println("  Waiting for device boot (up to 10s)...")
 					bootDeadline := time.Now().Add(10 * time.Second)
@@ -3357,11 +3370,13 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 			}
 
 			fmt.Println("\n  [OTA] BLE cleanup for SMP...")
+			if st.conn != nil {
+				st.conn.Disconnect()
+				st.conn = nil
+			}
 			if st.ctx.Instruments.BLE != nil && st.ctx.Instruments.BLE.IsOpen() {
 				st.ctx.Instruments.BLE.Close()
 			}
-			ToggleBluetooth()
-			time.Sleep(1 * time.Second)
 			if st.ctx.Instruments.BLE != nil {
 				st.ctx.Instruments.BLE.Open(context.Background())
 			}
