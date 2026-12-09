@@ -183,6 +183,12 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 	}
 	fmt.Println()
 
+	if allPass && ctx.Instruments.QRCode != nil && ctx.PipelineSerial != "" {
+		if err := ctx.Instruments.QRCode.Print(ctx.PipelineSerial); err != nil {
+			fmt.Printf("  QR code error: %v\n", err)
+		}
+	}
+
 	ctx.RunDir = station.SavePipelineReport(runs, ctx, verdict, elapsed)
 
 	stationTest := station.SetupResult("station_validate", "PASS",
