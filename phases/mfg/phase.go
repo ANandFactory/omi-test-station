@@ -172,12 +172,6 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 	station.PrintVerdictBanner("Manufacturing", verdict, totalP, totalF, totalS,
 		formatDuration(elapsed))
 
-	if verdict == "PASS" && ctx.Instruments.QRCode != nil {
-		if tc := ctx.Meta["tracking_code"]; tc != "" {
-			ctx.Instruments.QRCode.Print(tc)
-		}
-	}
-
 	for _, r := range runs {
 		info := r.Phase.Info()
 		rv := "SKIP"
@@ -189,9 +183,11 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 	}
 	fmt.Println()
 
-	if allPass && ctx.Instruments.QRCode != nil && ctx.PipelineSerial != "" {
-		if err := ctx.Instruments.QRCode.Print(ctx.PipelineSerial); err != nil {
-			fmt.Printf("  QR code error: %v\n", err)
+	if verdict == "PASS" && ctx.Instruments.QRCode != nil {
+		if tc := ctx.Meta["tracking_code"]; tc != "" {
+			ctx.Instruments.QRCode.Print(tc)
+		} else if ctx.PipelineSerial != "" {
+			ctx.Instruments.QRCode.Print(ctx.PipelineSerial)
 		}
 	}
 
