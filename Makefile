@@ -243,6 +243,13 @@ dev: $(_BUILD)
 # DO:  resume mid-chain if a step fails: make _deploy-build PROGRAM=x VERSION=vy.z.w
 # DON'T: reuse a version that already exists — bump or delete the draft first
 # DON'T: run promote before verifying the report from deploy
+#
+# Windows: make deploy PROGRAM=mfg TARGET_OS=windows-amd64
+# macOS:   make deploy PROGRAM=mfg                          (default: darwin-arm64)
+# Manual steps on Windows (deploy-run can't exec darwin binaries):
+#   make _deploy-build PROGRAM=mfg VERSION=v3.0.85 TARGET_OS=windows-amd64
+#   make _deploy-download PROGRAM=mfg TARGET_OS=windows-amd64
+#   # then run the .exe from build/downloads/ in a clean dir
 deploy:
 	@test -n "$(PROGRAM)" || { echo "Usage: make deploy PROGRAM=fct"; exit 1; }
 	@pid=$(call program_id,$(PROGRAM)); \
