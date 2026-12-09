@@ -1967,17 +1967,19 @@ func transcribeRawOpus(frames [][]byte) string {
 		opts.StationID = ANFStationUUID
 	}
 
+	t0 := time.Now()
 	result, err := c.TranscribeRaw(ctx, provider, programID, frames, opts)
+	elapsed := time.Since(t0)
 	if err != nil {
-		fmt.Printf("  transcribe-raw error: %v\n", err)
+		fmt.Printf("  transcribe-raw error (%.1fs): %v\n", elapsed.Seconds(), err)
 		return ""
 	}
 	text := strings.TrimSpace(result.Text)
 	if text != "" {
-		fmt.Printf("  transcribe-raw: got %d words\n", len(strings.Fields(text)))
+		fmt.Printf("  transcribe-raw: got %d words (%.1fs, %d frames)\n", len(strings.Fields(text)), elapsed.Seconds(), len(frames))
 		return text
 	}
-	fmt.Printf("  transcribe-raw: ASR returned empty text for %d frames\n", len(frames))
+	fmt.Printf("  transcribe-raw: ASR returned empty text for %d frames (%.1fs)\n", len(frames), elapsed.Seconds())
 	return ""
 }
 
@@ -3159,6 +3161,10 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 			st.fwHashes = computeFirmwareHashes(workspace)
 			os.MkdirAll(st.runDir, 0755)
 			st.speechWAV = findSpeechWAV()
+
+			if c := Platform(); c != nil && ANFSTTProvider != "" && ANFProgramID != "" {
+				go c.Prewarm(context.Background(), "transcribe", ANFProgramID, "")
+			}
 
 			fmt.Println("=" + strings.Repeat("=", 59))
 			fmt.Println("System Test (TestNode tree)")
