@@ -192,7 +192,8 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 		}
 	}
 
-	ctx.RunDir = station.SavePipelineReport(runs, ctx, verdict, elapsed)
+	var reportURL string
+	ctx.RunDir, reportURL = station.SavePipelineReport(runs, ctx, verdict, elapsed)
 
 	stationTest := station.SetupResult("station_validate", "PASS",
 		fmt.Sprintf("Station %s (%s) -- %s", station.StationID, station.StationLocation, station.StationOperator), 0)
@@ -223,6 +224,11 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 	mergeTest.Phase = "Teardown"
 	mergeTest.Group = "Teardown > Teardown"
 	p.Results = append(p.Results, mergeTest)
+
+	if reportURL != "" {
+		fmt.Printf("\nRun dir: %s\n", ctx.RunDir)
+		fmt.Printf("Report:  %s\n\n", reportURL)
+	}
 
 	if !allPass {
 		return fmt.Errorf("manufacturing: %d tests failed", totalF)
