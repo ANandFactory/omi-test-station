@@ -1727,8 +1727,11 @@ func (st *NativeSystemTest) instrumentRingSync() ([]byte, uint64, int, error) {
 		return nil, readSeq, pktSize, fmt.Errorf("no pending packets")
 	}
 
-	// Cap read to 20s of audio (1000 packets at 50fps) to avoid syncing
-	// data accumulated during reconnect when audio CCCD is unsubscribed.
+	// 13-byte CMD_RING_READ with count (ble-protocol.md §4a, storage.c:532-539).
+	// Without count (9-byte form), reads ALL pending — but after reconnect the
+	// device keeps writing to ring because audio CCCD is per-connection and not
+	// re-subscribed (ble-protocol.md §3b branch 3: !conn || !is_subscribed →
+	// write_to_storage, transport.c:1810-1813). Cap to 20s (1000 packets at 50fps).
 	maxPackets := uint32(1000)
 	if pending > uint64(maxPackets) {
 		fmt.Printf("  [SYNC] Capping read to %d packets (of %d pending)\n", maxPackets, pending)
@@ -3022,7 +3025,10 @@ async def sync():
                 json.dump(ring_info, f)
             return
 
-        # Ring read — cap to 20s of audio (1000 packets at 50fps)
+        # Ring read — 13-byte CMD_RING_READ with count (ble-protocol.md §4a, storage.c:532-539).
+        # Cap to 20s (1000 pkts at 50fps): after reconnect, audio CCCD is per-connection
+        # and not re-subscribed, so device stays in branch 3 (!is_subscribed ->
+        # write_to_storage, transport.c:1810-1813) accumulating beyond the 10s window.
         max_packets = 1000
         done_event.clear()
         cmd = struct.pack('>BQI', CMD_RING_READ, read_seq, max_packets)
