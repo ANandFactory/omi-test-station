@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"math"
 	"os"
 	"os/exec"
@@ -771,7 +772,7 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	notifyHandler := func(data []byte) {
 		notifTotal++
 		if notifTotal <= 3 || notifTotal%100 == 0 {
-			fmt.Printf("  [audio] notifyHandler #%d: %d bytes\n", notifTotal, len(data))
+			SLog().Debug("audio notify", slog.Int("n", notifTotal), slog.Int("bytes", len(data)))
 		}
 		if len(data) > 3 {
 			opusData := make([]byte, len(data)-3)
@@ -1253,7 +1254,7 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 		}
 		if st.reconnect() {
 			if _, discErr := st.conn.DiscoverServices(); discErr != nil {
-				fmt.Printf("  GATT discovery after reconnect failed: %v\n", discErr)
+				SLog().Debug("GATT discovery after reconnect failed", slog.String("err", discErr.Error()))
 			}
 			featData, err = st.conn.ReadCharacteristic(FeaturesCharUUID)
 		}
@@ -1358,15 +1359,15 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 
 	readSeq := toUint64(preInfo["read_seq"])
 	writeSeq := toUint64(preInfo["write_seq"])
-	fmt.Printf("  Ring state: read=%d write=%d cap=%v\n", readSeq, writeSeq, preInfo["capacity_packets"])
+	SLog().Debug("ring state", slog.Uint64("read", readSeq), slog.Uint64("write", writeSeq), slog.Any("cap", preInfo["capacity_packets"]))
 
 	// Clear ring if it has stale data
 	if writeSeq > readSeq {
-		fmt.Printf("  Ring has %d unread packets, clearing...\n", writeSeq-readSeq)
+		SLog().Debug("ring clearing", slog.Uint64("unread", writeSeq-readSeq))
 		st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingClear})
 		ackStatus := waitACK(5 * time.Second)
 		if ackStatus != 0 && ackStatus != -1 {
-			fmt.Printf("  WARNING: ring clear ACK status=%d\n", ackStatus)
+			SLog().Warn("ring clear ACK unexpected status", slog.Int("status", ackStatus))
 		}
 		time.Sleep(500 * time.Millisecond)
 
@@ -1378,12 +1379,12 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 		if postInfo != nil {
 			postRead := toUint64(postInfo["read_seq"])
 			postWrite := toUint64(postInfo["write_seq"])
-			fmt.Printf("  Ring cleared: read=%d write=%d\n", postRead, postWrite)
+			SLog().Debug("ring cleared", slog.Uint64("read", postRead), slog.Uint64("write", postWrite))
 			readSeq = postRead
 			writeSeq = postWrite
 		}
 	} else {
-		fmt.Println("  Ring already empty")
+		SLog().Debug("ring already empty")
 	}
 
 	st.offlinePreWriteSeq = writeSeq
@@ -1720,8 +1721,7 @@ func (st *NativeSystemTest) instrumentRingSync() ([]byte, uint64, int, error) {
 	writeSeq := toUint64(info["write_seq"])
 	pktSize := int(toUint64(info["packet_size"]))
 	pending := writeSeq - readSeq
-	fmt.Printf("  [SYNC] Ring: read=%d write=%d pending=%d pkt_size=%d\n",
-		readSeq, writeSeq, pending, pktSize)
+	SLog().Debug("sync ring state", slog.Uint64("read", readSeq), slog.Uint64("write", writeSeq), slog.Uint64("pending", pending), slog.Int("pkt_size", pktSize))
 
 	if pending == 0 {
 		return nil, readSeq, pktSize, fmt.Errorf("no pending packets")

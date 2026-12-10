@@ -169,6 +169,8 @@ var GetCapturedLog = sdk.GetCapturedLog
 var InitLogger = sdk.InitLogger
 var SetLogFile = sdk.SetLogFile
 var CloseLogger = sdk.CloseLogger
+var SLog = sdk.Log
+var LogWriter = sdk.LogWriter
 
 // nrf package re-exports — flash, UICR, nrfjprog functions
 var FlashWithInstruments = nrfsdk.FlashWithInstruments
