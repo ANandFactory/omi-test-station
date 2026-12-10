@@ -1727,10 +1727,16 @@ func (st *NativeSystemTest) instrumentRingSync() ([]byte, uint64, int, error) {
 		return nil, readSeq, pktSize, fmt.Errorf("no pending packets")
 	}
 
-	// Start reading
-	cmd := make([]byte, 9)
+	// Cap read to 20s of audio (1000 packets at 50fps) to avoid syncing
+	// data accumulated during reconnect when audio CCCD is unsubscribed.
+	maxPackets := uint32(1000)
+	if pending > uint64(maxPackets) {
+		fmt.Printf("  [SYNC] Capping read to %d packets (of %d pending)\n", maxPackets, pending)
+	}
+	cmd := make([]byte, 13)
 	cmd[0] = CmdRingRead
 	binary.BigEndian.PutUint64(cmd[1:9], readSeq)
+	binary.BigEndian.PutUint32(cmd[9:13], maxPackets)
 	st.conn.WriteCharacteristic(StorageWriteUUID, cmd)
 
 	// Wait for DONE
@@ -3016,11 +3022,13 @@ async def sync():
                 json.dump(ring_info, f)
             return
 
-        # Ring read
+        # Ring read — cap to 20s of audio (1000 packets at 50fps)
+        max_packets = 1000
         done_event.clear()
-        cmd = struct.pack('>BQ', CMD_RING_READ, read_seq)
+        cmd = struct.pack('>BQI', CMD_RING_READ, read_seq, max_packets)
         await client.write_gatt_char(STORAGE_WRITE, cmd)
-        print(f"[bleak-sync] CMD_RING_READ seq={read_seq}", file=sys.stderr)
+        actual = min(pending, max_packets)
+        print(f"[bleak-sync] CMD_RING_READ seq={read_seq} count={actual} (cap={max_packets})", file=sys.stderr)
 
         try:
             await asyncio.wait_for(done_event.wait(), timeout=120)
