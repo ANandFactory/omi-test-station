@@ -2396,14 +2396,14 @@ func (st *NativeSystemTest) testOTADFUUpload() {
 		fmt.Println("  [OTA] Connecting via BLE for SMP...")
 		var conn BLEConnection
 		if st.deviceAddr != "" {
-			conn = otaDirectConnect(ble, st.deviceAddr, 3)
+			conn = otaDirectConnect(ble, st.deviceAddr, 1)
 		} else {
-			conn = otaScanConnect(ble, 3)
+			conn = otaScanConnect(ble, 1)
 		}
 		if conn == nil {
 			st.addResult(TestResult{
 				TestID: "ota_dfu_upload_" + st.otaVersionSuffix, Verdict: "FAIL",
-				Detail: "BLE connect failed after 3 attempts",
+				Detail: "BLE connect failed",
 			})
 			return
 		}
