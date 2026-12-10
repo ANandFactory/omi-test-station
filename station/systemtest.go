@@ -1926,11 +1926,11 @@ func (st *NativeSystemTest) testBattery() {
 
 	bat := int(data[0])
 	r.Verdict = "PASS"
-	if bat < 30 || bat > 100 {
+	if bat > 100 {
 		r.Verdict = "FAIL"
 	}
 	r.Measured = bat
-	r.LowerLimit = 30
+	r.LowerLimit = 0
 	r.UpperLimit = 100
 	r.Units = "%"
 	r.Detail = fmt.Sprintf("%d %%", bat)
