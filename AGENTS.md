@@ -5,6 +5,6 @@
 3. **Git.** Branch → merge → push. No PRs. Delete branch after.
 4. **Test.** `make test` before every commit. `make fmt` to format. `make lint` to check.
 5. **Hardware.** Real board with J-Link required. `make doctor` to verify setup.
-6. **SDK submodules.** `sdk/anf-station-sdk` and `sdk/anandfactory-sdk` are git submodules. `go.mod` uses `replace` directives to point to local paths — edit SDK files and `go build` picks them up instantly. Submodule refs only matter at commit time. For cross-repo features: create matching branch names, commit+push SDK first, then parent. See Makefile header for the full flow.
+6. **SDK submodules.** `sdk/anf-station-sdk` and `sdk/anandfactory-sdk` are git submodules with local `replace` directives — edit SDK files and `make dev` picks them up instantly. Submodule refs only matter at commit time. For cross-repo features: create matching branch names, commit+push SDK first, then parent. See Makefile header for the full flow.
 
 Budget: 6 lines. Need more? Read `docs/` or ask Thinh.
