@@ -1,6 +1,15 @@
 # omi-test-station — Omi CV1 Manufacturing Test Station
 #
-# Workflow:
+# Architecture:
+#   omi-test-station/           Station code — phases, tests, config
+#   sdk/anf-station-sdk/        Station SDK (git submodule, Go replace → local path)
+#   sdk/anandfactory-sdk/       Platform SDK (git submodule, Go replace → local path)
+#
+#   go.mod uses `replace` directives so Go always reads SDK from the local directory.
+#   Edit SDK files, `go build` picks them up immediately — no extra step for dev.
+#   Submodule refs only matter at commit time (git tracks which SDK commit to pin).
+#
+# Dev workflow:
 #
 #   1. Develop locally:
 #      make dev PROGRAM=mfg                         Build + run + report (local)
@@ -10,6 +19,26 @@
 #
 #   3. After verifying the report, publish to manufacturers:
 #      make promote PROGRAM=mfg                     Publish the draft release
+#
+# Cross-repo changes (station + SDK in one feature):
+#
+#   1. Create matching branch in both repos:
+#      cd sdk/anf-station-sdk && git checkout -b feat/X
+#      cd ../.. && git checkout -b feat/X
+#
+#   2. Edit both freely — `go build` uses local files via replace directive.
+#
+#   3. Commit SDK first, push, then commit parent (which pins SDK commit):
+#      cd sdk/anf-station-sdk && git add -A && git commit && git push origin feat/X
+#      cd ../.. && git add sdk/anf-station-sdk station/ && git commit && git push
+#
+#   4. Merge SDK branch first, then parent:
+#      cd sdk/anf-station-sdk && git checkout main && git merge feat/X && git push
+#      cd ../.. && git submodule update --init
+#      git checkout main && git merge feat/X && git push
+#
+#   Note: `git format-patch` from the parent repo does NOT include submodule changes.
+#   SDK-only changes need a separate patch from inside sdk/anf-station-sdk/.
 #
 # Programs: fct, rf, acoustic, slt, system, flash-golden, mfg (full pipeline), mfg-fast (provision+fct+flash-golden)
 #
