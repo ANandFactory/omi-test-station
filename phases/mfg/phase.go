@@ -181,21 +181,6 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 		formatDuration(elapsed))
 
 	station.PrintPhaseSummaryTable(runs)
-	for _, r := range runs {
-		info := r.Phase.Info()
-		rv := "SKIP"
-		if len(r.Phase.TestResults()) > 0 {
-			rv = r.Phase.Verdict()
-		}
-		dur := r.Duration.Seconds()
-		sym, col := "✓", "\033[92m"
-		if rv == "FAIL" {
-			sym, col = "✗", "\033[91m"
-		} else if rv == "SKIP" {
-			sym, col = "—", "\033[93m"
-		}
-		fmt.Printf("  %s%s\033[0m %-20s %-4s  (%.1fs)\n", col, sym, info.Name, rv, dur)
-	}
 	fmt.Println()
 
 	if ctx.Instruments.QRCode != nil {
