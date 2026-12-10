@@ -173,6 +173,9 @@ var SetLogFile = sdk.SetLogFile
 var CloseLogger = sdk.CloseLogger
 var SLog = sdk.Log
 var LogWriter = sdk.LogWriter
+var Emit = sdk.Emit
+var Emitf = sdk.Emitf
+var EmitRaw = sdk.EmitRaw
 
 // nrf package re-exports — flash, UICR, nrfjprog functions
 var FlashWithInstruments = nrfsdk.FlashWithInstruments
