@@ -46,6 +46,10 @@ func (p *mfgPhase) Info() station.PhaseInfo {
 
 func (p *mfgPhase) Run(ctx *station.RunContext) error {
 	p.PhaseCtx.Init(ctx)
+	if ctx.Logger == nil {
+		ctx.Logger = station.InitLogger("")
+		defer station.CloseLogger()
+	}
 	start := time.Now()
 
 	stepNames := make([]string, len(p.steps))
@@ -106,6 +110,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 			Pipeline: true, Verbose: ctx.Verbose,
 			Meta:        station.CopyMeta(ctx.Meta),
 			Instruments: ctx.Instruments,
+			Logger:      ctx.Logger,
 		}
 
 		err := step.Run(sctx)

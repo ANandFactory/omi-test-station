@@ -166,6 +166,9 @@ var EnsureBluetoothOn = sdk.EnsureBluetoothOn
 var StartLogCapture = sdk.StartLogCapture
 var StopLogCapture = sdk.StopLogCapture
 var GetCapturedLog = sdk.GetCapturedLog
+var InitLogger = sdk.InitLogger
+var SetLogFile = sdk.SetLogFile
+var CloseLogger = sdk.CloseLogger
 
 // nrf package re-exports — flash, UICR, nrfjprog functions
 var FlashWithInstruments = nrfsdk.FlashWithInstruments
