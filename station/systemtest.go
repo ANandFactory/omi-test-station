@@ -1067,8 +1067,8 @@ func (st *NativeSystemTest) reportWER(testID, text, prefix string) {
 	}
 	r.Detail = fmt.Sprintf("%.1f %% WER (ref=%dw, hyp=%dw, S=%d I=%d D=%d)%s", wer*100, refWords, hypWords, subs, ins, dels, durationNote)
 	r.Attachments = []Attachment{
-		{Type: "text/plain", Name: "Reference (expected)", Data: refText},
-		{Type: "text/plain", Name: "Hypothesis (transcribed)", Data: text},
+		{Type: "text/plain", Name: "Transcription Comparison", Data: fmt.Sprintf(
+			"REF: %s\nHYP: %s\nWER: %.1f%% (S=%d I=%d D=%d)", refText, text, wer*100, subs, ins, dels)},
 	}
 
 	fmt.Printf("\n  [%s] Transcription Comparison:\n", prefix)
@@ -1122,12 +1122,12 @@ func (st *NativeSystemTest) reportKeywordMatch(testID, text, prefix string) {
 	r.Detail = detail
 	st.addResult(r)
 
-	label := "Transcription Comparison"
+	kwLabel := "Transcription Comparison"
 	if prefix == "offline" {
-		label = "Offline Transcription Comparison"
+		kwLabel = "Offline Transcription Comparison"
 	}
-	compText := fmt.Sprintf("Reference:\n%s\n\nCaptured:\n%s", refText, text)
-	st.attachText(testID, label, compText)
+	compText := fmt.Sprintf("REF: %s\nHYP: %s", refText, text)
+	st.attachText(testID, kwLabel, compText)
 }
 
 // captureOnlineAudioBleak captures BLE audio via bleak/CoreBluetooth directly.
