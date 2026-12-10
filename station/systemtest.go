@@ -1064,7 +1064,13 @@ func (st *NativeSystemTest) reportWER(testID, text, prefix string) {
 	} else {
 		r.Verdict = "FAIL"
 	}
-	r.Detail = fmt.Sprintf("Ref=%dw, Hyp=%dw, S=%d I=%d D=%d%s", refWords, hypWords, subs, ins, dels, durationNote)
+	r.Detail = fmt.Sprintf("%.1f %% WER (ref=%dw, hyp=%dw, S=%d I=%d D=%d)%s", wer*100, refWords, hypWords, subs, ins, dels, durationNote)
+
+	fmt.Printf("\n  [%s] Transcription Comparison:\n", prefix)
+	fmt.Printf("    REF: %s\n", refText)
+	fmt.Printf("    HYP: %s\n", text)
+	fmt.Printf("    WER: %.1f%% (S=%d I=%d D=%d)\n\n", wer*100, subs, ins, dels)
+
 	st.addResult(r)
 }
 
