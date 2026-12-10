@@ -1067,8 +1067,8 @@ func (st *NativeSystemTest) reportWER(testID, text, prefix string) {
 	}
 	r.Detail = fmt.Sprintf("%.1f %% WER (ref=%dw, hyp=%dw, S=%d I=%d D=%d)%s", wer*100, refWords, hypWords, subs, ins, dels, durationNote)
 	r.Attachments = []Attachment{
-		{Type: "text", Name: "ref", Data: refText},
-		{Type: "text", Name: "hyp", Data: text},
+		{Type: "text/plain", Name: "Reference (expected)", Data: refText},
+		{Type: "text/plain", Name: "Hypothesis (transcribed)", Data: text},
 	}
 
 	fmt.Printf("\n  [%s] Transcription Comparison:\n", prefix)
