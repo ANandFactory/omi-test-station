@@ -273,12 +273,16 @@ dev: $(_BUILD)
 # DON'T: reuse a version that already exists — bump or delete the draft first
 # DON'T: run promote before verifying the report from deploy
 #
-# Windows: make deploy PROGRAM=mfg TARGET_OS=windows-amd64
 # macOS:   make deploy PROGRAM=mfg                          (default: darwin-arm64)
-# Manual steps on Windows (deploy-run can't exec darwin binaries):
-#   make _deploy-build PROGRAM=mfg VERSION=v3.0.85 TARGET_OS=windows-amd64
+# Windows: make deploy PROGRAM=mfg TARGET_OS=windows-amd64
+#
+# On Windows the default deploy builds darwin-arm64 which can't run locally.
+# After `make deploy` creates the draft release, build+download+run Windows:
+#   make _deploy-build PROGRAM=mfg VERSION=v3.0.87 TARGET_OS=windows-amd64
 #   make _deploy-download PROGRAM=mfg TARGET_OS=windows-amd64
-#   # then run the .exe from build/downloads/ in a clean dir
+#   # extract build/downloads/mfg-windows-amd64.zip, run the .exe:
+#   #   omi-mfg-hwrev5.0.exe run --output runs
+#   make promote PROGRAM=mfg
 deploy:
 	@test -n "$(PROGRAM)" || { echo "Usage: make deploy PROGRAM=fct"; exit 1; }
 	@pid=$(call program_id,$(PROGRAM)); \
