@@ -265,9 +265,9 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 	}
 
 	var found *BLEDevice
-	for attempt := 0; attempt < 4; attempt++ {
+	for attempt := 0; attempt < 2; attempt++ {
 		if attempt > 0 {
-			fmt.Printf("  Scan retry %d/4...\n", attempt+1)
+			fmt.Printf("  Scan retry %d/2...\n", attempt+1)
 			if !st.isNativeBLE() {
 				disconnectCompanionBLE()
 			}
@@ -371,15 +371,15 @@ func (st *NativeSystemTest) testBLEConnect() {
 
 	var conn BLEConnection
 	var connectErr error
-	for attempt := 1; attempt <= 3; attempt++ {
+	for attempt := 1; attempt <= 1; attempt++ {
 		addr := st.deviceAddr
-		needRescan := attempt > 1
+		needRescan := false
 		if !st.isNativeBLE() && isMacOSBLEUUID(addr) && attempt == 1 {
 			needRescan = true
 		}
 		if needRescan {
 			if attempt > 1 {
-				fmt.Printf("  Connect retry %d/3 (re-scanning)...\n", attempt)
+				fmt.Printf("  Connect retry %d/1 (re-scanning)...\n", attempt)
 			} else {
 				fmt.Println("  Address is macOS UUID — companion scan for Android MAC...")
 			}
