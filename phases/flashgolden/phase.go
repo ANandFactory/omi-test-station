@@ -99,7 +99,6 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 						Run: func(nc *station.PhaseCtx) {
 							fmt.Printf("Flashing golden production firmware...\n")
 							t0 := time.Now()
-							fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
 							var flashErr error
 
 							if st.ctx.Instruments.Programmer != nil {
@@ -129,15 +128,15 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 							if flashErr == nil {
 								nc.AddResult(station.TestResult{
 									TestID: "flash_firmware", Verdict: "PASS",
-									Measured:   fwSizeKB,
-									LowerLimit: 1, UpperLimit: 2048,
-									Comparator: "GELE", Units: "KB", DurationMs: flashDur,
+									Measured:   float64(flashDur) / 1000.0,
+									LowerLimit: 0.1, UpperLimit: 120.0,
+									Comparator: "GELE", Units: "s", DurationMs: flashDur,
 									Detail: fmt.Sprintf("APP+NET flashed and verified (app=%s net=%s)", station.AppHash, station.NetHash),
 								})
 							} else {
 								nc.AddResult(station.TestResult{
 									TestID: "flash_firmware", Verdict: "FAIL",
-									Measured: "failed", Units: "KB", DurationMs: flashDur,
+									Measured: "failed", Units: "s", DurationMs: flashDur,
 									Detail: flashErr.Error(),
 								})
 							}
