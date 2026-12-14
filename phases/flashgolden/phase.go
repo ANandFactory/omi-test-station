@@ -108,9 +108,8 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 									opts.PreserveState = true
 								} else {
 									opts.RecoverDebug = true
-								}
-								if station.BoardRev != "" {
-									opts.PreResetUICR = station.BoardRevUICRWrites(station.BoardRev)
+									preFlashID := station.ReadUICRIdentityViaInstrument(st.ctx.Instruments.Programmer)
+									opts.PreResetUICR = station.UICRIdentityWrites(preFlashID.Serial, station.BoardRev)
 								}
 								flashErr = station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
 							} else {
@@ -238,16 +237,33 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 						ID:   "shipping_gate",
 						Name: "Shipping Gate",
 						Run: func(nc *station.PhaseCtx) {
-							if st.ctx.PipelineSerial == "" {
+							t0 := time.Now()
+							actual := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
+							ms := int(time.Since(t0).Milliseconds())
+							expected := st.ctx.PipelineSerial
+
+							if actual == "" {
 								nc.AddResult(station.TestResult{
-									TestID: "shipping_gate", Verdict: "SKIP", Optional: true,
-									Detail: "Standalone mode — no pipeline serial to verify",
+									TestID: "shipping_gate", Verdict: "FAIL",
+									Measured: "empty", Units: "serial", DurationMs: ms,
+									Detail: "UICR serial empty — device cannot ship without identity",
 								})
 								return
 							}
-							gate := station.VerifyUICRGateViaInstrument(st.ctx.Instruments.Programmer, st.ctx.PipelineSerial)
-							gate.TestID = "shipping_gate"
-							nc.AddResult(gate)
+							if expected != "" && actual != expected {
+								nc.AddResult(station.TestResult{
+									TestID: "shipping_gate", Verdict: "FAIL",
+									Measured: actual, LowerLimit: expected, UpperLimit: expected,
+									Comparator: "EQ", Units: "serial", DurationMs: ms,
+									Detail: fmt.Sprintf("UICR serial mismatch: got %q, expected %q", actual, expected),
+								})
+								return
+							}
+							nc.AddResult(station.TestResult{
+								TestID: "shipping_gate", Verdict: "PASS",
+								Measured: actual, Units: "serial", DurationMs: ms,
+								Detail: "UICR serial present — device identity intact",
+							})
 						},
 					},
 				}},
