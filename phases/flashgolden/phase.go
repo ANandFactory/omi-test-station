@@ -99,7 +99,6 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 						Run: func(nc *station.PhaseCtx) {
 							fmt.Printf("Flashing golden production firmware...\n")
 							t0 := time.Now()
-							fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
 							var flashErr error
 
 							if st.ctx.Instruments.Programmer != nil {
@@ -125,16 +124,16 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 
 							if flashErr == nil {
 								nc.AddResult(station.TestResult{
-									TestID: "flash_firmware", Verdict: "PASS",
-									Measured:   fwSizeKB,
-									LowerLimit: 1, UpperLimit: 2048,
-									Comparator: "GELE", Units: "KB", DurationMs: flashDur,
+									TestID: "flash_golden_fw", Verdict: "PASS",
+									Measured:   float64(flashDur) / 1000.0,
+									LowerLimit: 0.1, UpperLimit: 120.0,
+									Comparator: "GELE", Units: "s", DurationMs: flashDur,
 									Detail: fmt.Sprintf("APP+NET flashed and verified (app=%s net=%s)", station.AppHash, station.NetHash),
 								})
 							} else {
 								nc.AddResult(station.TestResult{
-									TestID: "flash_firmware", Verdict: "FAIL",
-									Measured: "failed", Units: "KB", DurationMs: flashDur,
+									TestID: "flash_golden_fw", Verdict: "FAIL",
+									Measured: "failed", Units: "s", DurationMs: flashDur,
 									Detail: flashErr.Error(),
 								})
 							}
@@ -155,15 +154,15 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 										ms := int(time.Since(t0).Milliseconds())
 										if postFlashSerial != "" {
 											nc.AddResult(station.TestResult{
-												TestID: "uicr_cache", Verdict: "PASS",
+												TestID: "uicr_write", Verdict: "PASS",
 												Measured: postFlashSerial, Units: "serial", DurationMs: ms,
 												Detail: "UICR serial intact after golden flash",
 											})
 										} else {
 											nc.AddResult(station.TestResult{
-												TestID: "uicr_cache", Verdict: "PASS",
+												TestID: "uicr_write", Verdict: "PASS",
 												Measured: "empty", Units: "serial", DurationMs: ms,
-												Detail: "UICR cache empty (identity preserved in platform DB)",
+												Detail: "UICR empty — standalone mode, identity in platform DB",
 											})
 										}
 										return
