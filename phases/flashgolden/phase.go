@@ -105,14 +105,12 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 							if st.ctx.Instruments.Programmer != nil {
 								opts := station.FlashOpts{}
 								if st.ctx.Pipeline {
-									// Pipeline: preserve UICR (serial, board rev, APPROTECT disable from Provision).
-									// ERASE_ALL would wipe UICR, re-enabling APPROTECT on next cold boot.
-									// Flash both cores — this is the shipping safety net.
 									opts.PreserveState = true
-								} else if st.ctx.PreserveState {
-									opts = station.FlashOpts{PreserveState: true}
 								} else {
 									opts.RecoverDebug = true
+								}
+								if station.BoardRev != "" {
+									opts.PreResetUICR = station.BoardRevUICRWrites(station.BoardRev)
 								}
 								flashErr = station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
 							} else {
@@ -207,13 +205,6 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 								ID:   "uicr_board_rev",
 								Name: "UICR Board Rev",
 								Run: func(nc *station.PhaseCtx) {
-									if st.ctx.PipelineSerial == "" {
-										nc.AddResult(station.TestResult{
-											TestID: "uicr_board_rev", Verdict: "SKIP", Optional: true,
-											Detail: "Standalone mode — no board rev to restore",
-										})
-										return
-									}
 									if station.BoardRev == "" {
 										nc.AddResult(station.TestResult{
 											TestID: "uicr_board_rev", Verdict: "SKIP", Optional: true,
@@ -221,19 +212,23 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 										})
 										return
 									}
-									fmt.Printf("  Restoring UICR board rev: %s\n", station.BoardRev)
-									if err := station.WriteUICRBoardRevViaInstrument(st.ctx.Instruments.Programmer, station.BoardRev); err != nil {
+									t0 := time.Now()
+									readback := station.ReadUICRBoardRevViaInstrument(st.ctx.Instruments.Programmer)
+									ms := int(time.Since(t0).Milliseconds())
+									if readback == station.BoardRev {
+										nc.AddResult(station.TestResult{
+											TestID: "uicr_board_rev", Verdict: "PASS",
+											Measured: readback, Units: "rev", DurationMs: ms,
+											Detail: "UICR board revision verified",
+										})
+									} else {
 										nc.AddResult(station.TestResult{
 											TestID: "uicr_board_rev", Verdict: "FAIL",
-											Detail: fmt.Sprintf("UICR board_rev write failed: %v", err),
+											Measured: readback, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+											Comparator: "EQ", Units: "rev", DurationMs: ms,
+											Detail: fmt.Sprintf("expected %q, got %q (written pre-reset)", station.BoardRev, readback),
 										})
-										return
 									}
-									nc.AddResult(station.TestResult{
-										TestID: "uicr_board_rev", Verdict: "PASS",
-										Measured: station.BoardRev, Units: "rev",
-										Detail: "UICR board revision restored",
-									})
 								},
 							},
 						},

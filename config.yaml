@@ -65,7 +65,7 @@ programs:
   flash-golden:
     id: "c5d1347c-f0b6-45db-aa51-3073c2a6b82e"
     name: "Flash Golden"
-    version: "3.0.8"
+    version: "3.0.9"
   mfg:
     id: "2dfa1489-56c3-4b68-a0d1-a3874287bac5"
     name: "Manufacturing"

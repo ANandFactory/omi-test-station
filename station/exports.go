@@ -200,6 +200,22 @@ var ReadUICRBoardRevViaInstrument = nrfsdk.ReadUICRBoardRevViaInstrument
 var WriteUICRSerialViaInstrument = nrfsdk.WriteUICRSerialViaInstrument
 var WriteUICRBoardRevViaInstrument = nrfsdk.WriteUICRBoardRevViaInstrument
 var HasUICRCacheViaInstrument = nrfsdk.HasUICRCacheViaInstrument
+
+func BoardRevUICRWrites(boardRev string) map[uint32]uint32 {
+	writes := map[uint32]uint32{
+		0x00FF8200: 0x4F4D4931, // "OMI1" magic
+		0x00FF8220: uint32(len(boardRev)),
+	}
+	data := []byte(boardRev)
+	for len(data)%4 != 0 {
+		data = append(data, 0)
+	}
+	for i := 0; i < len(data); i += 4 {
+		val := uint32(data[i]) | uint32(data[i+1])<<8 | uint32(data[i+2])<<16 | uint32(data[i+3])<<24
+		writes[uint32(0x00FF8224+i)] = val
+	}
+	return writes
+}
 var VerifyUICRGateViaInstrument = nrfsdk.VerifyUICRGateViaInstrument
 var NewSMPClient = nrfsdk.NewSMPClient
 
