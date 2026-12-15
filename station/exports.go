@@ -245,6 +245,7 @@ func UICRIdentityWrites(serial, boardRev string) map[uint32]uint32 {
 	}
 	return writes
 }
+
 var VerifyUICRGateViaInstrument = nrfsdk.VerifyUICRGateViaInstrument
 var NewSMPClient = nrfsdk.NewSMPClient
 
