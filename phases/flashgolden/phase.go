@@ -112,9 +112,10 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 								fr, ferr := station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
 								if fr != nil && (fr.RecoverApp || fr.RecoverNet) {
 									nc.AddResult(station.TestResult{
-										TestID: "recover_debug", Verdict: "PASS",
+										TestID: "recover", Verdict: "PASS",
 										Measured: fr.RecoverMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 										DurationMs: fr.RecoverMs, Detail: fr.RecoverDetail,
+										StartMs: fr.RecoverStartMs, EndMs: fr.RecoverEndMs,
 									})
 								}
 								flashErr = ferr

@@ -2367,9 +2367,10 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 	fr, err := st.programmer.Flash(images, opts)
 	if fr != nil && (fr.RecoverApp || fr.RecoverNet) {
 		st.addResult(TestResult{
-			TestID: "recover_debug", Verdict: "PASS",
+			TestID: "recover", Verdict: "PASS",
 			Measured: fr.RecoverMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 			DurationMs: fr.RecoverMs, Detail: fr.RecoverDetail,
+			StartMs: fr.RecoverStartMs, EndMs: fr.RecoverEndMs,
 		})
 	}
 	if err != nil {
