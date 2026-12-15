@@ -13,6 +13,7 @@
 #
 #   1. Develop locally:
 #      make dev PROGRAM=mfg                         Build + run + report (local)
+#      make dev PROGRAM=mfg BOARD_REV=5.1            Build for HW rev 5.1
 #
 #   2. Test via platform (release stays draft — manufacturers can't see it):
 #      make deploy PROGRAM=mfg                      Push → build → test → report
@@ -47,7 +48,9 @@
 
 SHELL := bash
 
-CONFIG_FILE  := $(firstword $(wildcard config.yaml) config.yaml.example)
+BOARD_REV    ?= 5.1
+STATION_FILE := $(firstword $(wildcard config.yaml) config.yaml.example)
+CONFIG_FILE  := config.hw$(BOARD_REV).yaml
 GOMOD        := omi-test-station
 BUILDDIR     := build
 OUTPUT_PATH  ?= $(ANF_OUTPUT_PATH)
@@ -56,7 +59,9 @@ GOARCH       ?=
 
 # Load per-program platform env vars for local dev (optional — contains tokens, gitignored)
 # Generate with: make dev-env PROGRAM=mfg → .local.mfg.env
--include .local.$(PROGRAM).env
+#            or: make dev-env PROGRAM=mfg BOARD_REV=5.1 → .local.mfg.hw5.1.env
+ENV_SUFFIX   := $(if $(BOARD_REV),.hw$(BOARD_REV),)
+-include .local.$(PROGRAM)$(ENV_SUFFIX).env
 
 # GoCV/OpenCV support (board detection, camera alignment)
 # Set GOCV=1 to build with OpenCV support: make dev PROGRAM=fct GOCV=1
@@ -100,10 +105,12 @@ program_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONF
 # Read program name: $(call program_name,<program>)
 program_name = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('programs',{}).get('$(1)',{}).get('name',''))" 2>/dev/null)
 
-# Read station config: $(call station_cfg,<field>)
-station_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('$(1)',''))" 2>/dev/null)
-# Read instruments config: $(call instrument_cfg,<field>)
-instrument_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('instruments',{}).get('$(1)',''))" 2>/dev/null)
+# Read station config: $(call station_cfg,<field>) — from STATION_FILE (per-station, gitignored)
+station_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(STATION_FILE)')).get('station',{}).get('$(1)',''))" 2>/dev/null)
+# Read revision config: $(call revision_cfg,<field>) — from CONFIG_FILE (per-revision, tracked)
+revision_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('$(1)',''))" 2>/dev/null)
+# Read instruments config: $(call instrument_cfg,<field>) — from STATION_FILE
+instrument_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(STATION_FILE)')).get('instruments',{}).get('$(1)',''))" 2>/dev/null)
 
 # Station identity — injected at build time via -ldflags
 # Defaults enable zero-friction local dev: `make dev PROGRAM=fct` just works.
@@ -114,7 +121,7 @@ STATION_LOCATION ?= $(or $(ANF_STATION_LOCATION),$(call station_cfg,location))
 STATION_LOCATION := $(or $(STATION_LOCATION),local)
 STATION_OPERATOR ?= $(or $(ANF_STATION_OPERATOR),$(call station_cfg,operator))
 STATION_OPERATOR := $(or $(STATION_OPERATOR),dev)
-BOARD_REV        ?= $(call station_cfg,board_revision)
+BOARD_REV        := $(or $(BOARD_REV),$(call station_cfg,board_revision))
 HWREV_SUFFIX     := $(if $(BOARD_REV),-hwrev$(BOARD_REV),)
 BUILD_MODE       ?=
 ANF_BASE_URL           ?=
@@ -122,16 +129,16 @@ ANF_UPLOAD_URL         ?=
 ANF_TOKEN              ?=
 ANF_PUBLIC_KEY         ?=
 ANF_BUILD_TIME         ?=
-ANF_PRODUCT_ID         := $(or $(ANF_PRODUCT_ID),$(call station_cfg,product_id))
+ANF_PRODUCT_ID         := $(or $(ANF_PRODUCT_ID),$(call revision_cfg,product_id))
 ANF_PRODUCT_NAME       ?=
-ANF_REVISION_ID        := $(or $(ANF_REVISION_ID),$(call station_cfg,revision_id))
+ANF_REVISION_ID        := $(or $(ANF_REVISION_ID),$(call revision_cfg,revision_id))
 ANF_REVISION_NAME      ?=
 ANF_PROGRAM_ID         ?=
 ANF_PROGRAM_NAME       ?=
 ANF_PROGRAM_VERSION    ?=
 ANF_PROGRAM_RELEASE_ID ?=
-ANF_STT_PROVIDER    ?= $(call station_cfg,stt_service_id)
-ANF_VISION_PROVIDER ?= $(call station_cfg,vision_service_id)
+ANF_STT_PROVIDER    ?= $(or $(call revision_cfg,stt_service_id),$(call station_cfg,stt_service_id))
+ANF_VISION_PROVIDER ?= $(or $(call revision_cfg,vision_service_id),$(call station_cfg,vision_service_id))
 ANF_STATION_UUID    ?= $(or $(ANF_STATION_ID),$(call station_cfg,id))
 
 # Platform mode: fail fast if required vars are missing
@@ -193,16 +200,19 @@ help:
 	@echo ""
 	@echo "  make dev PROGRAM=fct                           Build + run + report (local)"
 	@echo "  make dev PROGRAM=fct NO_FLASH=1                Re-run without flashing"
+	@echo "  make dev PROGRAM=mfg BOARD_REV=5.1              Build for HW rev 5.1"
 	@echo "  make deploy PROGRAM=fct                        Push → build → test (draft)"
 	@echo "  make promote PROGRAM=fct                       Publish draft to manufacturers"
 	@echo ""
 	@echo "  Programs: provision, fct, rf, acoustic, slt, system, flash-golden,"
 	@echo "            mfg, mfg-fast, power-profile"
+	@echo "  BOARD_REV: 5.1 → reads config.hw5.1.yaml, loads .local.<prog>.hw5.1.env"
 	@echo ""
 	@echo "─── Diagnostics ───"
 	@echo ""
 	@echo "  make doctor                                  Check Go, Python, J-Link, UART"
 	@echo "  make dev-env PROGRAM=mfg                       Pull platform env for local dev"
+	@echo "  make dev-env PROGRAM=mfg BOARD_REV=5.1          Pull env for HW rev 5.1"
 	@echo "  make status PROGRAM=fct                        Show latest platform release"
 	@echo "  make report-preview                          Preview report from latest run"
 	@echo ""
@@ -344,20 +354,21 @@ promote:
 #
 #  Usage:
 #    make dev-env PROGRAM=mfg                       Pull for HAL station (default)
+#    make dev-env PROGRAM=mfg BOARD_REV=5.1          Pull for HW rev 5.1
 #    make dev-env PROGRAM=mfg STATION=12321560-...  Pull for Gettop station
 #
-#  Creates .local.<program>.env — `make dev PROGRAM=<program>` auto-loads it.
+#  Creates .local.<program>[.hw<rev>].env — `make dev PROGRAM=<program>` auto-loads it.
 #  Each program gets its own file (different program IDs/versions).
 
 DEV_ENV_STATION ?= $(ANF_STATION_UUID)
 
 dev-env:
-	@test -n "$(PROGRAM)" || { echo "Usage: make dev-env PROGRAM=mfg"; exit 1; }
+	@test -n "$(PROGRAM)" || { echo "Usage: make dev-env PROGRAM=mfg [BOARD_REV=5.1]"; exit 1; }
 	@PID="$(call program_id,$(PROGRAM))"; \
 	PNAME="$(call program_name,$(PROGRAM))"; \
-	test -n "$$PID" || { echo "ERROR: PROGRAM=$(PROGRAM) not in config.yaml programs"; exit 1; }; \
-	ENVFILE=.local.$(PROGRAM).env; \
-	echo "=== Pulling dev env for $(PROGRAM) ($$PNAME) ==="; \
+	test -n "$$PID" || { echo "ERROR: PROGRAM=$(PROGRAM) not in $(CONFIG_FILE) programs"; exit 1; }; \
+	ENVFILE=.local.$(PROGRAM)$(ENV_SUFFIX).env; \
+	echo "=== Pulling dev env for $(PROGRAM) ($$PNAME) [config: $(CONFIG_FILE)] ==="; \
 	$(ANF_CLI) stations dev-env "$(DEV_ENV_STATION)" --program "$$PID" > .local.env.tmp 2>&1; \
 	rc=$$?; \
 	if [ $$rc -ne 0 ]; then \
@@ -365,14 +376,14 @@ dev-env:
 		rm -f .local.env.tmp; \
 		exit 1; \
 	fi; \
-	echo "# Generated by: make dev-env PROGRAM=$(PROGRAM)" > $$ENVFILE; \
-	echo "# Station: $(DEV_ENV_STATION)  Program: $$PNAME" >> $$ENVFILE; \
+	echo "# Generated by: make dev-env PROGRAM=$(PROGRAM) BOARD_REV=$(BOARD_REV)" > $$ENVFILE; \
+	echo "# Station: $(DEV_ENV_STATION)  Program: $$PNAME  Config: $(CONFIG_FILE)" >> $$ENVFILE; \
 	echo "# $(shell date -u +%Y-%m-%dT%H:%M:%SZ)" >> $$ENVFILE; \
 	grep -E '^(BUILD_MODE|ANF_[A-Z_]*)=' .local.env.tmp >> $$ENVFILE; \
 	rm -f .local.env.tmp; \
 	VARS=$$(grep -c '=' $$ENVFILE); \
 	echo "  Saved $$VARS vars to $$ENVFILE"; \
-	echo "  Now: make dev PROGRAM=$(PROGRAM) → platform-mode binary"
+	echo "  Now: make dev PROGRAM=$(PROGRAM) $(if $(BOARD_REV),BOARD_REV=$(BOARD_REV) ,)→ platform-mode binary"
 
 # ============================================================================
 #  Status — show latest release for a program on the platform

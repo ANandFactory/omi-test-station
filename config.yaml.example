@@ -1,15 +1,14 @@
-# omi-test-station — unified configuration
+# omi-test-station — per-station configuration (gitignored)
 #
 # Copy this file to config.yaml and edit for your station:
 #   cp config.yaml.example config.yaml
 #
-# One file for everything: station identity, instruments, calibration,
-# run options, platform config, and build versions.
+# Station identity, instruments, calibration, run options.
+# Revision-specific config (programs, versions) lives in config.hw<rev>.yaml (tracked).
 #
 # Priority (lowest to highest): ldflags < config.yaml < env vars < CLI flags
 #
-# Makefile reads this at build time for phase versions and program IDs.
-# Viper loads this at runtime for everything else.
+# Viper loads this at runtime for station identity and instruments.
 
 # --- Station identity ---
 # Burned into the binary at build time. Override per-build:

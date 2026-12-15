@@ -1,0 +1,57 @@
+# omi-test-station — HW Rev 5.0 configuration (tracked)
+#
+# This file is revision-specific and tracked in git.
+# Per-station identity (operator, token) lives in config.yaml (gitignored).
+#
+# Usage:
+#   make dev PROGRAM=mfg BOARD_REV=5.0
+#   make dev-env PROGRAM=mfg BOARD_REV=5.0
+
+# --- Station defaults for Rev 5.0 ---
+station:
+  board_revision: "5.0"
+  product_id: "a503ef31-8b58-4b47-a693-8e2075728b71"
+  revision_id: "ab97a79f-52ad-43d6-a115-ba89e9a53835"
+
+# --- Programs for Rev 5.0 ---
+programs:
+  provision:
+    id: "f7dc6a58-d754-4699-9890-207fd65735f5"
+    name: "Provision"
+    version: "3.0.41"
+  fct:
+    id: "8b2b4615-a514-49a0-9913-8035af1ce623"
+    name: "FCT"
+    version: "3.0.41"
+  rf:
+    id: "e096e63c-ee86-421d-a8f1-7894396ac479"
+    name: "RF"
+    version: "3.0.7"
+  acoustic:
+    id: "0ca194b4-1d47-411f-a5ca-4354df503cb4"
+    name: "Acoustic"
+    version: "3.0.7"
+  slt:
+    id: "63e1d035-55a8-4f94-b9f7-5a2b85c6450c"
+    name: "SLT"
+    version: "3.0.7"
+  system:
+    id: "e0da1973-c3e2-412f-8d00-8c5d3223d0d9"
+    name: "System"
+    version: "3.0.45"
+  flash-golden:
+    id: "c5d1347c-f0b6-45db-aa51-3073c2a6b82e"
+    name: "Flash Golden"
+    version: "3.0.15"
+  mfg:
+    id: "2dfa1489-56c3-4b68-a0d1-a3874287bac5"
+    name: "Manufacturing"
+    version: "3.0.89"
+  mfg-fast:
+    id: "675544d7-05d2-4b1d-9594-1039bd393930"
+    name: "Manufacturing Fast"
+    version: "3.0.6"
+  power-profile:
+    id: "5ec9911e-2d0c-45c3-a64d-1900635bc9bd"
+    name: "Power Profile"
+    version: "3.0.17"

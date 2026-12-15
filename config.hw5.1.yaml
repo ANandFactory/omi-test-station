@@ -1,0 +1,27 @@
+# omi-test-station — HW Rev 5.1 configuration (tracked)
+#
+# This file is revision-specific and tracked in git.
+# Per-station identity (operator, token) lives in config.yaml (gitignored).
+#
+# Usage:
+#   make dev PROGRAM=mfg BOARD_REV=5.1
+#   make dev-env PROGRAM=mfg BOARD_REV=5.1
+#   make deploy PROGRAM=mfg BOARD_REV=5.1
+
+# --- Station defaults for Rev 5.1 ---
+station:
+  board_revision: "5.1"
+  product_id: "a503ef31-8b58-4b47-a693-8e2075728b71"
+  revision_id: "16626ed4-b507-454d-a262-a19964833c1e"
+
+# --- Programs for Rev 5.1 ---
+programs:
+  mfg:
+    id: "5f844699-0758-454f-885c-5c63f6afd21b"
+    name: "Manufacturing HW5.1"
+    version: "3.1.0"
+
+# --- Build versions ---
+build:
+  phases:
+    mfg: "3.1.0"
