@@ -1,6 +1,7 @@
 package flashgolden
 
 import (
+	"crypto/sha256"
 	_ "embed"
 	"fmt"
 	"time"
@@ -279,6 +280,13 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) error {
 		}
 	}
 	station.SetFirmware(info.AppHex(), info.NetHex())
+	if station.AppHash == "" && len(info.AppHex()) > 0 {
+		station.AppHash = fmt.Sprintf("%x", sha256.Sum256(info.AppHex()))
+	}
+	if station.NetHash == "" && len(info.NetHex()) > 0 {
+		station.NetHash = fmt.Sprintf("%x", sha256.Sum256(info.NetHex()))
+	}
+	station.SyncBuildVarsToSDK()
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
 		return fmt.Errorf("create run dir: %w", err)
