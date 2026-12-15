@@ -96,8 +96,10 @@ func (st *rfState) buildTree() *station.TestNode {
 				ID:   "flash",
 				Name: "Flash",
 				Run: func(nc *station.PhaseCtx) {
-					r, err := st.ctx.Flash(st.info.FirmwareImages)
-					nc.AddResult(r)
+					results, err := st.ctx.Flash(st.info.FirmwareImages)
+					for _, r := range results {
+						nc.AddResult(r)
+					}
 					if err != nil {
 						return
 					}

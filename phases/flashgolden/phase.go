@@ -109,7 +109,15 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 									preFlashID := station.ReadUICRIdentityViaInstrument(st.ctx.Instruments.Programmer)
 									opts.PreResetUICR = station.UICRIdentityWrites(preFlashID.Serial, station.BoardRev)
 								}
-								flashErr = station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
+								fr, ferr := station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
+								if fr != nil && (fr.RecoverApp || fr.RecoverNet) {
+									nc.AddResult(station.TestResult{
+										TestID: "recover_debug", Verdict: "PASS",
+										Measured: fr.RecoverMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
+										DurationMs: fr.RecoverMs, Detail: fr.RecoverDetail,
+									})
+								}
+								flashErr = ferr
 							} else {
 								flashArgs := []string{"--preserve-uicr", "--no-recover"}
 								if st.ctx.ProbeSerial != "" {

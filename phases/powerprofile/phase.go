@@ -268,10 +268,12 @@ func flashNode(st *ppState) *station.TestNode {
 				})
 				return
 			}
-			r, _ := st.ctx.Flash(map[string][]byte{"app": appHex, "net": netHex})
-			r.Group = "Setup"
-			r.DurationMs = int(time.Since(t0).Milliseconds())
-			nc.AddResult(r)
+			results, _ := st.ctx.Flash(map[string][]byte{"app": appHex, "net": netHex})
+			for _, r := range results {
+				r.Group = "Setup"
+				r.DurationMs = int(time.Since(t0).Milliseconds())
+				nc.AddResult(r)
+			}
 		},
 	}
 }

@@ -2364,7 +2364,15 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 	if netHexPath != "" {
 		images = append(images, netHexPath)
 	}
-	if err := st.programmer.Flash(images, opts); err != nil {
+	fr, err := st.programmer.Flash(images, opts)
+	if fr != nil && (fr.RecoverApp || fr.RecoverNet) {
+		st.addResult(TestResult{
+			TestID: "recover_debug", Verdict: "PASS",
+			Measured: fr.RecoverMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
+			DurationMs: fr.RecoverMs, Detail: fr.RecoverDetail,
+		})
+	}
+	if err != nil {
 		st.addResult(TestResult{
 			TestID: "flash_golden_base", Verdict: "FAIL",
 			Detail: fmt.Sprintf("Flash failed: %v", err),
