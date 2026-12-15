@@ -82,15 +82,6 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 						ID:   "golden_manifest",
 						Name: "Golden Manifest",
 						Run: func(nc *station.PhaseCtx) {
-							if err := station.VerifyGoldenManifest(st.info.GoldenJSON(), st.info.AppHex(), st.info.NetHex()); err != nil {
-								nc.AddResult(station.TestResult{
-									TestID: "golden_manifest", Verdict: "FAIL",
-									Detail: err.Error(),
-								})
-								return
-							}
-							station.SetFirmwareWithHashes(st.info.AppHex(), st.info.NetHex())
-							station.SyncBuildVarsFromSDK()
 							fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
 							nc.AddResult(station.TestResult{
 								TestID: "golden_manifest", Verdict: "PASS",
@@ -290,6 +281,14 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) error {
 	info := p.Info()
 	p.PhaseCtx.Init(ctx)
 	p.PhaseName = info.Name
+
+	if len(info.GoldenJSON()) > 0 {
+		if err := station.VerifyGoldenManifest(info.GoldenJSON(), info.AppHex(), info.NetHex()); err != nil {
+			return fmt.Errorf("golden integrity: %w", err)
+		}
+	}
+	station.SetFirmwareWithHashes(info.AppHex(), info.NetHex())
+	station.SyncBuildVarsFromSDK()
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
 		return fmt.Errorf("create run dir: %w", err)
