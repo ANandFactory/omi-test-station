@@ -107,6 +107,7 @@ var DetectAllInstruments = sdk.DetectAllInstruments
 var PrintDetectedInstruments = sdk.PrintDetectedInstruments
 var AutoDetectUART = sdk.AutoDetectUART
 var VerifyEmbeddedAssets = sdk.VerifyEmbeddedAssets
+var VerifyGoldenManifest = sdk.VerifyGoldenManifest
 var EffectiveBaseURL = sdk.EffectiveBaseURL
 var GetBuildManifest = sdk.GetBuildManifest
 var AppHex = sdk.AppHex
