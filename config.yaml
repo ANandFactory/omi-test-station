@@ -61,15 +61,15 @@ programs:
   system:
     id: "e0da1973-c3e2-412f-8d00-8c5d3223d0d9"
     name: "System"
-    version: "3.0.44"
+    version: "3.0.45"
   flash-golden:
     id: "c5d1347c-f0b6-45db-aa51-3073c2a6b82e"
     name: "Flash Golden"
-    version: "3.0.14"
+    version: "3.0.15"
   mfg:
     id: "2dfa1489-56c3-4b68-a0d1-a3874287bac5"
     name: "Manufacturing"
-    version: "3.0.88"
+    version: "3.0.89"
   mfg-fast:
     id: "675544d7-05d2-4b1d-9594-1039bd393930"
     name: "Manufacturing Fast"
