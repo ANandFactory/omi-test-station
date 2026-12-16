@@ -673,11 +673,19 @@ embed-system-firmware:
 # ============================================================================
 #  Golden Firmware Management
 # ============================================================================
-#   make promote-golden VERSION=3.0.24
-#   Promotes golden firmware to ALL embed locations:
+#   Source of truth: firmware/golden-base/vVERSION/
+#
+#   HOW TO BUILD:
+#     Golden hex comes from Gettop (factory). They deliver:
+#       Omi_CV1_vX.Y.Z_blA.B.C_APP.hex  → rename to merged.hex
+#       Omi_CV1_vX.Y.Z_blA.B.C_NET.hex  → rename to merged_CPUNET.hex
+#     Place in firmware/golden-base/vVERSION/ with a golden.json manifest.
+#
+#   HOW TO PROMOTE:
+#     make promote-golden VERSION=3.0.24
+#   Copies to ALL embed locations:
 #     1. phases/flashgolden/embed/          (Flash Golden phase — production flash)
 #     2. phases/system/embed/firmware/golden-base/vVERSION/  (System Test — OTA baseline)
-#   Source of truth: firmware/golden-base/vVERSION/
 
 GOLDEN_EMBED     := phases/flashgolden/embed
 GOLDEN_JSON      := $(GOLDEN_EMBED)/golden.json
@@ -728,9 +736,18 @@ update-golden-fw: promote-golden
 # ----------------------------------------------------------------------------
 #  Mock DFU Management
 # ----------------------------------------------------------------------------
-#   make promote-mock VERSION=3.0.999
-#   Copies mock DFU from firmware/mock/vVERSION/ into system test embed.
 #   Source of truth: firmware/mock/vVERSION/
+#
+#   HOW TO BUILD:
+#     From omi-cv1-firmware repo (ssh://vps/home/claude/git/omi-cv1-firmware.git):
+#       make firmware-build-ota-mock
+#     Uses env/ota-mock.conf overlay (strips audio/SD/sensors for small DFU).
+#     Output: dfu_application.zip + hex files.
+#     Place in firmware/mock/vVERSION/ with a SOURCE.md noting the build.
+#
+#   HOW TO PROMOTE:
+#     make promote-mock VERSION=3.0.999
+#   Copies mock DFU from firmware/mock/vVERSION/ into system test embed.
 
 SYSTEM_MOCK := phases/system/embed/firmware/mock
 
