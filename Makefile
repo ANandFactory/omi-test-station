@@ -676,8 +676,9 @@ embed-system-firmware:
 #   Copies hex files from firmware/golden-base/vVERSION/ into flash-golden embed/,
 #   updates golden.json manifest with hashes.
 
-GOLDEN_EMBED := phases/flashgolden/embed
-GOLDEN_JSON  := $(GOLDEN_EMBED)/golden.json
+GOLDEN_EMBED  := phases/flashgolden/embed
+GOLDEN_JSON   := $(GOLDEN_EMBED)/golden.json
+SYSTEM_GOLDEN := phases/system/embed/firmware/golden-base
 
 update-golden-fw:
 	@test -n "$(VERSION)" || { echo "Usage: make update-golden-fw VERSION=3.0.18"; exit 1; }
@@ -707,7 +708,14 @@ update-golden-fw:
 	echo "  APP sha256: $$_ah"; \
 	echo "  NET sha256: $$_nh"; \
 	echo "  Updated: $(GOLDEN_JSON)"; \
-	echo "=== Golden firmware updated to v$(VERSION) ==="
+	echo ""; \
+	echo "  Syncing to system test golden-base..."; \
+	mkdir -p "$(SYSTEM_GOLDEN)/v$(VERSION)"; \
+	cp "$$_app" "$(SYSTEM_GOLDEN)/v$(VERSION)/merged.hex"; \
+	cp "$$_net" "$(SYSTEM_GOLDEN)/v$(VERSION)/merged_CPUNET.hex"; \
+	cp "$(GOLDEN_JSON)" "$(SYSTEM_GOLDEN)/v$(VERSION)/golden.json"; \
+	echo "  $(SYSTEM_GOLDEN)/v$(VERSION)/ updated"; \
+	echo "=== Golden firmware v$(VERSION) synced to ALL embed locations ==="
 
 # Verify golden firmware is identical across both embed locations.
 # Fails the build if flash-golden and system-test golden hex files don't match.

@@ -1,15 +1,15 @@
 {
-  "firmware_version": "3.0.24+bl3.0.19",
-  "source": "gettop/Omi CV1 Manufacturing Programing 20261211",
+  "firmware_version": "3.0.24",
+  "source": "firmware/golden-base/v3.0.24",
   "app_hex": {
     "file": "merged.hex",
-    "source_name": "Omi_CV1_v3.0.24_bl3.0.19_APP.hex",
+    "source_name": "merged.hex",
     "sha256": "d7041ee3c0d5f18d4af88431869687f96d34083e12190338bf6f6d52f6b63ec6"
   },
   "net_hex": {
     "file": "merged_CPUNET.hex",
-    "source_name": "Omi_CV1_v3.0.24_bl3.0.19_NET.hex",
+    "source_name": "merged_CPUNET.hex",
     "sha256": "863bf6711668d42f1cd40bd83b964f5b856a14a04bd9790a5b034baba7549c89"
   },
-  "updated_at": "2026-12-15"
+  "updated_at": "2026-12-16"
 }
