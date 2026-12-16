@@ -50,7 +50,7 @@ SHELL := bash
 
 BOARD_REV    ?= 5.1
 ROOT_CONFIG  := $(firstword $(wildcard config.yaml) config.yaml.example)
-REV_CONFIG   := revisions/hw$(BOARD_REV)/config.yaml
+REV_CONFIG   := $(firstword $(wildcard revisions/hw$(BOARD_REV)/config.yaml) revisions/hw$(BOARD_REV)/config.yaml.example)
 GOMOD        := omi-test-station
 BUILDDIR     := build
 OUTPUT_PATH  ?= $(ANF_OUTPUT_PATH)

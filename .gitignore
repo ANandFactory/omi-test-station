@@ -40,9 +40,8 @@ firmware/*.zip
 *.log
 
 # Station config (per-station, not tracked — copy from config.yaml.example)
-# Only root config.yaml is gitignored; revisions/hw*/config.yaml are tracked.
-/config.yaml
-/config.toml
+config.yaml
+config.toml
 .config/
 
 # Platform env vars for local dev (contains tokens)
