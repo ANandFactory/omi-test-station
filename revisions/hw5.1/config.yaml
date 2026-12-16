@@ -1,0 +1,13 @@
+# HW Rev 5.1 — revision config overlay (tracked)
+# Merged on top of root config.yaml at runtime by Viper.
+
+station:
+  board_revision: "5.1"
+  product_id: "a503ef31-8b58-4b47-a693-8e2075728b71"
+  revision_id: "16626ed4-b507-454d-a262-a19964833c1e"
+
+programs:
+  mfg:
+    id: "5f844699-0758-454f-885c-5c63f6afd21b"
+    name: "Manufacturing HW5.1"
+    version: "3.1.0"

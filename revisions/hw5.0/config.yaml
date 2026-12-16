@@ -1,19 +1,11 @@
-# omi-test-station — HW Rev 5.0 configuration (tracked)
-#
-# This file is revision-specific and tracked in git.
-# Per-station identity (operator, token) lives in config.yaml (gitignored).
-#
-# Usage:
-#   make dev PROGRAM=mfg BOARD_REV=5.0
-#   make dev-env PROGRAM=mfg BOARD_REV=5.0
+# HW Rev 5.0 — revision config overlay (tracked)
+# Merged on top of root config.yaml at runtime by Viper.
 
-# --- Station defaults for Rev 5.0 ---
 station:
   board_revision: "5.0"
   product_id: "a503ef31-8b58-4b47-a693-8e2075728b71"
   revision_id: "ab97a79f-52ad-43d6-a115-ba89e9a53835"
 
-# --- Programs for Rev 5.0 ---
 programs:
   provision:
     id: "f7dc6a58-d754-4699-9890-207fd65735f5"

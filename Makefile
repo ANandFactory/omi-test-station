@@ -49,8 +49,8 @@
 SHELL := bash
 
 BOARD_REV    ?= 5.1
-STATION_FILE := $(firstword $(wildcard config.yaml) config.yaml.example)
-CONFIG_FILE  := config.hw$(BOARD_REV).yaml
+ROOT_CONFIG  := $(firstword $(wildcard config.yaml) config.yaml.example)
+REV_CONFIG   := revisions/hw$(BOARD_REV)/config.yaml
 GOMOD        := omi-test-station
 BUILDDIR     := build
 OUTPUT_PATH  ?= $(ANF_OUTPUT_PATH)
@@ -92,25 +92,24 @@ ifeq ($(CGO_ENABLED),)
   endif
 endif
 
-# Read per-program version: $(call program_ver,<program>)
-program_ver = $(shell python3 -c "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('programs',{}).get('$(1)',{}).get('version','dev'))" 2>/dev/null || echo "dev")
+# Merged config reader: root config.yaml + revisions/hw<rev>/config.yaml overlay.
+# Revision fields override root. Same merge Viper does at runtime.
+_merge = import yaml,os;m=lambda a,b:{**a,**{k:m(a.get(k,{}),v)if isinstance(v,dict)and isinstance(a.get(k),dict)else v for k,v in b.items()}};r=yaml.safe_load(open('$(ROOT_CONFIG)'))if os.path.exists('$(ROOT_CONFIG)')else{};v=yaml.safe_load(open('$(REV_CONFIG)'))if os.path.exists('$(REV_CONFIG)')else{};c=m(r or{},v or{})
+
+# $(call cfg,<section>,<field>) — read merged config
+cfg = $(shell python3 -Ic "$(_merge);print(c.get('$(1)',{}).get('$(2)',''))" 2>/dev/null)
+
+# Convenience aliases
+program_id   = $(shell python3 -Ic "$(_merge);print(c.get('programs',{}).get('$(1)',{}).get('id',''))" 2>/dev/null)
+program_name = $(shell python3 -Ic "$(_merge);print(c.get('programs',{}).get('$(1)',{}).get('name',''))" 2>/dev/null)
+program_ver  = $(shell python3 -c "$(_merge);print(c.get('programs',{}).get('$(1)',{}).get('version','dev'))" 2>/dev/null || echo "dev")
+station_cfg  = $(call cfg,station,$(1))
+instrument_cfg = $(call cfg,instruments,$(1))
 
 # Companion app version + hash
 COMPANION_VERSION := 1.3.0
 COMPANION_APK     := station/embed/companion/anf-instrument.apk
 COMPANION_HASH    := $(shell shasum -a 256 $(COMPANION_APK) 2>/dev/null | cut -d' ' -f1)
-
-# Read program ID: $(call program_id,<program>)
-program_id = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('programs',{}).get('$(1)',{}).get('id',''))" 2>/dev/null)
-# Read program name: $(call program_name,<program>)
-program_name = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('programs',{}).get('$(1)',{}).get('name',''))" 2>/dev/null)
-
-# Read station config: $(call station_cfg,<field>) — from STATION_FILE (per-station, gitignored)
-station_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(STATION_FILE)')).get('station',{}).get('$(1)',''))" 2>/dev/null)
-# Read revision config: $(call revision_cfg,<field>) — from CONFIG_FILE (per-revision, tracked)
-revision_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(CONFIG_FILE)')).get('station',{}).get('$(1)',''))" 2>/dev/null)
-# Read instruments config: $(call instrument_cfg,<field>) — from STATION_FILE
-instrument_cfg = $(shell python3 -Ic "import yaml; print(yaml.safe_load(open('$(STATION_FILE)')).get('instruments',{}).get('$(1)',''))" 2>/dev/null)
 
 # Station identity — injected at build time via -ldflags
 # Defaults enable zero-friction local dev: `make dev PROGRAM=fct` just works.
@@ -129,16 +128,16 @@ ANF_UPLOAD_URL         ?=
 ANF_TOKEN              ?=
 ANF_PUBLIC_KEY         ?=
 ANF_BUILD_TIME         ?=
-ANF_PRODUCT_ID         := $(or $(ANF_PRODUCT_ID),$(call revision_cfg,product_id))
+ANF_PRODUCT_ID         := $(or $(ANF_PRODUCT_ID),$(call station_cfg,product_id))
 ANF_PRODUCT_NAME       ?=
-ANF_REVISION_ID        := $(or $(ANF_REVISION_ID),$(call revision_cfg,revision_id))
+ANF_REVISION_ID        := $(or $(ANF_REVISION_ID),$(call station_cfg,revision_id))
 ANF_REVISION_NAME      ?=
 ANF_PROGRAM_ID         ?=
 ANF_PROGRAM_NAME       ?=
 ANF_PROGRAM_VERSION    ?=
 ANF_PROGRAM_RELEASE_ID ?=
-ANF_STT_PROVIDER    ?= $(or $(call revision_cfg,stt_service_id),$(call station_cfg,stt_service_id))
-ANF_VISION_PROVIDER ?= $(or $(call revision_cfg,vision_service_id),$(call station_cfg,vision_service_id))
+ANF_STT_PROVIDER    ?= $(call station_cfg,stt_service_id)
+ANF_VISION_PROVIDER ?= $(call station_cfg,vision_service_id)
 ANF_STATION_UUID    ?= $(or $(ANF_STATION_ID),$(call station_cfg,id))
 
 # Platform mode: fail fast if required vars are missing
@@ -206,7 +205,7 @@ help:
 	@echo ""
 	@echo "  Programs: provision, fct, rf, acoustic, slt, system, flash-golden,"
 	@echo "            mfg, mfg-fast, power-profile"
-	@echo "  BOARD_REV: 5.1 → reads config.hw5.1.yaml, loads .local.<prog>.hw5.1.env"
+	@echo "  BOARD_REV: 5.1 (default) → merges revisions/hw5.1/config.yaml on top of config.yaml"
 	@echo ""
 	@echo "─── Diagnostics ───"
 	@echo ""
@@ -366,9 +365,9 @@ dev-env:
 	@test -n "$(PROGRAM)" || { echo "Usage: make dev-env PROGRAM=mfg [BOARD_REV=5.1]"; exit 1; }
 	@PID="$(call program_id,$(PROGRAM))"; \
 	PNAME="$(call program_name,$(PROGRAM))"; \
-	test -n "$$PID" || { echo "ERROR: PROGRAM=$(PROGRAM) not in $(CONFIG_FILE) programs"; exit 1; }; \
+	test -n "$$PID" || { echo "ERROR: PROGRAM=$(PROGRAM) not found (root: $(ROOT_CONFIG), rev: $(REV_CONFIG))"; exit 1; }; \
 	ENVFILE=.local.$(PROGRAM)$(ENV_SUFFIX).env; \
-	echo "=== Pulling dev env for $(PROGRAM) ($$PNAME) [config: $(CONFIG_FILE)] ==="; \
+	echo "=== Pulling dev env for $(PROGRAM) ($$PNAME) [rev: $(REV_CONFIG)] ==="; \
 	$(ANF_CLI) stations dev-env "$(DEV_ENV_STATION)" --program "$$PID" > .local.env.tmp 2>&1; \
 	rc=$$?; \
 	if [ $$rc -ne 0 ]; then \
@@ -377,7 +376,7 @@ dev-env:
 		exit 1; \
 	fi; \
 	echo "# Generated by: make dev-env PROGRAM=$(PROGRAM) BOARD_REV=$(BOARD_REV)" > $$ENVFILE; \
-	echo "# Station: $(DEV_ENV_STATION)  Program: $$PNAME  Config: $(CONFIG_FILE)" >> $$ENVFILE; \
+	echo "# Station: $(DEV_ENV_STATION)  Program: $$PNAME  Rev: $(REV_CONFIG)" >> $$ENVFILE; \
 	echo "# $(shell date -u +%Y-%m-%dT%H:%M:%SZ)" >> $$ENVFILE; \
 	grep -E '^(BUILD_MODE|ANF_[A-Z_]*)=' .local.env.tmp >> $$ENVFILE; \
 	rm -f .local.env.tmp; \
@@ -873,16 +872,16 @@ programs-sync:
 		echo "OK (v$$_ver → v$$(($$_ver + 1)))"; \
 	}; \
 	for prog in $(ANF_ALL_PROGRAMS); do \
-		pid=$$(python3 -Ic "import yaml; c=yaml.safe_load(open('$(CONFIG_FILE)')); print(c.get('programs',{}).get('$$prog',{}).get('id',''))" 2>/dev/null); \
+		pid="$(call program_id,$$prog)"; \
 		echo "  $$prog ($$pid):"; \
 		_sync "$$pid" "make platform-anf-package-$$prog BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
 	done; \
-	pid=$$(python3 -Ic "import yaml; c=yaml.safe_load(open('$(CONFIG_FILE)')); print(c.get('programs',{}).get('mfg',{}).get('id',''))" 2>/dev/null); \
+	pid="$(call program_id,mfg)"; \
 	if [ -n "$$pid" ]; then \
 		echo "  mfg ($$pid):"; \
 		_sync "$$pid" "make platform-anf-package-mfg BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
 	fi; \
-	pid=$$(python3 -Ic "import yaml; c=yaml.safe_load(open('$(CONFIG_FILE)')); print(c.get('programs',{}).get('mfg-fast',{}).get('id',''))" 2>/dev/null); \
+	pid="$(call program_id,mfg-fast)"; \
 	if [ -n "$$pid" ]; then \
 		echo "  mfg-fast ($$pid):"; \
 		_sync "$$pid" "make platform-anf-package-mfg-fast BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
