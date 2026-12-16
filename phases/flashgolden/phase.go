@@ -223,7 +223,8 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 									if readback == station.BoardRev {
 										nc.AddResult(station.TestResult{
 											TestID: "uicr_board_rev", Verdict: "PASS",
-											Measured: readback, Units: "rev", DurationMs: ms,
+											Measured: readback, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+											Comparator: "EQ", Units: "rev", DurationMs: ms,
 											Detail: "UICR board revision verified",
 										})
 									} else {
@@ -265,11 +266,20 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 								})
 								return
 							}
-							nc.AddResult(station.TestResult{
-								TestID: "shipping_gate", Verdict: "PASS",
-								Measured: actual, Units: "serial", DurationMs: ms,
-								Detail: "UICR serial present — device identity intact",
-							})
+							if expected != "" {
+								nc.AddResult(station.TestResult{
+									TestID: "shipping_gate", Verdict: "PASS",
+									Measured: actual, LowerLimit: expected, UpperLimit: expected,
+									Comparator: "EQ", Units: "serial", DurationMs: ms,
+									Detail: fmt.Sprintf("%s serial verified", actual),
+								})
+							} else {
+								nc.AddResult(station.TestResult{
+									TestID: "shipping_gate", Verdict: "PASS",
+									Measured: actual, Units: "serial", DurationMs: ms,
+									Detail: fmt.Sprintf("%s serial present (standalone)", actual),
+								})
+							}
 						},
 					},
 				}},
