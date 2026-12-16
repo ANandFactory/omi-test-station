@@ -468,7 +468,7 @@ build-slt:
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,slt)" -o $(BUILDDIR)/omi-slt$(HWREV_SUFFIX) ./cmd/omi-slt/
 	@echo "Built: $(BUILDDIR)/omi-slt$(HWREV_SUFFIX) (v$(call program_ver,slt))"
 
-build-system:
+build-system: embed-system-firmware
 	@mkdir -p $(BUILDDIR)
 	@SYS_APP_HEX=$$(find phases/system/embed/firmware/golden-base -name 'Omi_CV1_*.hex' ! -name '*CPUNET*' 2>/dev/null | head -1); \
 	SYS_NET_HEX=$$(find phases/system/embed/firmware/golden-base -name '*_CPUNET.hex' 2>/dev/null | head -1); \
@@ -499,7 +499,7 @@ build-power-profile:
 		-o $(BUILDDIR)/omi-power-profile$(HWREV_SUFFIX) ./cmd/omi-power-profile/
 	@echo "Built: $(BUILDDIR)/omi-power-profile$(HWREV_SUFFIX) (v$(call program_ver,power-profile))"
 
-build-mfg:
+build-mfg: embed-system-firmware
 	@mkdir -p $(BUILDDIR)
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,mfg)" \
 		-o $(BUILDDIR)/omi-mfg$(HWREV_SUFFIX) ./cmd/mfg/
