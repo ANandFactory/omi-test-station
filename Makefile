@@ -470,7 +470,7 @@ build-slt:
 
 build-system:
 	@mkdir -p $(BUILDDIR)
-	@SYS_APP_HEX=$$(find phases/system/embed/firmware/golden-base -name 'Omi_CV1_*.hex' ! -name '*CPUNET*' 2>/dev/null | head -1); \
+	@SYS_APP_HEX=$$(find phases/system/embed/firmware/golden-base \( -name 'Omi_CV1_*.hex' -o -name 'merged.hex' \) ! -name '*CPUNET*' 2>/dev/null | head -1); \
 	SYS_NET_HEX=$$(find phases/system/embed/firmware/golden-base -name '*_CPUNET.hex' 2>/dev/null | head -1); \
 	SYS_APP_HASH=""; SYS_NET_HASH=""; \
 	if [ -n "$$SYS_APP_HEX" ]; then SYS_APP_HASH=$$(sha256sum "$$SYS_APP_HEX" 2>/dev/null || shasum -a 256 "$$SYS_APP_HEX" 2>/dev/null); SYS_APP_HASH=$${SYS_APP_HASH%% *}; fi; \
@@ -781,7 +781,7 @@ define do_build
 		_extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 	fi; \
 	if [ "$(5)" = "system" ]; then \
-		_sys_app=$$(find phases/system/embed/firmware/golden-base -name 'Omi_CV1_*.hex' ! -name '*CPUNET*' 2>/dev/null | head -1); \
+		_sys_app=$$(find phases/system/embed/firmware/golden-base \( -name 'Omi_CV1_*.hex' -o -name 'merged.hex' \) ! -name '*CPUNET*' 2>/dev/null | head -1); \
 		_sys_net=$$(find phases/system/embed/firmware/golden-base -name '*_CPUNET.hex' 2>/dev/null | head -1); \
 		if [ -n "$$_sys_app" ]; then _ah=$$(sha256sum "$$_sys_app" 2>/dev/null || shasum -a 256 "$$_sys_app" 2>/dev/null); _ah=$${_ah%% *}; \
 		  if [ -n "$$_sys_net" ]; then _nh=$$(sha256sum "$$_sys_net" 2>/dev/null || shasum -a 256 "$$_sys_net" 2>/dev/null); _nh=$${_nh%% *}; fi; \
