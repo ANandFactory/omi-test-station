@@ -3434,7 +3434,6 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 					if _, err := os.Stat(candidate); err == nil {
 						st.otaDFUPath = candidate
 						st.otaMockVersion = e.Name()
-						break
 					}
 				}
 			}
