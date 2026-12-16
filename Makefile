@@ -526,7 +526,7 @@ fmt:
 lint: vet
 	@echo "Lint OK"
 
-test: build-all vet
+test: check-golden build-all vet
 	@echo "All binaries built + vet passed"
 	@echo "Hardware tests: make dev PROGRAM=<program>"
 
@@ -708,6 +708,36 @@ update-golden-fw:
 	echo "  NET sha256: $$_nh"; \
 	echo "  Updated: $(GOLDEN_JSON)"; \
 	echo "=== Golden firmware updated to v$(VERSION) ==="
+
+# Verify golden firmware is identical across both embed locations.
+# Fails the build if flash-golden and system-test golden hex files don't match.
+check-golden:
+	@_fg_app=$$(sha256sum $(GOLDEN_EMBED)/merged.hex 2>/dev/null || shasum -a 256 $(GOLDEN_EMBED)/merged.hex); _fg_app=$${_fg_app%% *}; \
+	_fg_net=$$(sha256sum $(GOLDEN_EMBED)/merged_CPUNET.hex 2>/dev/null || shasum -a 256 $(GOLDEN_EMBED)/merged_CPUNET.hex); _fg_net=$${_fg_net%% *}; \
+	_sys_app=""; _sys_net=""; \
+	for d in $(SYSTEM_GOLDEN)/v*/; do \
+		[ -f "$$d/merged.hex" ] && { \
+			_sys_app=$$(sha256sum "$$d/merged.hex" 2>/dev/null || shasum -a 256 "$$d/merged.hex"); _sys_app=$${_sys_app%% *}; \
+			_sys_net=$$(sha256sum "$$d/merged_CPUNET.hex" 2>/dev/null || shasum -a 256 "$$d/merged_CPUNET.hex"); _sys_net=$${_sys_net%% *}; \
+			break; \
+		}; \
+	done; \
+	if [ -z "$$_sys_app" ]; then echo "ERROR: no system test golden-base found"; exit 1; fi; \
+	if [ "$$_fg_app" != "$$_sys_app" ]; then \
+		echo "ERROR: golden APP hex mismatch!"; \
+		echo "  flash-golden: $$_fg_app"; \
+		echo "  system-test:  $$_sys_app"; \
+		echo "  Run: make promote-golden VERSION=<ver>"; \
+		exit 1; \
+	fi; \
+	if [ "$$_fg_net" != "$$_sys_net" ]; then \
+		echo "ERROR: golden NET hex mismatch!"; \
+		echo "  flash-golden: $$_fg_net"; \
+		echo "  system-test:  $$_sys_net"; \
+		echo "  Run: make promote-golden VERSION=<ver>"; \
+		exit 1; \
+	fi; \
+	echo "Golden firmware check: OK ($$_fg_app)"
 
 # ============================================================================
 #  Builder Setup (cross-compile toolchains for all 3 platforms)
