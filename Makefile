@@ -180,7 +180,7 @@ ldflags_for = $(BASE_LDFLAGS) \
         embed-ref companion-build companion-embed \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-power-profile build-mfg build-all \
-        embed-system-firmware promote-golden update-golden-fw \
+        embed-system-firmware promote-golden promote-mock update-golden-fw \
         platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
         platform-anf-package-flash-golden platform-anf-package-power-profile \
@@ -229,6 +229,7 @@ help:
 	@echo "  make embed-ref                               Re-transcribe speech WAV → ref JSON"
 	@echo "  make firmware-build-fct                      Build test firmware + embed hex"
 	@echo "  make promote-golden VERSION=3.0.24           Promote golden to ALL embed locations"
+	@echo "  make promote-mock VERSION=3.0.999             Promote mock DFU to system test embed"
 	@echo "  make companion-build                         Build companion APK (requires VPS)"
 	@echo "  make setup / make clean"
 	@echo ""
@@ -723,6 +724,29 @@ promote-golden:
 	echo "=== Golden v$(VERSION) promoted to ALL embed locations ==="
 
 update-golden-fw: promote-golden
+
+# ----------------------------------------------------------------------------
+#  Mock DFU Management
+# ----------------------------------------------------------------------------
+#   make promote-mock VERSION=3.0.999
+#   Copies mock DFU from firmware/mock/vVERSION/ into system test embed.
+#   Source of truth: firmware/mock/vVERSION/
+
+SYSTEM_MOCK := phases/system/embed/firmware/mock
+
+promote-mock:
+	@test -n "$(VERSION)" || { echo "Usage: make promote-mock VERSION=3.0.999"; exit 1; }
+	@_src="firmware/mock/v$(VERSION)"; \
+	test -d "$$_src" || { echo "ERROR: $$_src not found. Available:"; ls firmware/mock/; exit 1; }; \
+	test -f "$$_src/dfu_application.zip" || { echo "ERROR: no dfu_application.zip in $$_src"; exit 1; }; \
+	echo "=== Promoting mock DFU v$(VERSION) ==="; \
+	echo "  Source: $$_src"; \
+	mkdir -p "$(SYSTEM_MOCK)/v$(VERSION)"; \
+	cp -r "$$_src"/* "$(SYSTEM_MOCK)/v$(VERSION)/"; \
+	_sh=$$(sha256sum "$(SYSTEM_MOCK)/v$(VERSION)/dfu_application.zip" 2>/dev/null || shasum -a 256 "$(SYSTEM_MOCK)/v$(VERSION)/dfu_application.zip"); _sh=$${_sh%% *}; \
+	echo "  → $(SYSTEM_MOCK)/v$(VERSION)/"; \
+	echo "  dfu_application.zip sha256: $$_sh"; \
+	echo "=== Mock v$(VERSION) promoted ==="
 
 # ============================================================================
 #  Builder Setup (cross-compile toolchains for all 3 platforms)
