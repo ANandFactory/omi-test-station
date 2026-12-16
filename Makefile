@@ -180,7 +180,7 @@ ldflags_for = $(BASE_LDFLAGS) \
         embed-ref companion-build companion-embed \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-power-profile build-mfg build-all \
-        embed-system-firmware update-golden-fw \
+        embed-system-firmware promote-golden promote-mock update-golden-fw check-golden \
         platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
         platform-anf-package-flash-golden platform-anf-package-power-profile \
@@ -228,7 +228,8 @@ help:
 	@echo "  make programs-sync                           Sync build configs to platform"
 	@echo "  make embed-ref                               Re-transcribe speech WAV → ref JSON"
 	@echo "  make firmware-build-fct                      Build test firmware + embed hex"
-	@echo "  make update-golden-fw VERSION=3.0.24         Update golden production firmware"
+	@echo "  make promote-golden VERSION=3.0.24           Promote golden to ALL embed locations"
+	@echo "  make promote-mock VERSION=3.0.999             Promote mock DFU to system test embed"
 	@echo "  make companion-build                         Build companion APK (requires VPS)"
 	@echo "  make setup / make clean"
 	@echo ""
@@ -672,16 +673,26 @@ embed-system-firmware:
 # ============================================================================
 #  Golden Firmware Management
 # ============================================================================
-#   make update-golden-fw VERSION=3.0.18
-#   Copies hex files from firmware/golden-base/vVERSION/ into flash-golden embed/,
-#   updates golden.json manifest with hashes.
+#   Source of truth: firmware/golden-base/vVERSION/
+#
+#   HOW TO BUILD:
+#     Golden hex comes from Gettop (factory). They deliver:
+#       Omi_CV1_vX.Y.Z_blA.B.C_APP.hex  → rename to merged.hex
+#       Omi_CV1_vX.Y.Z_blA.B.C_NET.hex  → rename to merged_CPUNET.hex
+#     Place in firmware/golden-base/vVERSION/ with a golden.json manifest.
+#
+#   HOW TO PROMOTE:
+#     make promote-golden VERSION=3.0.24
+#   Copies to ALL embed locations:
+#     1. phases/flashgolden/embed/          (Flash Golden phase — production flash)
+#     2. phases/system/embed/firmware/golden-base/vVERSION/  (System Test — OTA baseline)
 
-GOLDEN_EMBED  := phases/flashgolden/embed
-GOLDEN_JSON   := $(GOLDEN_EMBED)/golden.json
-SYSTEM_GOLDEN := phases/system/embed/firmware/golden-base
+GOLDEN_EMBED     := phases/flashgolden/embed
+GOLDEN_JSON      := $(GOLDEN_EMBED)/golden.json
+SYSTEM_GOLDEN    := phases/system/embed/firmware/golden-base
 
-update-golden-fw:
-	@test -n "$(VERSION)" || { echo "Usage: make update-golden-fw VERSION=3.0.18"; exit 1; }
+promote-golden:
+	@test -n "$(VERSION)" || { echo "Usage: make promote-golden VERSION=3.0.24"; exit 1; }
 	@_src="firmware/golden-base/v$(VERSION)"; \
 	test -d "$$_src" || { echo "ERROR: $$_src not found. Available:"; ls firmware/golden-base/; exit 1; }; \
 	_app=""; _net=""; \
@@ -693,10 +704,12 @@ update-golden-fw:
 	done; \
 	test -n "$$_app" || { echo "ERROR: no APP hex in $$_src"; exit 1; }; \
 	test -n "$$_net" || { echo "ERROR: no NET hex in $$_src"; exit 1; }; \
-	echo "=== Updating golden firmware to v$(VERSION) ==="; \
+	echo "=== Promoting golden firmware v$(VERSION) ==="; \
 	echo "  Source:  $$_src"; \
 	echo "  APP hex: $$(basename $$_app)"; \
 	echo "  NET hex: $$(basename $$_net)"; \
+	echo ""; \
+	echo "  [1/2] Flash Golden embed..."; \
 	cp "$$_app" "$(GOLDEN_EMBED)/merged.hex"; \
 	cp "$$_net" "$(GOLDEN_EMBED)/merged_CPUNET.hex"; \
 	_ah=$$(sha256sum $(GOLDEN_EMBED)/merged.hex 2>/dev/null || shasum -a 256 $(GOLDEN_EMBED)/merged.hex); _ah=$${_ah%% *}; \
@@ -705,20 +718,21 @@ update-golden-fw:
 	_net_name=$$(basename "$$_net"); \
 	_today=$$(date -u +%Y-%m-%d); \
 	printf '{\n  "firmware_version": "$(VERSION)",\n  "source": "firmware/golden-base/v$(VERSION)",\n  "app_hex": {\n    "file": "merged.hex",\n    "source_name": "%s",\n    "sha256": "%s"\n  },\n  "net_hex": {\n    "file": "merged_CPUNET.hex",\n    "source_name": "%s",\n    "sha256": "%s"\n  },\n  "updated_at": "%s"\n}\n' "$$_app_name" "$$_ah" "$$_net_name" "$$_nh" "$$_today" > $(GOLDEN_JSON); \
-	echo "  APP sha256: $$_ah"; \
-	echo "  NET sha256: $$_nh"; \
-	echo "  Updated: $(GOLDEN_JSON)"; \
+	echo "    APP sha256: $$_ah"; \
+	echo "    NET sha256: $$_nh"; \
 	echo ""; \
-	echo "  Syncing to system test golden-base..."; \
+	echo "  [2/2] System Test golden-base..."; \
 	mkdir -p "$(SYSTEM_GOLDEN)/v$(VERSION)"; \
 	cp "$$_app" "$(SYSTEM_GOLDEN)/v$(VERSION)/merged.hex"; \
 	cp "$$_net" "$(SYSTEM_GOLDEN)/v$(VERSION)/merged_CPUNET.hex"; \
 	cp "$(GOLDEN_JSON)" "$(SYSTEM_GOLDEN)/v$(VERSION)/golden.json"; \
-	echo "  $(SYSTEM_GOLDEN)/v$(VERSION)/ updated"; \
-	echo "=== Golden firmware v$(VERSION) synced to ALL embed locations ==="
+	echo "    $(SYSTEM_GOLDEN)/v$(VERSION)/merged.hex"; \
+	echo "    $(SYSTEM_GOLDEN)/v$(VERSION)/merged_CPUNET.hex"; \
+	echo ""; \
+	echo "=== Golden v$(VERSION) promoted to ALL embed locations ==="
 
-# Verify golden firmware is identical across both embed locations.
-# Fails the build if flash-golden and system-test golden hex files don't match.
+update-golden-fw: promote-golden
+
 check-golden:
 	@_fg_app=$$(sha256sum $(GOLDEN_EMBED)/merged.hex 2>/dev/null || shasum -a 256 $(GOLDEN_EMBED)/merged.hex); _fg_app=$${_fg_app%% *}; \
 	_fg_net=$$(sha256sum $(GOLDEN_EMBED)/merged_CPUNET.hex 2>/dev/null || shasum -a 256 $(GOLDEN_EMBED)/merged_CPUNET.hex); _fg_net=$${_fg_net%% *}; \
@@ -746,6 +760,38 @@ check-golden:
 		exit 1; \
 	fi; \
 	echo "Golden firmware check: OK ($$_fg_app)"
+
+# ----------------------------------------------------------------------------
+#  Mock DFU Management
+# ----------------------------------------------------------------------------
+#   Source of truth: firmware/mock/vVERSION/
+#
+#   HOW TO BUILD:
+#     From omi-cv1-firmware repo (ssh://vps/home/claude/git/omi-cv1-firmware.git):
+#       make firmware-build-ota-mock
+#     Uses env/ota-mock.conf overlay (strips audio/SD/sensors for small DFU).
+#     Output: dfu_application.zip + hex files.
+#     Place in firmware/mock/vVERSION/ with a SOURCE.md noting the build.
+#
+#   HOW TO PROMOTE:
+#     make promote-mock VERSION=3.0.999
+#   Copies mock DFU from firmware/mock/vVERSION/ into system test embed.
+
+SYSTEM_MOCK := phases/system/embed/firmware/mock
+
+promote-mock:
+	@test -n "$(VERSION)" || { echo "Usage: make promote-mock VERSION=3.0.999"; exit 1; }
+	@_src="firmware/mock/v$(VERSION)"; \
+	test -d "$$_src" || { echo "ERROR: $$_src not found. Available:"; ls firmware/mock/; exit 1; }; \
+	test -f "$$_src/dfu_application.zip" || { echo "ERROR: no dfu_application.zip in $$_src"; exit 1; }; \
+	echo "=== Promoting mock DFU v$(VERSION) ==="; \
+	echo "  Source: $$_src"; \
+	mkdir -p "$(SYSTEM_MOCK)/v$(VERSION)"; \
+	cp -r "$$_src"/* "$(SYSTEM_MOCK)/v$(VERSION)/"; \
+	_sh=$$(sha256sum "$(SYSTEM_MOCK)/v$(VERSION)/dfu_application.zip" 2>/dev/null || shasum -a 256 "$(SYSTEM_MOCK)/v$(VERSION)/dfu_application.zip"); _sh=$${_sh%% *}; \
+	echo "  → $(SYSTEM_MOCK)/v$(VERSION)/"; \
+	echo "  dfu_application.zip sha256: $$_sh"; \
+	echo "=== Mock v$(VERSION) promoted ==="
 
 # ============================================================================
 #  Builder Setup (cross-compile toolchains for all 3 platforms)
