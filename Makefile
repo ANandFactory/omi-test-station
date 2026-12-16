@@ -180,7 +180,7 @@ ldflags_for = $(BASE_LDFLAGS) \
         embed-ref companion-build companion-embed \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-power-profile build-mfg build-all \
-        embed-system-firmware update-golden-fw \
+        embed-system-firmware promote-golden update-golden-fw \
         platform-anf-package-provision platform-anf-package-fct platform-anf-package-rf \
         platform-anf-package-acoustic platform-anf-package-slt platform-anf-package-system \
         platform-anf-package-flash-golden platform-anf-package-power-profile \
@@ -228,7 +228,7 @@ help:
 	@echo "  make programs-sync                           Sync build configs to platform"
 	@echo "  make embed-ref                               Re-transcribe speech WAV → ref JSON"
 	@echo "  make firmware-build-fct                      Build test firmware + embed hex"
-	@echo "  make update-golden-fw VERSION=3.0.24         Update golden production firmware"
+	@echo "  make promote-golden VERSION=3.0.24           Promote golden to ALL embed locations"
 	@echo "  make companion-build                         Build companion APK (requires VPS)"
 	@echo "  make setup / make clean"
 	@echo ""
@@ -672,15 +672,18 @@ embed-system-firmware:
 # ============================================================================
 #  Golden Firmware Management
 # ============================================================================
-#   make update-golden-fw VERSION=3.0.18
-#   Copies hex files from firmware/golden-base/vVERSION/ into flash-golden embed/,
-#   updates golden.json manifest with hashes.
+#   make promote-golden VERSION=3.0.24
+#   Promotes golden firmware to ALL embed locations:
+#     1. phases/flashgolden/embed/          (Flash Golden phase — production flash)
+#     2. phases/system/embed/firmware/golden-base/vVERSION/  (System Test — OTA baseline)
+#   Source of truth: firmware/golden-base/vVERSION/
 
-GOLDEN_EMBED := phases/flashgolden/embed
-GOLDEN_JSON  := $(GOLDEN_EMBED)/golden.json
+GOLDEN_EMBED     := phases/flashgolden/embed
+GOLDEN_JSON      := $(GOLDEN_EMBED)/golden.json
+SYSTEM_GOLDEN    := phases/system/embed/firmware/golden-base
 
-update-golden-fw:
-	@test -n "$(VERSION)" || { echo "Usage: make update-golden-fw VERSION=3.0.18"; exit 1; }
+promote-golden:
+	@test -n "$(VERSION)" || { echo "Usage: make promote-golden VERSION=3.0.24"; exit 1; }
 	@_src="firmware/golden-base/v$(VERSION)"; \
 	test -d "$$_src" || { echo "ERROR: $$_src not found. Available:"; ls firmware/golden-base/; exit 1; }; \
 	_app=""; _net=""; \
@@ -692,10 +695,12 @@ update-golden-fw:
 	done; \
 	test -n "$$_app" || { echo "ERROR: no APP hex in $$_src"; exit 1; }; \
 	test -n "$$_net" || { echo "ERROR: no NET hex in $$_src"; exit 1; }; \
-	echo "=== Updating golden firmware to v$(VERSION) ==="; \
+	echo "=== Promoting golden firmware v$(VERSION) ==="; \
 	echo "  Source:  $$_src"; \
 	echo "  APP hex: $$(basename $$_app)"; \
 	echo "  NET hex: $$(basename $$_net)"; \
+	echo ""; \
+	echo "  [1/2] Flash Golden embed..."; \
 	cp "$$_app" "$(GOLDEN_EMBED)/merged.hex"; \
 	cp "$$_net" "$(GOLDEN_EMBED)/merged_CPUNET.hex"; \
 	_ah=$$(sha256sum $(GOLDEN_EMBED)/merged.hex 2>/dev/null || shasum -a 256 $(GOLDEN_EMBED)/merged.hex); _ah=$${_ah%% *}; \
@@ -704,10 +709,20 @@ update-golden-fw:
 	_net_name=$$(basename "$$_net"); \
 	_today=$$(date -u +%Y-%m-%d); \
 	printf '{\n  "firmware_version": "$(VERSION)",\n  "source": "firmware/golden-base/v$(VERSION)",\n  "app_hex": {\n    "file": "merged.hex",\n    "source_name": "%s",\n    "sha256": "%s"\n  },\n  "net_hex": {\n    "file": "merged_CPUNET.hex",\n    "source_name": "%s",\n    "sha256": "%s"\n  },\n  "updated_at": "%s"\n}\n' "$$_app_name" "$$_ah" "$$_net_name" "$$_nh" "$$_today" > $(GOLDEN_JSON); \
-	echo "  APP sha256: $$_ah"; \
-	echo "  NET sha256: $$_nh"; \
-	echo "  Updated: $(GOLDEN_JSON)"; \
-	echo "=== Golden firmware updated to v$(VERSION) ==="
+	echo "    APP sha256: $$_ah"; \
+	echo "    NET sha256: $$_nh"; \
+	echo ""; \
+	echo "  [2/2] System Test golden-base..."; \
+	mkdir -p "$(SYSTEM_GOLDEN)/v$(VERSION)"; \
+	cp "$$_app" "$(SYSTEM_GOLDEN)/v$(VERSION)/merged.hex"; \
+	cp "$$_net" "$(SYSTEM_GOLDEN)/v$(VERSION)/merged_CPUNET.hex"; \
+	cp "$(GOLDEN_JSON)" "$(SYSTEM_GOLDEN)/v$(VERSION)/golden.json"; \
+	echo "    $(SYSTEM_GOLDEN)/v$(VERSION)/merged.hex"; \
+	echo "    $(SYSTEM_GOLDEN)/v$(VERSION)/merged_CPUNET.hex"; \
+	echo ""; \
+	echo "=== Golden v$(VERSION) promoted to ALL embed locations ==="
+
+update-golden-fw: promote-golden
 
 # ============================================================================
 #  Builder Setup (cross-compile toolchains for all 3 platforms)
