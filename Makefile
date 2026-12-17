@@ -95,9 +95,10 @@ endif
 # Config reader: deep-merge root + revision YAML (revision overrides root).
 # Uses yq (https://github.com/mikefarah/yq) — auto-installs to build/ if not in PATH.
 YQ_VERSION := 4.55.1
+_YQ_DL = https://github.com/mikefarah/yq/releases/download/v$(YQ_VERSION)/yq_$$(uname -s | tr A-Z a-z)_amd64
 YQ := $(shell which yq 2>/dev/null || \
   { mkdir -p $(BUILDDIR) && \
-    wget -qO $(BUILDDIR)/yq https://github.com/mikefarah/yq/releases/download/v$(YQ_VERSION)/yq_$$(uname -s | tr A-Z a-z)_amd64 2>/dev/null && \
+    { curl -sfL $(_YQ_DL) -o $(BUILDDIR)/yq 2>/dev/null || wget -qO $(BUILDDIR)/yq $(_YQ_DL) 2>/dev/null; } && \
     chmod +x $(BUILDDIR)/yq && echo $(BUILDDIR)/yq; })
 CFGMERGE = $(YQ) eval-all 'select(fileIndex == 0) * select(fileIndex == 1)'
 
