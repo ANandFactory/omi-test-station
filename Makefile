@@ -473,7 +473,6 @@ build-slt:
 build-system:
 	@mkdir -p $(BUILDDIR)
 	@_gv="$(call program_fw,system,golden_version)"; \
-	_mv="$(call program_fw,system,mock_version)"; \
 	SYS_APP_HEX="phases/system/embed/firmware/golden-base/v$${_gv}/merged.hex"; \
 	SYS_NET_HEX="phases/system/embed/firmware/golden-base/v$${_gv}/merged_CPUNET.hex"; \
 	test -f "$$SYS_APP_HEX" || { echo "ERROR: $$SYS_APP_HEX not found — run make promote-golden"; exit 1; }; \
@@ -482,9 +481,7 @@ build-system:
 	if [ -n "$$SYS_NET_HEX" ]; then SYS_NET_HASH=$$(sha256sum "$$SYS_NET_HEX" 2>/dev/null || shasum -a 256 "$$SYS_NET_HEX" 2>/dev/null); SYS_NET_HASH=$${SYS_NET_HASH%% *}; fi; \
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,system) \
 	  -X '$(GOMOD)/station.AppHash=$$SYS_APP_HASH' \
-	  -X '$(GOMOD)/station.NetHash=$$SYS_NET_HASH' \
-	  -X '$(GOMOD)/station.GoldenBaseVersion=$$_gv' \
-	  -X '$(GOMOD)/station.MockFWVersion=$$_mv'" \
+	  -X '$(GOMOD)/station.NetHash=$$SYS_NET_HASH'" \
 	  -o $(BUILDDIR)/omi-system$(HWREV_SUFFIX) ./cmd/omi-system/
 	@echo "Built: $(BUILDDIR)/omi-system$(HWREV_SUFFIX) (v$(call program_ver,system))"
 
@@ -836,15 +833,12 @@ define do_build
 	fi; \
 	if [ "$(5)" = "system" ]; then \
 		_gv="$(call program_fw,system,golden_version)"; \
-		_mv="$(call program_fw,system,mock_version)"; \
 		_sys_app="phases/system/embed/firmware/golden-base/v$${_gv}/merged.hex"; \
 		_sys_net="phases/system/embed/firmware/golden-base/v$${_gv}/merged_CPUNET.hex"; \
 		if [ -n "$$_sys_app" ]; then _ah=$$(sha256sum "$$_sys_app" 2>/dev/null || shasum -a 256 "$$_sys_app" 2>/dev/null); _ah=$${_ah%% *}; \
 		  if [ -n "$$_sys_net" ]; then _nh=$$(sha256sum "$$_sys_net" 2>/dev/null || shasum -a 256 "$$_sys_net" 2>/dev/null); _nh=$${_nh%% *}; fi; \
 		  _extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 		fi; \
-		if [ -n "$$_gv" ]; then _extra_ldflags="$$_extra_ldflags -X '$(GOMOD)/station.GoldenBaseVersion=$$_gv'"; fi; \
-		if [ -n "$$_mv" ]; then _extra_ldflags="$$_extra_ldflags -X '$(GOMOD)/station.MockFWVersion=$$_mv'"; fi; \
 	fi; \
 	_cgo=0; _cc=""; _cgo_flags=""; _tags=""; _strip=""; \
 	_host_os=$$(go env GOHOSTOS); _host_arch=$$(go env GOHOSTARCH); \
