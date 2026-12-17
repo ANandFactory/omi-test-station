@@ -357,11 +357,10 @@ promote:
 	test -n "$$pid" || { echo "Unknown PROGRAM=$(PROGRAM)"; exit 1; }; \
 	echo "=== Publishing latest draft for $(PROGRAM) ==="; \
 	RID=$$($(ANF_CLI) releases latest "$$pid" --json 2>/dev/null \
-		| python3 -Ic "import sys,json; d=json.load(sys.stdin); print(d['id']) if d.get('status')=='draft' else (print('No draft release — latest is already published (' + d.get('version','?') + ')') or exit(1))" 2>/dev/null); \
+		| python3 -Ic "import sys,json; d=json.load(sys.stdin); print(d['id']) if d.get('status')=='draft' else (print('  Latest is already published (' + d.get('version','?') + ') — checking for older drafts...',file=sys.stderr) or exit(1))"); \
 	if [ -z "$$RID" ]; then \
-		echo "  Looking for any draft release..."; \
 		RID=$$($(ANF_CLI) releases list "$$pid" --json 2>/dev/null \
-			| python3 -Ic "import sys,json; rs=[r for r in json.load(sys.stdin) if r.get('status')=='draft']; print(rs[0]['id']) if rs else (print('No draft releases found') or exit(1))" 2>/dev/null); \
+			| python3 -Ic "import sys,json; rs=[r for r in json.load(sys.stdin) if r.get('status')=='draft']; print(rs[0]['id']) if rs else (print('  No draft releases found for this program',file=sys.stderr) or exit(1))"); \
 	fi; \
 	test -n "$$RID" || { echo "  ERROR: No draft release found for $(PROGRAM)"; exit 1; }; \
 	VER=$$($(ANF_CLI) releases get "$$RID" --json 2>/dev/null \
