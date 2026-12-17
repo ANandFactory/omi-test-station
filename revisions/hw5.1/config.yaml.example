@@ -1,5 +1,6 @@
 # HW Rev 5.1 — revision config overlay (tracked)
 # Merged on top of root config.yaml at runtime by Viper.
+# All HW5.1 programs use 3.1.x versioning.
 
 station:
   board_revision: "5.1"
@@ -7,7 +8,32 @@ station:
   revision_id: "16626ed4-b507-454d-a262-a19964833c1e"
 
 programs:
+  provision:
+    id: "0018dda3-29c5-4de5-b094-d4bd57ad93bb"
+    name: "Provision HW5.1"
+    version: "3.1.0"
+  fct:
+    id: "37025300-4dc8-4823-a16e-8ba75e418702"
+    name: "FCT HW5.1"
+    version: "3.1.0"
+  system:
+    id: "b039e903-45c3-4f48-a05d-a13d6f766fb8"
+    name: "System HW5.1"
+    version: "3.1.0"
+    firmware:
+      golden_version: "3.0.24"
+      mock_version: "3.0.999"
+  flash-golden:
+    id: "472cea6d-8e8a-473c-b5dc-d7fdbcc419ff"
+    name: "Flash Golden HW5.1"
+    version: "3.1.0"
+    firmware:
+      golden_version: "3.0.24"
   mfg:
     id: "5f844699-0758-454f-885c-5c63f6afd21b"
     name: "Manufacturing HW5.1"
+    version: "3.1.3"
+  power-profile:
+    id: "5aa7cde3-dc81-4718-8e2f-af6b4495fa53"
+    name: "Power Profile HW5.1"
     version: "3.1.0"
