@@ -961,12 +961,19 @@ platform-anf-package-mfg-fast:
 
 ANF_ALL_PROGRAMS := provision fct rf acoustic slt system flash-golden
 
-programs-sync:
+CFGREAD_BIN := $(BUILDDIR)/cfgread
+_build_cfgread = go build -o $(CFGREAD_BIN) ./cmd/cfgread
+
+$(CFGREAD_BIN): cmd/cfgread/main.go
+	@$(_build_cfgread)
+
+programs-sync: $(CFGREAD_BIN)
 	@echo "=== Syncing build configs to platform ==="
-	@_sync() { \
+	@_cfgread() { $(CFGREAD_BIN) --root $(ROOT_CONFIG) --rev $(REV_CONFIG) "$$1" 2>/dev/null; }; \
+	_sync() { \
 		_pid=$$1; _cmd=$$2; \
 		_ver=$$($(ANF_CLI) programs get "$$_pid" 2>/dev/null \
-			| python3 -Ic "import sys,json; print(json.load(sys.stdin).get('config_version',0))" 2>/dev/null); \
+			| grep -o '"config_version":[0-9]*' | grep -o '[0-9]*' || echo 0); \
 		$(ANF_CLI) programs update "$$_pid" \
 			"repo_url=$(ANF_REPO)" "repo_ref=$(ANF_REF)" "build_cmd=$$_cmd" \
 			"if_match=$$_ver" 2>&1; \
@@ -977,16 +984,16 @@ programs-sync:
 		echo "OK (v$$_ver → v$$(($$_ver + 1)))"; \
 	}; \
 	for prog in $(ANF_ALL_PROGRAMS); do \
-		pid="$(call program_id,$$prog)"; \
+		pid=$$(_cfgread "programs.$$prog.id"); \
 		echo "  $$prog ($$pid):"; \
 		_sync "$$pid" "make platform-anf-package-$$prog BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
 	done; \
-	pid="$(call program_id,mfg)"; \
+	pid=$$(_cfgread "programs.mfg.id"); \
 	if [ -n "$$pid" ]; then \
 		echo "  mfg ($$pid):"; \
 		_sync "$$pid" "make platform-anf-package-mfg BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
 	fi; \
-	pid="$(call program_id,mfg-fast)"; \
+	pid=$$(_cfgread "programs.mfg-fast.id"); \
 	if [ -n "$$pid" ]; then \
 		echo "  mfg-fast ($$pid):"; \
 		_sync "$$pid" "make platform-anf-package-mfg-fast BUILD_MODE=platform BOARD_REV=$(BOARD_REV)" || exit 1; \
