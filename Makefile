@@ -94,17 +94,18 @@ endif
 
 # Merged config reader: root config.yaml + revisions/hw<rev>/config.yaml overlay.
 # Revision fields override root. Same merge Viper does at runtime.
-_merge = import yaml,os;m=lambda a,b:{**a,**{k:m(a.get(k,{}),v)if isinstance(v,dict)and isinstance(a.get(k),dict)else v for k,v in b.items()}};r=yaml.safe_load(open('$(ROOT_CONFIG)'))if os.path.exists('$(ROOT_CONFIG)')else{};v=yaml.safe_load(open('$(REV_CONFIG)'))if os.path.exists('$(REV_CONFIG)')else{};c=m(r or{},v or{})
+# Uses Go — no Python dependency. `go run` caches the binary after first build.
+CFGREAD = go run ./cmd/cfgread --root $(ROOT_CONFIG) --rev $(REV_CONFIG)
 
 # $(call cfg,<section>,<field>) — read merged config
-cfg = $(shell python3 -Ic "$(_merge);print(c.get('$(1)',{}).get('$(2)',''))" 2>/dev/null)
+cfg = $(shell $(CFGREAD) $(1).$(2) 2>/dev/null)
 
 # Convenience aliases
-program_id   = $(shell python3 -Ic "$(_merge);print(c.get('programs',{}).get('$(1)',{}).get('id',''))" 2>/dev/null)
-program_name = $(shell python3 -Ic "$(_merge);print(c.get('programs',{}).get('$(1)',{}).get('name',''))" 2>/dev/null)
-program_ver  = $(shell python3 -c "$(_merge);print(c.get('programs',{}).get('$(1)',{}).get('version','dev'))" 2>/dev/null || echo "dev")
-program_fw   = $(shell python3 -Ic "$(_merge);print(c.get('programs',{}).get('$(1)',{}).get('firmware',{}).get('$(2)',''))" 2>/dev/null)
-station_cfg  = $(call cfg,station,$(1))
+program_id     = $(shell $(CFGREAD) programs.$(1).id 2>/dev/null)
+program_name   = $(shell $(CFGREAD) programs.$(1).name 2>/dev/null)
+program_ver    = $(shell $(CFGREAD) programs.$(1).version 2>/dev/null || echo "dev")
+program_fw     = $(shell $(CFGREAD) programs.$(1).firmware.$(2) 2>/dev/null)
+station_cfg    = $(call cfg,station,$(1))
 instrument_cfg = $(call cfg,instruments,$(1))
 
 # Companion app version + hash
