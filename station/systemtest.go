@@ -2447,11 +2447,6 @@ func (st *NativeSystemTest) testOTADFUUpload() {
 		st.otaSMP = smp
 	}
 
-	fmt.Println("  [OTA] Erasing slot 1 before upload...")
-	if _, err := st.otaSMP.ImageErase(); err != nil {
-		fmt.Printf("  [OTA] Erase warning: %v (continuing)\n", err)
-	}
-
 	fmt.Printf("  [OTA] Uploading %s DFU via SMP...\n", st.otaMockVersion)
 	lastPct := 0
 	t0 := time.Now()
