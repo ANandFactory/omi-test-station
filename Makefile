@@ -326,6 +326,20 @@ deploy:
 	_rc=$$?; \
 	$(MAKE) --no-print-directory report-preview || true; \
 	echo ""; \
+	_pid=$(call program_id,$(PROGRAM)); \
+	_rid=$$($(ANF_CLI) releases latest "$$_pid" --json 2>/dev/null \
+		| python3 -Ic "import sys,json; print(json.load(sys.stdin).get('id',''))" 2>/dev/null); \
+	if [ -n "$$_rid" ]; then \
+		_run=$$($(ANF_CLI) program-releases runs "$$_rid" --json 2>/dev/null \
+			| python3 -Ic "import sys,json; rs=json.load(sys.stdin); print(rs[0]['run_id']) if rs else print('')" 2>/dev/null); \
+		if [ -n "$$_run" ]; then \
+			_url=$$($(ANF_CLI) runs get "$(ANF_STATION_UUID)" "$$_run" --json 2>/dev/null \
+				| python3 -Ic "import sys,json; print(json.load(sys.stdin).get('report_url',''))" 2>/dev/null); \
+			if [ -n "$$_url" ]; then \
+				echo "  ANF Report: $$_url"; \
+			fi; \
+		fi; \
+	fi; \
 	if [ $$_rc -eq 0 ]; then \
 		echo "✓ Deploy complete — release is DRAFT (not visible to manufacturers)"; \
 		echo "  To publish: make promote PROGRAM=$(PROGRAM)"; \
