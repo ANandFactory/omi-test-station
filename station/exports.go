@@ -299,6 +299,8 @@ var (
 	ANFBuildTime        string
 	ANFProgramReleaseID string
 	CompanionVersion    string
+	GoldenBaseVersion   string
+	MockFWVersion       string
 )
 
 func init() {
@@ -334,6 +336,8 @@ func SyncBuildVarsToSDK() {
 	sdk.ANFBuildTime = ANFBuildTime
 	sdk.ANFProgramReleaseID = ANFProgramReleaseID
 	sdk.CompanionVersion = CompanionVersion
+	sdk.GoldenBaseVersion = GoldenBaseVersion
+	sdk.MockFWVersion = MockFWVersion
 }
 
 func SyncBuildVarsFromSDK() {
@@ -363,4 +367,6 @@ func SyncBuildVarsFromSDK() {
 	ANFBuildTime = sdk.ANFBuildTime
 	ANFProgramReleaseID = sdk.ANFProgramReleaseID
 	CompanionVersion = sdk.CompanionVersion
+	GoldenBaseVersion = sdk.GoldenBaseVersion
+	MockFWVersion = sdk.MockFWVersion
 }
