@@ -23,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/spf13/viper"
 )
 
 // BLE UUIDs for Omi device services
@@ -2302,30 +2304,23 @@ func (st *NativeSystemTest) testFirmwareHashes() {
 }
 
 func (st *NativeSystemTest) testFlashGoldenBase() {
-	fwDir := filepath.Join(st.workspace, "firmware", "golden-base")
-	entries, err := os.ReadDir(fwDir)
-	if err != nil {
+	goldenVer := viper.GetString("programs.system.firmware.golden_version")
+	if goldenVer == "" {
 		st.addResult(TestResult{
 			TestID: "flash_golden_base", Verdict: "FAIL",
-			Detail: fmt.Sprintf("No golden-base firmware: %v", err),
+			Detail: "programs.system.firmware.golden_version not set in config.yaml",
 		})
 		return
 	}
-	var verDir string
-	for _, e := range entries {
-		if e.IsDir() {
-			verDir = filepath.Join(fwDir, e.Name())
-			break
-		}
-	}
-	if verDir == "" {
+	ver := "v" + goldenVer
+	verDir := filepath.Join(st.workspace, "firmware", "golden-base", ver)
+	if _, err := os.Stat(verDir); err != nil {
 		st.addResult(TestResult{
 			TestID: "flash_golden_base", Verdict: "FAIL",
-			Detail: "No version directory under firmware/golden-base/",
+			Detail: fmt.Sprintf("Golden-base firmware dir not found: %s", verDir),
 		})
 		return
 	}
-	ver := filepath.Base(verDir)
 
 	var appHexPath, netHexPath string
 	filepath.Walk(verDir, func(p string, info os.FileInfo, err error) error {
@@ -3426,15 +3421,12 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 				baseVersion = "unknown"
 			}
 
-			mockDir := filepath.Join(st.workspace, "firmware", "mock")
-			entries, _ := os.ReadDir(mockDir)
-			for _, e := range entries {
-				if e.IsDir() {
-					candidate := filepath.Join(mockDir, e.Name(), "dfu_application.zip")
-					if _, err := os.Stat(candidate); err == nil {
-						st.otaDFUPath = candidate
-						st.otaMockVersion = e.Name()
-					}
+			mockVer := viper.GetString("programs.system.firmware.mock_version")
+			if mockVer != "" {
+				st.otaMockVersion = "v" + mockVer
+				st.otaDFUPath = filepath.Join(st.workspace, "firmware", "mock", st.otaMockVersion, "dfu_application.zip")
+				if _, err := os.Stat(st.otaDFUPath); err != nil {
+					st.otaDFUPath = ""
 				}
 			}
 
