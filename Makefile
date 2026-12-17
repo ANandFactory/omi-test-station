@@ -858,7 +858,7 @@ define do_build
 		_nh=$$(sha256sum phases/flashgolden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 phases/flashgolden/embed/merged_CPUNET.hex 2>/dev/null); _nh=$${_nh%% *}; \
 		_extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 	fi; \
-	if [ "$(5)" = "system" ]; then \
+	if [ "$(5)" = "system" ] || [ "$(5)" = "mfg" ] || [ "$(5)" = "mfg-fast" ]; then \
 		_gv=$$($(YQ) '.programs.system.firmware.golden_version' $(REV_CONFIG) 2>/dev/null); \
 		_mv=$$($(YQ) '.programs.system.firmware.mock_version' $(REV_CONFIG) 2>/dev/null); \
 		_sys_app="phases/system/embed/firmware/golden-base/v$${_gv}/merged.hex"; \
