@@ -268,6 +268,9 @@ func flashNode(st *ppState) *station.TestNode {
 				})
 				return
 			}
+			if st.ctx.Identity != nil && st.ctx.Identity.Serial != "" {
+				st.ctx.FlashOpts.PreResetUICR = station.UICRIdentityWrites(st.ctx.Identity.Serial, station.BoardRev)
+			}
 			results, _ := st.ctx.Flash(map[string][]byte{"app": appHex, "net": netHex})
 			for _, r := range results {
 				r.Group = "Setup"

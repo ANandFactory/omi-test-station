@@ -106,7 +106,11 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 									opts.PreResetUICR = station.UICRIdentityWrites(st.ctx.PipelineSerial, station.BoardRev)
 								} else {
 									preFlashID := station.ReadUICRIdentityViaInstrument(st.ctx.Instruments.Programmer)
-									opts.PreResetUICR = station.UICRIdentityWrites(preFlashID.Serial, station.BoardRev)
+									serial := preFlashID.Serial
+									if serial == "" && st.ctx.Identity != nil {
+										serial = st.ctx.Identity.Serial
+									}
+									opts.PreResetUICR = station.UICRIdentityWrites(serial, station.BoardRev)
 								}
 								fr, ferr := station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
 								if fr != nil && (fr.RecoverApp || fr.RecoverNet) {

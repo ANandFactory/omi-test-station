@@ -99,6 +99,9 @@ func (st *fctState) buildTree() *station.TestNode {
 				ID:   "flash",
 				Name: "Flash",
 				Run: func(nc *station.PhaseCtx) {
+					if st.ctx.Identity != nil && st.ctx.Identity.Serial != "" {
+						st.ctx.FlashOpts.PreResetUICR = station.UICRIdentityWrites(st.ctx.Identity.Serial, station.BoardRev)
+					}
 					results, err := st.ctx.Flash(st.info.FirmwareImages)
 					for _, r := range results {
 						nc.AddResult(r)

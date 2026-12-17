@@ -2355,6 +2355,9 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 	if st.ctx.PreserveState {
 		opts = FlashOpts{FullErase: false, PreserveState: true, SkipVerify: true}
 	}
+	if st.ctx.Identity != nil && st.ctx.Identity.Serial != "" {
+		opts.PreResetUICR = UICRIdentityWrites(st.ctx.Identity.Serial, BoardRev)
+	}
 	images := []string{appHexPath}
 	if netHexPath != "" {
 		images = append(images, netHexPath)
