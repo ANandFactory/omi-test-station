@@ -93,11 +93,16 @@ ifeq ($(CGO_ENABLED),)
 endif
 
 # Config reader: deep-merge root + revision YAML (revision overrides root).
-# Uses yq (https://github.com/mikefarah/yq) — single static binary, no Go/Python at parse time.
-CFGMERGE = yq eval-all 'select(fileIndex == 0) * select(fileIndex == 1)'
+# Uses yq (https://github.com/mikefarah/yq) — auto-installs to build/ if not in PATH.
+YQ_VERSION := 4.55.1
+YQ := $(shell which yq 2>/dev/null || \
+  { mkdir -p $(BUILDDIR) && \
+    wget -qO $(BUILDDIR)/yq https://github.com/mikefarah/yq/releases/download/v$(YQ_VERSION)/yq_$$(uname -s | tr A-Z a-z)_amd64 2>/dev/null && \
+    chmod +x $(BUILDDIR)/yq && echo $(BUILDDIR)/yq; })
+CFGMERGE = $(YQ) eval-all 'select(fileIndex == 0) * select(fileIndex == 1)'
 
 # $(call cfg,<dotpath>) — read merged config value
-cfg = $(shell $(CFGMERGE) $(ROOT_CONFIG) $(REV_CONFIG) | yq '.$(1)' 2>/dev/null)
+cfg = $(shell $(CFGMERGE) $(ROOT_CONFIG) $(REV_CONFIG) | $(YQ) '.$(1)' 2>/dev/null)
 
 # Convenience aliases
 program_id     = $(call cfg,programs.$(1).id)
@@ -835,8 +840,8 @@ define do_build
 		_extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 	fi; \
 	if [ "$(5)" = "system" ]; then \
-		_gv=$$(yq '.programs.system.firmware.golden_version' $(REV_CONFIG) 2>/dev/null); \
-		_mv=$$(yq '.programs.system.firmware.mock_version' $(REV_CONFIG) 2>/dev/null); \
+		_gv=$$($(YQ) '.programs.system.firmware.golden_version' $(REV_CONFIG) 2>/dev/null); \
+		_mv=$$($(YQ) '.programs.system.firmware.mock_version' $(REV_CONFIG) 2>/dev/null); \
 		_sys_app="phases/system/embed/firmware/golden-base/v$${_gv}/merged.hex"; \
 		_sys_net="phases/system/embed/firmware/golden-base/v$${_gv}/merged_CPUNET.hex"; \
 		if [ -n "$$_sys_app" ]; then _ah=$$(sha256sum "$$_sys_app" 2>/dev/null || shasum -a 256 "$$_sys_app" 2>/dev/null); _ah=$${_ah%% *}; \
@@ -962,7 +967,7 @@ ANF_ALL_PROGRAMS := provision fct rf acoustic slt system flash-golden
 
 programs-sync:
 	@echo "=== Syncing build configs to platform ==="
-	@_cfgread() { $(CFGMERGE) $(ROOT_CONFIG) $(REV_CONFIG) | yq ".$$1" 2>/dev/null; }; \
+	@_cfgread() { $(CFGMERGE) $(ROOT_CONFIG) $(REV_CONFIG) | $(YQ) ".$$1" 2>/dev/null; }; \
 	_sync() { \
 		_pid=$$1; _cmd=$$2; \
 		_ver=$$($(ANF_CLI) programs get "$$_pid" 2>/dev/null \
