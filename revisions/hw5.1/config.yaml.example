@@ -19,7 +19,7 @@ programs:
   system:
     id: "b039e903-45c3-4f48-a05d-a13d6f766fb8"
     name: "System HW5.1"
-    version: "3.1.14"
+    version: "3.1.15"
     firmware:
       golden_version: "3.0.24"
       mock_version: "3.0.999"
