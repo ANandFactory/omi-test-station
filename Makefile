@@ -138,8 +138,8 @@ ANF_PROGRAM_ID         ?=
 ANF_PROGRAM_NAME       ?=
 ANF_PROGRAM_VERSION    ?=
 ANF_PROGRAM_RELEASE_ID ?=
-ANF_STT_PROVIDER    ?= $(call station_cfg,stt_service_id)
-ANF_VISION_PROVIDER ?= $(call station_cfg,vision_service_id)
+ANF_STT_PROVIDER    ?= $(or $(call station_cfg,stt_service_id),$(shell awk -F'"' '/stt_service_id:/{print $$2; exit}' $(ROOT_CONFIG) 2>/dev/null))
+ANF_VISION_PROVIDER ?= $(or $(call station_cfg,vision_service_id),$(shell awk -F'"' '/vision_service_id:/{print $$2; exit}' $(ROOT_CONFIG) 2>/dev/null))
 ANF_STATION_UUID    ?= $(or $(ANF_STATION_ID),$(call station_cfg,id))
 
 # Platform mode: fail fast if required vars are missing
