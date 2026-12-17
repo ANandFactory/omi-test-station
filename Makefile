@@ -836,8 +836,8 @@ define do_build
 		_extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 	fi; \
 	if [ "$(5)" = "system" ]; then \
-		_gv=$$(go run ./cmd/cfgread --root $(ROOT_CONFIG) --rev $(REV_CONFIG) programs.system.firmware.golden_version 2>/dev/null); \
-		_mv=$$(go run ./cmd/cfgread --root $(ROOT_CONFIG) --rev $(REV_CONFIG) programs.system.firmware.mock_version 2>/dev/null); \
+		_gv=$$($(CFGREAD_BIN) --root $(ROOT_CONFIG) --rev $(REV_CONFIG) programs.system.firmware.golden_version 2>/dev/null); \
+		_mv=$$($(CFGREAD_BIN) --root $(ROOT_CONFIG) --rev $(REV_CONFIG) programs.system.firmware.mock_version 2>/dev/null); \
 		_sys_app="phases/system/embed/firmware/golden-base/v$${_gv}/merged.hex"; \
 		_sys_net="phases/system/embed/firmware/golden-base/v$${_gv}/merged_CPUNET.hex"; \
 		if [ -n "$$_sys_app" ]; then _ah=$$(sha256sum "$$_sys_app" 2>/dev/null || shasum -a 256 "$$_sys_app" 2>/dev/null); _ah=$${_ah%% *}; \
@@ -940,7 +940,7 @@ platform-anf-package-acoustic:
 platform-anf-package-slt:
 	$(call package_program,./cmd/omi-slt,omi-slt$(HWREV_SUFFIX),slt)
 
-platform-anf-package-system:
+platform-anf-package-system: $(CFGREAD_BIN)
 	$(call package_program,./cmd/omi-system,omi-system$(HWREV_SUFFIX),system)
 
 platform-anf-package-flash-golden:
