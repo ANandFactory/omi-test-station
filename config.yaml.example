@@ -1,52 +1,47 @@
-# omi-test-station — per-station configuration (gitignored)
+# omi-test-station configuration
 #
-# Copy this file to config.yaml and edit for your station:
+# Copy to config.yaml and edit for your station:
 #   cp config.yaml.example config.yaml
 #
-# Station identity, instruments, calibration, run options.
-# Revision-specific config (programs, versions) lives in config.hw<rev>.yaml (tracked).
+# Station-first schema: local objects first, platform references inline.
+# Firmware versions per program drive promote targets and Go runtime paths.
+# Naming: `id` = this object's platform UUID, `_id` suffix = reference to another object.
 #
-# Priority (lowest to highest): ldflags < config.yaml < env vars < CLI flags
+# Priority: config.yaml < CLI flags < ldflags (highest)
 #
-# Viper loads this at runtime for station identity and instruments.
+# Revision overlays: revisions/hw5.1/config.yaml merges on top at runtime.
+# See revisions/hw5.1/config.yaml.example for HW5.1-specific overrides.
 
-# --- Station identity ---
-# Burned into the binary at build time. Override per-build:
-#   make local-build PHASE=fct STATION_ID=MY-STATION
 station:
-  id: DEV
-  platform_id: ""  # platform station UUID (required for provision API)
-  location: local
-  operator: dev
+  name: "MY-STATION"
+  id: ""                    # platform station UUID
+  location: "lab"
+  operator: "dev"
+  board_revision: "5.0"
+  token: ""                 # st_... upload token (local dev only — platform builds use ldflags)
+  product_id: "a503ef31-8b58-4b47-a693-8e2075728b71"
+  revision_id: "ab97a79f-52ad-43d6-a115-ba89e9a53835"
+  stt_service_id: "1c3b89df-deaf-4a1e-afee-de5aac28d22c"
+  vision_service_id: "1a564a46-dc46-4660-aa06-2d9b6a194ff5"
 
-# --- Instruments ---
-# Each field is a spec string: "type" or "type:param"
-# Leave empty or omit for auto-detection based on OS.
+# Instruments: each field is a spec string "type" or "type:param".
+# Leave empty for auto-detection.
 #
-# Mac setup (auto-detected):
-#   programmer: "jlink"        # or "jlink:SERIAL" for specific probe
-#   ble: "native"              # macOS bleak
-#   speaker: "native"          # macOS afplay
-#   camera: ""                 # imagesnap (if available)
-#
-# Android phone setup:
-#   phone: "SERIAL"            # ADB serial — expands to ble+speaker+camera
-#   programmer: "jlink"
-#
-# Phone shorthand: setting phone auto-fills ble, speaker, camera
-# to android:http / android:adb unless explicitly set.
+# Mac:     programmer: "jlink", ble: "native", speaker: "native"
+# Windows: programmer: "nrfutil:SERIAL", ble: "native", uart: "COMx"
+# Phone:   phone: "ADB_SERIAL" (auto-fills ble+speaker+camera)
 instruments:
   programmer: "jlink"
   ble: "native"
-  camera: ""
+  camera: "none"
   speaker: "native"
   phone: ""
-  uart:
-    baud: 230400
+  power: "none"
+  qrcode: "terminal"
+  uart: ""
+  baud: 230400
 
-# --- Vision calibration ---
-# Set by running: omi-fct calibrate --phone --save config.yaml
-# Values are in pixels relative to the camera image.
+# Vision calibration — set by: omi-fct calibrate --phone --save config.yaml
 calibration:
   board_center_x: 0
   board_center_y: 0
@@ -56,50 +51,57 @@ calibration:
   canny_threshold: 120
   accum_threshold: 80
 
-# --- Run options ---
-run:
-  timeout: 120          # seconds per test phase
-  output: runs          # output directory for results
-  dut_id: DUT001        # default DUT identifier
-  board: "Omi CV1"      # board name in reports
-  verbose: true         # print detailed output
-
-# --- Platform (AnandFactory) ---
-# Program IDs and station IDs are shared across all stations.
-# For local dev: set token here or via ANF_TOKEN env var.
-# Platform builds burn the token via ldflags (overrides this).
-platform:
-  token: ""  # st_... upload token (local dev only — platform builds use ldflags)
-  base_url: "https://platform.anandfactory.com"
-  product_id: "a503ef31-8b58-4b47-a693-8e2075728b71"
-  revision_id: "ab97a79f-52ad-43d6-a115-ba89e9a53835"
-  stt_provider: "1c3b89df-deaf-4a1e-afee-de5aac28d22c"
-  vision_provider: "1a564a46-dc46-4660-aa06-2d9b6a194ff5"
-  repo_url: "claude@100.125.36.102:/home/claude/git/omi-test-station.git"
-  repo_ref: main
-  programs:
-    provision: "f7dc6a58-d754-4699-9890-207fd65735f5"
-    fct: "8b2b4615-a514-49a0-9913-8035af1ce623"
-    rf: "e096e63c-ee86-421d-a8f1-7894396ac479"
-    acoustic: "0ca194b4-1d47-411f-a5ca-4354df503cb4"
-    slt: "63e1d035-55a8-4f94-b9f7-5a2b85c6450c"
-    system: "e0da1973-c3e2-412f-8d00-8c5d3223d0d9"
-    flash-golden: "c5d1347c-f0b6-45db-aa51-3073c2a6b82e"
-    mfg: "2dfa1489-56c3-4b68-a0d1-a3874287bac5"
-  stations:
-    gettop: "12321560-c45f-4da0-a9b2-ae534753b50b"
-    hal: "8df6bf85-4bf0-46c5-83b0-c48d286022b9"
-
-# --- Build versions (read by Makefile for ldflags) ---
-# Bump these when releasing a new version.
-build:
-  phases:
-    provision: "3.0.6"
-    fct: "3.0.6"
-    rf: "3.0.6"
-    acoustic: "3.0.6"
-    slt: "3.0.6"
-    system: "3.0.7"
-    flash-golden: "3.0.6"
-    mfg: "3.0.9"
-  companion_version: "1.3.0"
+# Programs: per-program config with platform IDs, versions, and firmware.
+# Bump version before each deploy — platform rejects duplicates.
+#
+# firmware.golden_version / mock_version:
+#   Source of truth for which firmware is embedded and used at runtime.
+#   - Makefile promote targets read these (make promote-golden, make promote-mock)
+#   - Go code reads these via Viper at runtime (zero directory scanning)
+#   - Source firmware lives in firmware/golden-base/vVERSION/ and firmware/mock/vVERSION/
+programs:
+  provision:
+    id: "f7dc6a58-d754-4699-9890-207fd65735f5"
+    name: "Provision"
+    version: "3.0.41"
+  fct:
+    id: "8b2b4615-a514-49a0-9913-8035af1ce623"
+    name: "FCT"
+    version: "3.0.41"
+  rf:
+    id: "e096e63c-ee86-421d-a8f1-7894396ac479"
+    name: "RF"
+    version: "3.0.7"
+  acoustic:
+    id: "0ca194b4-1d47-411f-a5ca-4354df503cb4"
+    name: "Acoustic"
+    version: "3.0.7"
+  slt:
+    id: "63e1d035-55a8-4f94-b9f7-5a2b85c6450c"
+    name: "SLT"
+    version: "3.0.7"
+  system:
+    id: "e0da1973-c3e2-412f-8d00-8c5d3223d0d9"
+    name: "System"
+    version: "3.0.47"
+    firmware:
+      golden_version: "3.0.24"    # golden-base firmware flashed before OTA test
+      mock_version: "3.0.999"     # mock DFU uploaded via OTA to test upgrade path
+  flash-golden:
+    id: "c5d1347c-f0b6-45db-aa51-3073c2a6b82e"
+    name: "Flash Golden"
+    version: "3.0.16"
+    firmware:
+      golden_version: "3.0.24"    # production golden firmware flashed to device
+  mfg:
+    id: "2dfa1489-56c3-4b68-a0d1-a3874287bac5"
+    name: "Manufacturing"
+    version: "3.0.91"
+  mfg-fast:
+    id: "675544d7-05d2-4b1d-9594-1039bd393930"
+    name: "Manufacturing Fast"
+    version: "3.0.6"
+  power-profile:
+    id: "5ec9911e-2d0c-45c3-a64d-1900635bc9bd"
+    name: "Power Profile"
+    version: "3.0.17"
