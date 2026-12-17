@@ -103,6 +103,7 @@ cfg = $(shell python3 -Ic "$(_merge);print(c.get('$(1)',{}).get('$(2)',''))" 2>/
 program_id   = $(shell python3 -Ic "$(_merge);print(c.get('programs',{}).get('$(1)',{}).get('id',''))" 2>/dev/null)
 program_name = $(shell python3 -Ic "$(_merge);print(c.get('programs',{}).get('$(1)',{}).get('name',''))" 2>/dev/null)
 program_ver  = $(shell python3 -c "$(_merge);print(c.get('programs',{}).get('$(1)',{}).get('version','dev'))" 2>/dev/null || echo "dev")
+program_fw   = $(shell python3 -Ic "$(_merge);print(c.get('programs',{}).get('$(1)',{}).get('firmware',{}).get('$(2)',''))" 2>/dev/null)
 station_cfg  = $(call cfg,station,$(1))
 instrument_cfg = $(call cfg,instruments,$(1))
 
@@ -228,8 +229,8 @@ help:
 	@echo "  make programs-sync                           Sync build configs to platform"
 	@echo "  make embed-ref                               Re-transcribe speech WAV → ref JSON"
 	@echo "  make firmware-build-fct                      Build test firmware + embed hex"
-	@echo "  make promote-golden VERSION=3.0.24           Promote golden to ALL embed locations"
-	@echo "  make promote-mock VERSION=3.0.999             Promote mock DFU to system test embed"
+	@echo "  make promote-golden                           Promote golden (from config.yaml) to ALL embed locations"
+	@echo "  make promote-mock                              Promote mock DFU (from config.yaml) to system test embed"
 	@echo "  make companion-build                         Build companion APK (requires VPS)"
 	@echo "  make setup / make clean"
 	@echo ""
@@ -682,7 +683,8 @@ embed-system-firmware:
 #     Place in firmware/golden-base/vVERSION/ with a golden.json manifest.
 #
 #   HOW TO PROMOTE:
-#     make promote-golden VERSION=3.0.24
+#     make promote-golden                  (reads from config.yaml)
+#     make promote-golden VERSION=3.0.24   (override)
 #   Copies to ALL embed locations:
 #     1. phases/flashgolden/embed/          (Flash Golden phase — production flash)
 #     2. phases/system/embed/firmware/golden-base/vVERSION/  (System Test — OTA baseline)
@@ -692,19 +694,20 @@ GOLDEN_JSON      := $(GOLDEN_EMBED)/golden.json
 SYSTEM_GOLDEN    := phases/system/embed/firmware/golden-base
 
 promote-golden:
-	@test -n "$(VERSION)" || { echo "Usage: make promote-golden VERSION=3.0.24"; exit 1; }
-	@_src="firmware/golden-base/v$(VERSION)"; \
+	$(eval _GOLDEN_VER := $(or $(VERSION),$(call program_fw,flash-golden,golden_version)))
+	@test -n "$(_GOLDEN_VER)" || { echo "ERROR: set VERSION= or programs.flash-golden.firmware.golden_version in config.yaml"; exit 1; }
+	@_src="firmware/golden-base/v$(_GOLDEN_VER)"; \
 	test -d "$$_src" || { echo "ERROR: $$_src not found. Available:"; ls firmware/golden-base/; exit 1; }; \
 	_app=""; _net=""; \
-	for f in "$$_src"/Omi_CV1_v$(VERSION).hex "$$_src"/merged.hex; do \
+	for f in "$$_src"/Omi_CV1_v$(_GOLDEN_VER).hex "$$_src"/merged.hex; do \
 		[ -f "$$f" ] && { _app="$$f"; break; }; \
 	done; \
-	for f in "$$_src"/Omi_CV1_v$(VERSION)_CPUNET.hex "$$_src"/merged_CPUNET.hex; do \
+	for f in "$$_src"/Omi_CV1_v$(_GOLDEN_VER)_CPUNET.hex "$$_src"/merged_CPUNET.hex; do \
 		[ -f "$$f" ] && { _net="$$f"; break; }; \
 	done; \
 	test -n "$$_app" || { echo "ERROR: no APP hex in $$_src"; exit 1; }; \
 	test -n "$$_net" || { echo "ERROR: no NET hex in $$_src"; exit 1; }; \
-	echo "=== Promoting golden firmware v$(VERSION) ==="; \
+	echo "=== Promoting golden firmware v$(_GOLDEN_VER) ==="; \
 	echo "  Source:  $$_src"; \
 	echo "  APP hex: $$(basename $$_app)"; \
 	echo "  NET hex: $$(basename $$_net)"; \
@@ -717,20 +720,20 @@ promote-golden:
 	_app_name=$$(basename "$$_app"); \
 	_net_name=$$(basename "$$_net"); \
 	_today=$$(date -u +%Y-%m-%d); \
-	printf '{\n  "firmware_version": "$(VERSION)",\n  "source": "firmware/golden-base/v$(VERSION)",\n  "app_hex": {\n    "file": "merged.hex",\n    "source_name": "%s",\n    "sha256": "%s"\n  },\n  "net_hex": {\n    "file": "merged_CPUNET.hex",\n    "source_name": "%s",\n    "sha256": "%s"\n  },\n  "updated_at": "%s"\n}\n' "$$_app_name" "$$_ah" "$$_net_name" "$$_nh" "$$_today" > $(GOLDEN_JSON); \
+	printf '{\n  "firmware_version": "$(_GOLDEN_VER)",\n  "source": "firmware/golden-base/v$(_GOLDEN_VER)",\n  "app_hex": {\n    "file": "merged.hex",\n    "source_name": "%s",\n    "sha256": "%s"\n  },\n  "net_hex": {\n    "file": "merged_CPUNET.hex",\n    "source_name": "%s",\n    "sha256": "%s"\n  },\n  "updated_at": "%s"\n}\n' "$$_app_name" "$$_ah" "$$_net_name" "$$_nh" "$$_today" > $(GOLDEN_JSON); \
 	echo "    APP sha256: $$_ah"; \
 	echo "    NET sha256: $$_nh"; \
 	echo ""; \
 	echo "  [2/2] System Test golden-base..."; \
 	rm -rf "$(SYSTEM_GOLDEN)"/*; \
-	mkdir -p "$(SYSTEM_GOLDEN)/v$(VERSION)"; \
-	cp "$$_app" "$(SYSTEM_GOLDEN)/v$(VERSION)/merged.hex"; \
-	cp "$$_net" "$(SYSTEM_GOLDEN)/v$(VERSION)/merged_CPUNET.hex"; \
-	cp "$(GOLDEN_JSON)" "$(SYSTEM_GOLDEN)/v$(VERSION)/golden.json"; \
-	echo "    $(SYSTEM_GOLDEN)/v$(VERSION)/merged.hex"; \
-	echo "    $(SYSTEM_GOLDEN)/v$(VERSION)/merged_CPUNET.hex"; \
+	mkdir -p "$(SYSTEM_GOLDEN)/v$(_GOLDEN_VER)"; \
+	cp "$$_app" "$(SYSTEM_GOLDEN)/v$(_GOLDEN_VER)/merged.hex"; \
+	cp "$$_net" "$(SYSTEM_GOLDEN)/v$(_GOLDEN_VER)/merged_CPUNET.hex"; \
+	cp "$(GOLDEN_JSON)" "$(SYSTEM_GOLDEN)/v$(_GOLDEN_VER)/golden.json"; \
+	echo "    $(SYSTEM_GOLDEN)/v$(_GOLDEN_VER)/merged.hex"; \
+	echo "    $(SYSTEM_GOLDEN)/v$(_GOLDEN_VER)/merged_CPUNET.hex"; \
 	echo ""; \
-	echo "=== Golden v$(VERSION) promoted to ALL embed locations ==="
+	echo "=== Golden v$(_GOLDEN_VER) promoted to ALL embed locations ==="
 
 update-golden-fw: promote-golden
 
@@ -775,25 +778,27 @@ check-golden:
 #     Place in firmware/mock/vVERSION/ with a SOURCE.md noting the build.
 #
 #   HOW TO PROMOTE:
-#     make promote-mock VERSION=3.0.999
+#     make promote-mock                    (reads from config.yaml)
+#     make promote-mock VERSION=3.0.999    (override)
 #   Copies mock DFU from firmware/mock/vVERSION/ into system test embed.
 
 SYSTEM_MOCK := phases/system/embed/firmware/mock
 
 promote-mock:
-	@test -n "$(VERSION)" || { echo "Usage: make promote-mock VERSION=3.0.999"; exit 1; }
-	@_src="firmware/mock/v$(VERSION)"; \
+	$(eval _MOCK_VER := $(or $(VERSION),$(call program_fw,system,mock_version)))
+	@test -n "$(_MOCK_VER)" || { echo "ERROR: set VERSION= or programs.system.firmware.mock_version in config.yaml"; exit 1; }
+	@_src="firmware/mock/v$(_MOCK_VER)"; \
 	test -d "$$_src" || { echo "ERROR: $$_src not found. Available:"; ls firmware/mock/; exit 1; }; \
 	test -f "$$_src/dfu_application.zip" || { echo "ERROR: no dfu_application.zip in $$_src"; exit 1; }; \
-	echo "=== Promoting mock DFU v$(VERSION) ==="; \
+	echo "=== Promoting mock DFU v$(_MOCK_VER) ==="; \
 	echo "  Source: $$_src"; \
 	rm -rf "$(SYSTEM_MOCK)"/*; \
-	mkdir -p "$(SYSTEM_MOCK)/v$(VERSION)"; \
-	cp -r "$$_src"/* "$(SYSTEM_MOCK)/v$(VERSION)/"; \
-	_sh=$$(sha256sum "$(SYSTEM_MOCK)/v$(VERSION)/dfu_application.zip" 2>/dev/null || shasum -a 256 "$(SYSTEM_MOCK)/v$(VERSION)/dfu_application.zip"); _sh=$${_sh%% *}; \
-	echo "  → $(SYSTEM_MOCK)/v$(VERSION)/"; \
+	mkdir -p "$(SYSTEM_MOCK)/v$(_MOCK_VER)"; \
+	cp -r "$$_src"/* "$(SYSTEM_MOCK)/v$(_MOCK_VER)/"; \
+	_sh=$$(sha256sum "$(SYSTEM_MOCK)/v$(_MOCK_VER)/dfu_application.zip" 2>/dev/null || shasum -a 256 "$(SYSTEM_MOCK)/v$(_MOCK_VER)/dfu_application.zip"); _sh=$${_sh%% *}; \
+	echo "  → $(SYSTEM_MOCK)/v$(_MOCK_VER)/"; \
 	echo "  dfu_application.zip sha256: $$_sh"; \
-	echo "=== Mock v$(VERSION) promoted ==="
+	echo "=== Mock v$(_MOCK_VER) promoted ==="
 
 # ============================================================================
 #  Builder Setup (cross-compile toolchains for all 3 platforms)
