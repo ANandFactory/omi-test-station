@@ -722,6 +722,7 @@ promote-golden:
 	echo "    NET sha256: $$_nh"; \
 	echo ""; \
 	echo "  [2/2] System Test golden-base..."; \
+	rm -rf "$(SYSTEM_GOLDEN)"/*; \
 	mkdir -p "$(SYSTEM_GOLDEN)/v$(VERSION)"; \
 	cp "$$_app" "$(SYSTEM_GOLDEN)/v$(VERSION)/merged.hex"; \
 	cp "$$_net" "$(SYSTEM_GOLDEN)/v$(VERSION)/merged_CPUNET.hex"; \
