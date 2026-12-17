@@ -1065,7 +1065,7 @@ _deploy-run:
 	echo "=== Manufacturer simulation ==="; \
 	echo "  Temp dir: $$DIR (clean — no config.yaml)"; \
 	unzip -qo "$$ZIP" -d "$$DIR"; \
-	BIN=$$(find "$$DIR" -type f \( -name "omi-$(PROGRAM)*" -o -name "omi-mfg*" \) | head -1); \
+	BIN=$$(ls "$$DIR"/*/omi-$(PROGRAM)* "$$DIR"/*/omi-mfg* 2>/dev/null | head -1); \
 	test -n "$$BIN" || { echo "ERROR: binary not found in $$ZIP"; rm -rf "$$DIR"; exit 1; }; \
 	chmod +x "$$BIN"; \
 	echo "  Binary:  $$(basename $$BIN)"; \
