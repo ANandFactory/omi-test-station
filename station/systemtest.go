@@ -3428,6 +3428,9 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 			}
 
 			mockVer := viper.GetString("programs.system.firmware.mock_version")
+			if mockVer == "" {
+				mockVer = detectEmbeddedGoldenVersion(filepath.Join(st.workspace, "firmware", "mock"))
+			}
 			if mockVer != "" {
 				st.otaMockVersion = "v" + mockVer
 				st.otaDFUPath = filepath.Join(st.workspace, "firmware", "mock", st.otaMockVersion, "dfu_application.zip")
