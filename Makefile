@@ -255,7 +255,11 @@ help:
 #            Fastest iteration loop. No platform interaction.
 #
 #  deploy  — Push code to platform, create a DRAFT release, build on platform,
-#            download the binary, run on hardware, render report.
+#            download the binary, run on hardware, upload results to ANF, render report.
+#            The platform-built binary has ANF credentials baked in via ldflags,
+#            so it auto-uploads test results when it runs. Get the report link:
+#              anandfactory program-releases runs <release_id> --json
+#              anandfactory runs get <station_id> <run_id> --json  → report_url
 #            The release stays draft — manufacturers cannot see or download it.
 #            After verifying the report, run `make promote` to publish.
 #
