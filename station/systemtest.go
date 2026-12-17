@@ -2306,12 +2306,9 @@ func (st *NativeSystemTest) testFirmwareHashes() {
 func (st *NativeSystemTest) testFlashGoldenBase() {
 	goldenVer := viper.GetString("programs.system.firmware.golden_version")
 	if goldenVer == "" {
-		goldenVer = detectEmbeddedGoldenVersion(filepath.Join(st.workspace, "firmware", "golden-base"))
-	}
-	if goldenVer == "" {
 		st.addResult(TestResult{
 			TestID: "flash_golden_base", Verdict: "FAIL",
-			Detail: "golden_version: not set in config and no embedded golden-base firmware found",
+			Detail: "programs.system.firmware.golden_version not set (check config.yaml or build ldflags)",
 		})
 		return
 	}
@@ -3428,9 +3425,6 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 			}
 
 			mockVer := viper.GetString("programs.system.firmware.mock_version")
-			if mockVer == "" {
-				mockVer = detectEmbeddedGoldenVersion(filepath.Join(st.workspace, "firmware", "mock"))
-			}
 			if mockVer != "" {
 				st.otaMockVersion = "v" + mockVer
 				st.otaDFUPath = filepath.Join(st.workspace, "firmware", "mock", st.otaMockVersion, "dfu_application.zip")
@@ -3548,19 +3542,6 @@ func extractEmbedFS(fsys embed.FS, prefix, destDir string) error {
 		}
 		return os.WriteFile(dest, data, 0644)
 	})
-}
-
-func detectEmbeddedGoldenVersion(goldenBaseDir string) string {
-	entries, err := os.ReadDir(goldenBaseDir)
-	if err != nil {
-		return ""
-	}
-	for _, e := range entries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), "v") {
-			return strings.TrimPrefix(e.Name(), "v")
-		}
-	}
-	return ""
 }
 
 func computeFirmwareHashes(workspace string) map[string]string {
