@@ -836,8 +836,12 @@ define do_build
 		_extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 	fi; \
 	if [ "$(5)" = "system" ]; then \
-		_gv=$$($(CFGREAD_BIN) --root $(ROOT_CONFIG) --rev $(REV_CONFIG) programs.system.firmware.golden_version 2>/dev/null); \
-		_mv=$$($(CFGREAD_BIN) --root $(ROOT_CONFIG) --rev $(REV_CONFIG) programs.system.firmware.mock_version 2>/dev/null); \
+		echo "    [debug] CFGREAD_BIN=$(CFGREAD_BIN) ROOT=$(ROOT_CONFIG) REV=$(REV_CONFIG)"; \
+		echo "    [debug] cfgread exists: $$(ls -la $(CFGREAD_BIN) 2>&1)"; \
+		_gv=$$($(CFGREAD_BIN) --root $(ROOT_CONFIG) --rev $(REV_CONFIG) programs.system.firmware.golden_version 2>&1); \
+		echo "    [debug] golden_version=$$_gv"; \
+		_mv=$$($(CFGREAD_BIN) --root $(ROOT_CONFIG) --rev $(REV_CONFIG) programs.system.firmware.mock_version 2>&1); \
+		echo "    [debug] mock_version=$$_mv"; \
 		_sys_app="phases/system/embed/firmware/golden-base/v$${_gv}/merged.hex"; \
 		_sys_net="phases/system/embed/firmware/golden-base/v$${_gv}/merged_CPUNET.hex"; \
 		if [ -n "$$_sys_app" ]; then _ah=$$(sha256sum "$$_sys_app" 2>/dev/null || shasum -a 256 "$$_sys_app" 2>/dev/null); _ah=$${_ah%% *}; \
