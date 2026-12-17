@@ -3427,13 +3427,16 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 			}
 
 			mockDir := filepath.Join(st.workspace, "firmware", "mock")
-			entries, _ := os.ReadDir(mockDir)
-			for _, e := range entries {
-				if e.IsDir() {
+			if entries, err := os.ReadDir(mockDir); err == nil {
+				for _, e := range entries {
+					if !e.IsDir() {
+						continue
+					}
 					candidate := filepath.Join(mockDir, e.Name(), "dfu_application.zip")
 					if _, err := os.Stat(candidate); err == nil {
 						st.otaDFUPath = candidate
 						st.otaMockVersion = e.Name()
+						break
 					}
 				}
 			}

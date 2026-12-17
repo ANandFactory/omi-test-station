@@ -786,6 +786,7 @@ promote-mock:
 	test -f "$$_src/dfu_application.zip" || { echo "ERROR: no dfu_application.zip in $$_src"; exit 1; }; \
 	echo "=== Promoting mock DFU v$(VERSION) ==="; \
 	echo "  Source: $$_src"; \
+	rm -rf "$(SYSTEM_MOCK)"/*; \
 	mkdir -p "$(SYSTEM_MOCK)/v$(VERSION)"; \
 	cp -r "$$_src"/* "$(SYSTEM_MOCK)/v$(VERSION)/"; \
 	_sh=$$(sha256sum "$(SYSTEM_MOCK)/v$(VERSION)/dfu_application.zip" 2>/dev/null || shasum -a 256 "$(SYSTEM_MOCK)/v$(VERSION)/dfu_application.zip"); _sh=$${_sh%% *}; \
