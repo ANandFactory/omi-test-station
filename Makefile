@@ -175,7 +175,7 @@ BASE_LDFLAGS := -s -w \
 ldflags_for = $(BASE_LDFLAGS) \
   -X '$(GOMOD)/station.ANFProgramID=$(if $(ANF_PROGRAM_ID),$(ANF_PROGRAM_ID),$(call program_id,$(1)))' \
   -X '$(GOMOD)/station.ANFProgramName=$(if $(ANF_PROGRAM_NAME),$(ANF_PROGRAM_NAME),$(call program_name,$(1)))' \
-  -X '$(GOMOD)/station.Version=$(call program_ver,$(1))'
+  -X '$(GOMOD)/station.Version=$(if $(ANF_PROGRAM_VERSION),$(patsubst v%,%,$(ANF_PROGRAM_VERSION)),$(call program_ver,$(1)))'
 
 
 .PHONY: help clean setup doctor dev-env status dev deploy promote report-preview programs-sync vet fmt lint test \
@@ -823,7 +823,7 @@ os_display = $(or $(patsubst $(1)-$(2)=%,%,$(filter $(1)-$(2)=%,$(DISPLAY_NAMES)
 define do_build
 	$(eval _suffix := $(if $(filter windows,$(3)),.exe,))
 	$(eval _display := $(call os_display,$(3),$(4)))
-	$(eval _pver := $(call program_ver,$(5)))
+	$(eval _pver := $(if $(ANF_PROGRAM_VERSION),$(patsubst v%,%,$(ANF_PROGRAM_VERSION)),$(call program_ver,$(5))))
 	$(eval _dirname := $(2)-$(_pver)-$(_display))
 	$(eval _binname := $(2)$(_suffix))
 	@echo "  Building $(_dirname)..."
@@ -836,8 +836,8 @@ define do_build
 		_extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 	fi; \
 	if [ "$(5)" = "system" ]; then \
-		_gv="$(call program_fw,system,golden_version)"; \
-		_mv="$(call program_fw,system,mock_version)"; \
+		_gv=$$(go run ./cmd/cfgread --root $(ROOT_CONFIG) --rev $(REV_CONFIG) programs.system.firmware.golden_version 2>/dev/null); \
+		_mv=$$(go run ./cmd/cfgread --root $(ROOT_CONFIG) --rev $(REV_CONFIG) programs.system.firmware.mock_version 2>/dev/null); \
 		_sys_app="phases/system/embed/firmware/golden-base/v$${_gv}/merged.hex"; \
 		_sys_net="phases/system/embed/firmware/golden-base/v$${_gv}/merged_CPUNET.hex"; \
 		if [ -n "$$_sys_app" ]; then _ah=$$(sha256sum "$$_sys_app" 2>/dev/null || shasum -a 256 "$$_sys_app" 2>/dev/null); _ah=$${_ah%% *}; \
