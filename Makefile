@@ -92,21 +92,20 @@ ifeq ($(CGO_ENABLED),)
   endif
 endif
 
-# Merged config reader: root config.yaml + revisions/hw<rev>/config.yaml overlay.
-# Revision fields override root. Same merge Viper does at runtime.
-# Uses Go — no Python dependency. `go run` caches the binary after first build.
-CFGREAD = go run ./cmd/cfgread --root $(ROOT_CONFIG) --rev $(REV_CONFIG)
+# Config reader: deep-merge root + revision YAML (revision overrides root).
+# Uses yq (https://github.com/mikefarah/yq) — single static binary, no Go/Python at parse time.
+CFGMERGE = yq eval-all 'select(fileIndex == 0) * select(fileIndex == 1)'
 
-# $(call cfg,<section>,<field>) — read merged config
-cfg = $(shell $(CFGREAD) $(1).$(2) 2>/dev/null)
+# $(call cfg,<dotpath>) — read merged config value
+cfg = $(shell $(CFGMERGE) $(ROOT_CONFIG) $(REV_CONFIG) | yq '.$(1)' 2>/dev/null)
 
 # Convenience aliases
-program_id     = $(shell $(CFGREAD) programs.$(1).id 2>/dev/null)
-program_name   = $(shell $(CFGREAD) programs.$(1).name 2>/dev/null)
-program_ver    = $(shell $(CFGREAD) programs.$(1).version 2>/dev/null || echo "dev")
-program_fw     = $(shell $(CFGREAD) programs.$(1).firmware.$(2) 2>/dev/null)
-station_cfg    = $(call cfg,station,$(1))
-instrument_cfg = $(call cfg,instruments,$(1))
+program_id     = $(call cfg,programs.$(1).id)
+program_name   = $(call cfg,programs.$(1).name)
+program_ver    = $(or $(call cfg,programs.$(1).version),dev)
+program_fw     = $(call cfg,programs.$(1).firmware.$(2))
+station_cfg    = $(call cfg,station.$(1))
+instrument_cfg = $(call cfg,instruments.$(1))
 
 # Companion app version + hash
 COMPANION_VERSION := 1.3.0
@@ -138,8 +137,8 @@ ANF_PROGRAM_ID         ?=
 ANF_PROGRAM_NAME       ?=
 ANF_PROGRAM_VERSION    ?=
 ANF_PROGRAM_RELEASE_ID ?=
-ANF_STT_PROVIDER    ?= $(or $(call station_cfg,stt_service_id),$(shell awk -F'"' '/stt_service_id:/{print $$2; exit}' $(ROOT_CONFIG) 2>/dev/null))
-ANF_VISION_PROVIDER ?= $(or $(call station_cfg,vision_service_id),$(shell awk -F'"' '/vision_service_id:/{print $$2; exit}' $(ROOT_CONFIG) 2>/dev/null))
+ANF_STT_PROVIDER    ?= $(call station_cfg,stt_service_id)
+ANF_VISION_PROVIDER ?= $(call station_cfg,vision_service_id)
 ANF_STATION_UUID    ?= $(or $(ANF_STATION_ID),$(call station_cfg,id))
 
 # Platform mode: fail fast if required vars are missing
@@ -836,8 +835,8 @@ define do_build
 		_extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 	fi; \
 	if [ "$(5)" = "system" ]; then \
-		_gv=$$(awk -F'"' '/golden_version:/{print $$2; exit}' $(REV_CONFIG)); \
-		_mv=$$(awk -F'"' '/mock_version:/{print $$2; exit}' $(REV_CONFIG)); \
+		_gv=$$(yq '.programs.system.firmware.golden_version' $(REV_CONFIG) 2>/dev/null); \
+		_mv=$$(yq '.programs.system.firmware.mock_version' $(REV_CONFIG) 2>/dev/null); \
 		_sys_app="phases/system/embed/firmware/golden-base/v$${_gv}/merged.hex"; \
 		_sys_net="phases/system/embed/firmware/golden-base/v$${_gv}/merged_CPUNET.hex"; \
 		if [ -n "$$_sys_app" ]; then _ah=$$(sha256sum "$$_sys_app" 2>/dev/null || shasum -a 256 "$$_sys_app" 2>/dev/null); _ah=$${_ah%% *}; \
@@ -961,15 +960,9 @@ platform-anf-package-mfg-fast:
 
 ANF_ALL_PROGRAMS := provision fct rf acoustic slt system flash-golden
 
-CFGREAD_BIN := $(BUILDDIR)/cfgread
-_build_cfgread = go build -o $(CFGREAD_BIN) ./cmd/cfgread
-
-$(CFGREAD_BIN): cmd/cfgread/main.go
-	@$(_build_cfgread)
-
-programs-sync: $(CFGREAD_BIN)
+programs-sync:
 	@echo "=== Syncing build configs to platform ==="
-	@_cfgread() { $(CFGREAD_BIN) --root $(ROOT_CONFIG) --rev $(REV_CONFIG) "$$1" 2>/dev/null; }; \
+	@_cfgread() { $(CFGMERGE) $(ROOT_CONFIG) $(REV_CONFIG) | yq ".$$1" 2>/dev/null; }; \
 	_sync() { \
 		_pid=$$1; _cmd=$$2; \
 		_ver=$$($(ANF_CLI) programs get "$$_pid" 2>/dev/null \
