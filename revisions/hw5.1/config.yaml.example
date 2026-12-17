@@ -32,7 +32,7 @@ programs:
   mfg:
     id: "5f844699-0758-454f-885c-5c63f6afd21b"
     name: "Manufacturing HW5.1"
-    version: "3.1.3"
+    version: "3.1.4"
   power-profile:
     id: "5aa7cde3-dc81-4718-8e2f-af6b4495fa53"
     name: "Power Profile HW5.1"
