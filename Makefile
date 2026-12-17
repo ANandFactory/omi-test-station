@@ -904,6 +904,14 @@ define package_program
 	@echo "  Station: $(STATION_ID)"
 	@echo "  Mode: $(or $(BUILD_MODE),local)"
 	@echo ""
+	@if [ ! -f config.yaml ] && [ -f config.yaml.example ]; then \
+		echo "  Copying config.yaml.example → config.yaml"; \
+		cp config.yaml.example config.yaml; \
+	fi
+	@if [ ! -f revisions/hw$(BOARD_REV)/config.yaml ] && [ -f revisions/hw$(BOARD_REV)/config.yaml.example ]; then \
+		echo "  Copying revisions/hw$(BOARD_REV)/config.yaml.example → config.yaml"; \
+		cp revisions/hw$(BOARD_REV)/config.yaml.example revisions/hw$(BOARD_REV)/config.yaml; \
+	fi
 	@if [ -f .gitmodules ] && [ ! -f sdk/anandfactory-sdk/go.mod ]; then \
 		echo "  Initializing SDK submodules..."; \
 		git submodule update --init sdk/anandfactory-sdk sdk/anf-station-sdk 2>&1 | sed 's/^/    /'; \

@@ -1,35 +1,24 @@
 # omi-test-station configuration
 #
-# Copy to config.yaml and edit for your station:
-#   cp config.yaml.example config.yaml
-#
-# Station-first schema: local objects first, platform references inline.
-# Firmware versions per program drive promote targets and Go runtime paths.
-# Naming: `id` = this object's platform UUID, `_id` suffix = reference to another object.
+# Deployment: .example files contain ready-to-run non-secret config.
+# Local setup: cp config.yaml.example config.yaml, then add station secrets.
+# Packaging:   Makefile copies .example → .yaml automatically.
 #
 # Priority: config.yaml < CLI flags < ldflags (highest)
-#
 # Revision overlays: revisions/hw5.1/config.yaml merges on top at runtime.
-# See revisions/hw5.1/config.yaml.example for HW5.1-specific overrides.
 
 station:
   name: "MY-STATION"
-  id: ""                    # platform station UUID
+  id: ""
   location: "lab"
   operator: "dev"
   board_revision: "5.0"
-  token: ""                 # st_... upload token (local dev only — platform builds use ldflags)
+  token: ""
   product_id: "a503ef31-8b58-4b47-a693-8e2075728b71"
   revision_id: "ab97a79f-52ad-43d6-a115-ba89e9a53835"
   stt_service_id: "1c3b89df-deaf-4a1e-afee-de5aac28d22c"
   vision_service_id: "1a564a46-dc46-4660-aa06-2d9b6a194ff5"
 
-# Instruments: each field is a spec string "type" or "type:param".
-# Leave empty for auto-detection.
-#
-# Mac:     programmer: "jlink", ble: "native", speaker: "native"
-# Windows: programmer: "nrfutil:SERIAL", ble: "native", uart: "COMx"
-# Phone:   phone: "ADB_SERIAL" (auto-fills ble+speaker+camera)
 instruments:
   programmer: "jlink"
   ble: "native"
@@ -41,7 +30,6 @@ instruments:
   uart: ""
   baud: 230400
 
-# Vision calibration — set by: omi-fct calibrate --phone --save config.yaml
 calibration:
   board_center_x: 0
   board_center_y: 0
@@ -51,14 +39,6 @@ calibration:
   canny_threshold: 120
   accum_threshold: 80
 
-# Programs: per-program config with platform IDs, versions, and firmware.
-# Bump version before each deploy — platform rejects duplicates.
-#
-# firmware.golden_version / mock_version:
-#   Source of truth for which firmware is embedded and used at runtime.
-#   - Makefile promote targets read these (make promote-golden, make promote-mock)
-#   - Go code reads these via Viper at runtime (zero directory scanning)
-#   - Source firmware lives in firmware/golden-base/vVERSION/ and firmware/mock/vVERSION/
 programs:
   provision:
     id: "f7dc6a58-d754-4699-9890-207fd65735f5"
@@ -85,14 +65,14 @@ programs:
     name: "System"
     version: "3.0.47"
     firmware:
-      golden_version: "3.0.24"    # golden-base firmware flashed before OTA test
-      mock_version: "3.0.999"     # mock DFU uploaded via OTA to test upgrade path
+      golden_version: "3.0.24"
+      mock_version: "3.0.999"
   flash-golden:
     id: "c5d1347c-f0b6-45db-aa51-3073c2a6b82e"
     name: "Flash Golden"
     version: "3.0.16"
     firmware:
-      golden_version: "3.0.24"    # production golden firmware flashed to device
+      golden_version: "3.0.24"
   mfg:
     id: "2dfa1489-56c3-4b68-a0d1-a3874287bac5"
     name: "Manufacturing"

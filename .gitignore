@@ -39,8 +39,11 @@ firmware/*.zip
 # Logs
 *.log
 
-# Station config (per-station, not tracked — copy from config.yaml.example)
+# All .yaml configs are gitignored — .yaml.example is the tracked deployment config.
+# Local setup: cp config.yaml.example config.yaml
+# Packaging: Makefile copies .example → .yaml automatically.
 config.yaml
+revisions/*/config.yaml
 config.toml
 .config/
 
