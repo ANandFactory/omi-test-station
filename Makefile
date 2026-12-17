@@ -472,8 +472,10 @@ build-slt:
 
 build-system:
 	@mkdir -p $(BUILDDIR)
-	@SYS_APP_HEX=$$(find phases/system/embed/firmware/golden-base \( -name 'Omi_CV1_*.hex' -o -name 'merged.hex' \) ! -name '*CPUNET*' 2>/dev/null | head -1); \
-	SYS_NET_HEX=$$(find phases/system/embed/firmware/golden-base -name '*_CPUNET.hex' 2>/dev/null | head -1); \
+	@_gv="$(call program_fw,system,golden_version)"; \
+	SYS_APP_HEX="phases/system/embed/firmware/golden-base/v$${_gv}/merged.hex"; \
+	SYS_NET_HEX="phases/system/embed/firmware/golden-base/v$${_gv}/merged_CPUNET.hex"; \
+	test -f "$$SYS_APP_HEX" || { echo "ERROR: $$SYS_APP_HEX not found — run make promote-golden"; exit 1; }; \
 	SYS_APP_HASH=""; SYS_NET_HASH=""; \
 	if [ -n "$$SYS_APP_HEX" ]; then SYS_APP_HASH=$$(sha256sum "$$SYS_APP_HEX" 2>/dev/null || shasum -a 256 "$$SYS_APP_HEX" 2>/dev/null); SYS_APP_HASH=$${SYS_APP_HASH%% *}; fi; \
 	if [ -n "$$SYS_NET_HEX" ]; then SYS_NET_HASH=$$(sha256sum "$$SYS_NET_HEX" 2>/dev/null || shasum -a 256 "$$SYS_NET_HEX" 2>/dev/null); SYS_NET_HASH=$${SYS_NET_HASH%% *}; fi; \
@@ -738,29 +740,25 @@ promote-golden:
 update-golden-fw: promote-golden
 
 check-golden:
-	@_fg_app=$$(sha256sum $(GOLDEN_EMBED)/merged.hex 2>/dev/null || shasum -a 256 $(GOLDEN_EMBED)/merged.hex); _fg_app=$${_fg_app%% *}; \
+	@_gv="$(call program_fw,system,golden_version)"; \
+	_fg_app=$$(sha256sum $(GOLDEN_EMBED)/merged.hex 2>/dev/null || shasum -a 256 $(GOLDEN_EMBED)/merged.hex); _fg_app=$${_fg_app%% *}; \
 	_fg_net=$$(sha256sum $(GOLDEN_EMBED)/merged_CPUNET.hex 2>/dev/null || shasum -a 256 $(GOLDEN_EMBED)/merged_CPUNET.hex); _fg_net=$${_fg_net%% *}; \
-	_sys_app=""; _sys_net=""; \
-	for d in $(SYSTEM_GOLDEN)/v*/; do \
-		[ -f "$$d/merged.hex" ] && { \
-			_sys_app=$$(sha256sum "$$d/merged.hex" 2>/dev/null || shasum -a 256 "$$d/merged.hex"); _sys_app=$${_sys_app%% *}; \
-			_sys_net=$$(sha256sum "$$d/merged_CPUNET.hex" 2>/dev/null || shasum -a 256 "$$d/merged_CPUNET.hex"); _sys_net=$${_sys_net%% *}; \
-			break; \
-		}; \
-	done; \
-	if [ -z "$$_sys_app" ]; then echo "ERROR: no system test golden-base found"; exit 1; fi; \
+	_sys_dir="$(SYSTEM_GOLDEN)/v$${_gv}"; \
+	test -f "$${_sys_dir}/merged.hex" || { echo "ERROR: $${_sys_dir}/merged.hex not found — run make promote-golden"; exit 1; }; \
+	_sys_app=$$(sha256sum "$${_sys_dir}/merged.hex" 2>/dev/null || shasum -a 256 "$${_sys_dir}/merged.hex"); _sys_app=$${_sys_app%% *}; \
+	_sys_net=$$(sha256sum "$${_sys_dir}/merged_CPUNET.hex" 2>/dev/null || shasum -a 256 "$${_sys_dir}/merged_CPUNET.hex"); _sys_net=$${_sys_net%% *}; \
 	if [ "$$_fg_app" != "$$_sys_app" ]; then \
 		echo "ERROR: golden APP hex mismatch!"; \
 		echo "  flash-golden: $$_fg_app"; \
 		echo "  system-test:  $$_sys_app"; \
-		echo "  Run: make promote-golden VERSION=<ver>"; \
+		echo "  Run: make promote-golden"; \
 		exit 1; \
 	fi; \
 	if [ "$$_fg_net" != "$$_sys_net" ]; then \
 		echo "ERROR: golden NET hex mismatch!"; \
 		echo "  flash-golden: $$_fg_net"; \
 		echo "  system-test:  $$_sys_net"; \
-		echo "  Run: make promote-golden VERSION=<ver>"; \
+		echo "  Run: make promote-golden"; \
 		exit 1; \
 	fi; \
 	echo "Golden firmware check: OK ($$_fg_app)"
@@ -834,8 +832,9 @@ define do_build
 		_extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
 	fi; \
 	if [ "$(5)" = "system" ]; then \
-		_sys_app=$$(find phases/system/embed/firmware/golden-base \( -name 'Omi_CV1_*.hex' -o -name 'merged.hex' \) ! -name '*CPUNET*' 2>/dev/null | head -1); \
-		_sys_net=$$(find phases/system/embed/firmware/golden-base -name '*_CPUNET.hex' 2>/dev/null | head -1); \
+		_gv="$(call program_fw,system,golden_version)"; \
+		_sys_app="phases/system/embed/firmware/golden-base/v$${_gv}/merged.hex"; \
+		_sys_net="phases/system/embed/firmware/golden-base/v$${_gv}/merged_CPUNET.hex"; \
 		if [ -n "$$_sys_app" ]; then _ah=$$(sha256sum "$$_sys_app" 2>/dev/null || shasum -a 256 "$$_sys_app" 2>/dev/null); _ah=$${_ah%% *}; \
 		  if [ -n "$$_sys_net" ]; then _nh=$$(sha256sum "$$_sys_net" 2>/dev/null || shasum -a 256 "$$_sys_net" 2>/dev/null); _nh=$${_nh%% *}; fi; \
 		  _extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
