@@ -973,7 +973,7 @@ programs-sync: $(CFGREAD_BIN)
 	_sync() { \
 		_pid=$$1; _cmd=$$2; \
 		_ver=$$($(ANF_CLI) programs get "$$_pid" 2>/dev/null \
-			| grep -o '"config_version":[0-9]*' | grep -o '[0-9]*' || echo 0); \
+			| grep -o '"config_version": *[0-9]*' | grep -o '[0-9]*' || echo 0); \
 		$(ANF_CLI) programs update "$$_pid" \
 			"repo_url=$(ANF_REPO)" "repo_ref=$(ANF_REF)" "build_cmd=$$_cmd" \
 			"if_match=$$_ver" 2>&1; \
