@@ -1,6 +1,7 @@
 # omi-test-station configuration
 #
 # Station-first schema: local objects first, platform references inline.
+# Firmware versions per program drive promote targets and Go runtime paths.
 # Naming: `id` = this object's platform UUID, `_id` suffix = reference to another object.
 #
 # Priority: config.yaml < CLI flags < ldflags (highest)
