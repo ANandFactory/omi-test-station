@@ -281,6 +281,7 @@ DEV_ARGS  ?=
 
 # dev: build locally + run on hardware + auto-generate WATS report
 dev: $(_BUILD)
+	@$(MAKE) --no-print-directory check-sdk 2>/dev/null || true
 	@echo ""
 	@echo "=== Running $(_BIN) ==="
 	@$(BUILDDIR)/$(_BIN) run \
