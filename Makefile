@@ -184,7 +184,7 @@ ldflags_for = $(BASE_LDFLAGS) \
   -X '$(SDKMOD)/station.Version=$(if $(ANF_PROGRAM_VERSION),$(patsubst v%,%,$(ANF_PROGRAM_VERSION)),$(call program_ver,$(1)))'
 
 
-.PHONY: help clean setup doctor dev-env status dev deploy promote report-preview programs-sync vet fmt lint test \
+.PHONY: help clean setup doctor dev-env status dev deploy promote report-preview programs-sync vet fmt lint test sync-sdk check-sdk \
         embed-ref companion-build companion-embed \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-power-profile build-mfg build-all \
@@ -229,6 +229,11 @@ help:
 	@echo "  make fmt                                     Format Go + Python"
 	@echo "  make lint                                    Vet + lint check"
 	@echo "  make test                                    Build all + vet"
+	@echo ""
+	@echo "─── SDK Sync ───"
+	@echo ""
+	@echo "  make sync-sdk                                Pull latest SDK + build"
+	@echo "  make check-sdk                               Check if SDK is behind origin"
 	@echo ""
 	@echo "─── Maintenance ───"
 	@echo ""
@@ -560,6 +565,37 @@ lint: vet
 test: check-golden build-all vet
 	@echo "All binaries built + vet passed"
 	@echo "Hardware tests: make dev PROGRAM=<program>"
+
+# ============================================================================
+#  SDK Sync
+# ============================================================================
+
+sync-sdk:
+	@echo "=== Syncing SDK submodules ==="
+	git -C sdk/anf-station-sdk fetch origin
+	git -C sdk/anf-station-sdk checkout main
+	git -C sdk/anf-station-sdk pull origin main
+	git -C sdk/anandfactory-sdk fetch origin
+	git -C sdk/anandfactory-sdk checkout main
+	git -C sdk/anandfactory-sdk pull origin main
+	@echo "=== Building ==="
+	go build ./...
+	go vet ./...
+	@echo "=== SDK synced and build clean ==="
+
+check-sdk:
+	@LOCAL=$$(git -C sdk/anf-station-sdk rev-parse HEAD); \
+	git -C sdk/anf-station-sdk fetch origin --quiet 2>/dev/null; \
+	REMOTE=$$(git -C sdk/anf-station-sdk rev-parse origin/main 2>/dev/null); \
+	if [ "$$LOCAL" = "$$REMOTE" ]; then \
+		echo "  [OK] SDK up to date ($$(echo $$LOCAL | cut -c1-7))"; \
+	else \
+		BEHIND=$$(git -C sdk/anf-station-sdk rev-list --count HEAD..origin/main 2>/dev/null || echo "?"); \
+		echo "  [WARN] SDK is $$BEHIND commit(s) behind origin/main"; \
+		echo "         Local:  $$(echo $$LOCAL | cut -c1-7)"; \
+		echo "         Remote: $$(echo $$REMOTE | cut -c1-7)"; \
+		echo "         Run: make sync-sdk"; \
+	fi
 
 # ============================================================================
 #  Setup / Doctor / Clean
