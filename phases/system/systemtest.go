@@ -1,8 +1,9 @@
-package station
+package system
 
 import (
 	anf "anandfactory/sdk"
 	nrfsdk "anf-station-sdk/nrf"
+	sdk "anf-station-sdk/station"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -26,6 +27,8 @@ import (
 
 	"github.com/spf13/viper"
 )
+
+func round1(v float64) float64 { return math.Round(v*10) / 10 }
 
 // BLE UUIDs for Omi device services
 const (
@@ -82,24 +85,24 @@ var validTestGroups = map[string]bool{
 }
 
 type NativeSystemTest struct {
-	ctx                *RunContext
+	ctx                *sdk.RunContext
 	runDir             string
-	ble                BLEHost
-	conn               BLEConnection
-	audio              AudioOutput
-	camera             Camera
-	programmer         Programmer
+	ble                sdk.BLEHost
+	conn               sdk.BLEConnection
+	audio              sdk.AudioOutput
+	camera             sdk.Camera
+	programmer         sdk.Programmer
 	deviceAddr         string
 	deviceName         string
 	fwVersion          string
-	bleakPlayer        *AudioPlayer
+	bleakPlayer        *sdk.AudioPlayer
 	offlineReady       bool
 	offlinePreWriteSeq uint64
 	speechWAV          string
 	refText            string
 	artifacts          []string
 	meta               map[string]string
-	nc                 *PhaseCtx
+	nc                 *sdk.PhaseCtx
 	stopLogcat         func()
 
 	// Firmware workspace (populated by root Setup)
@@ -111,8 +114,8 @@ type NativeSystemTest struct {
 	// Online audio capture state (populated by online_audio group Setup)
 	onlineFrameCount  int
 	onlineRawFrames   [][]byte
-	onlineDecResult   *DecodeResult
-	onlineWtResult    *WalltimeDecodeResult
+	onlineDecResult   *sdk.DecodeResult
+	onlineWtResult    *sdk.WalltimeDecodeResult
 	onlineCompactPath string
 	onlineText        string
 	onlineTranscribed bool
@@ -139,18 +142,18 @@ type NativeSystemTest struct {
 	otaGroup         string
 	otaDFUPath       string
 	otaMockVersion   string
-	otaConn          BLEConnection
-	otaSMP           *SMPClient
+	otaConn          sdk.BLEConnection
+	otaSMP           *nrfsdk.SMPClient
 	otaUploadResult  *nrfsdk.UploadResult
 	otaUploadDurMs   int
 }
 
-func (st *NativeSystemTest) addResult(r TestResult) {
+func (st *NativeSystemTest) addResult(r sdk.TestResult) {
 	st.nc.AddResult(r)
 }
 
 func (st *NativeSystemTest) isNativeBLE() bool {
-	_, ok := st.ble.(*BleakBridgeBLEHost)
+	_, ok := st.ble.(*sdk.BleakBridgeBLEHost)
 	return ok
 }
 
@@ -163,7 +166,7 @@ func (st *NativeSystemTest) attachFile(testID, filename, mimeType, label string)
 	b64 := base64.StdEncoding.EncodeToString(data)
 	for i := range st.nc.Results {
 		if st.nc.Results[i].TestID == testID {
-			st.nc.Results[i].Attachments = append(st.nc.Results[i].Attachments, Attachment{
+			st.nc.Results[i].Attachments = append(st.nc.Results[i].Attachments, sdk.Attachment{
 				Type: mimeType, Name: label, Data: b64,
 			})
 			return
@@ -181,7 +184,7 @@ func (st *NativeSystemTest) attachFileFirstOf(testID, mimeType, label string, fi
 		b64 := base64.StdEncoding.EncodeToString(data)
 		for i := range st.nc.Results {
 			if st.nc.Results[i].TestID == testID {
-				st.nc.Results[i].Attachments = append(st.nc.Results[i].Attachments, Attachment{
+				st.nc.Results[i].Attachments = append(st.nc.Results[i].Attachments, sdk.Attachment{
 					Type: mimeType, Name: label, Data: b64,
 				})
 				return
@@ -194,7 +197,7 @@ func (st *NativeSystemTest) attachFileFirstOf(testID, mimeType, label string, fi
 func (st *NativeSystemTest) attachText(testID, label, text string) {
 	for i := range st.nc.Results {
 		if st.nc.Results[i].TestID == testID {
-			st.nc.Results[i].Attachments = append(st.nc.Results[i].Attachments, Attachment{
+			st.nc.Results[i].Attachments = append(st.nc.Results[i].Attachments, sdk.Attachment{
 				Type: "text/plain", Name: label, Data: text,
 			})
 			return
@@ -217,8 +220,8 @@ func (st *NativeSystemTest) saveArtifact(name string, data interface{}) {
 	st.artifacts = append(st.artifacts, name)
 }
 
-func (st *NativeSystemTest) testBootLog(ctx *RunContext) {
-	r := TestResult{TestID: "boot_log"}
+func (st *NativeSystemTest) testBootLog(ctx *sdk.RunContext) {
+	r := sdk.TestResult{TestID: "boot_log"}
 
 	if ctx.UARTPort == "" {
 		r.Verdict = "SKIP"
@@ -228,7 +231,7 @@ func (st *NativeSystemTest) testBootLog(ctx *RunContext) {
 		return
 	}
 
-	lines, _, _, err := RunPhaseTestDirect(ctx.UARTPort, ctx.Baud, 3, UARTConfig{}, nil)
+	lines, _, _, err := sdk.RunPhaseTestDirect(ctx.UARTPort, ctx.Baud, 3, sdk.UARTConfig{}, nil)
 	if err != nil || len(lines) == 0 {
 		r.Verdict = "SKIP"
 		r.Optional = true
@@ -254,7 +257,7 @@ func (st *NativeSystemTest) testBootLog(ctx *RunContext) {
 }
 
 func (st *NativeSystemTest) testBLEAdvertising() {
-	r := TestResult{TestID: "ble_advertising"}
+	r := sdk.TestResult{TestID: "ble_advertising"}
 
 	if st.ble == nil {
 		r.Verdict = "SKIP"
@@ -267,7 +270,7 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 		disconnectCompanionBLE()
 	}
 
-	var found *BLEDevice
+	var found *sdk.BLEDevice
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt > 0 {
 			fmt.Printf("  Scan retry %d/2...\n", attempt+1)
@@ -276,8 +279,8 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 			}
 			if st.ctx.ProbeSerial != "" && attempt >= 2 {
 				fmt.Println("  Resetting device to restart advertising...")
-				RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-				KillJLink()
+				nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+				nrfsdk.KillJLink()
 				time.Sleep(5 * time.Second)
 			} else {
 				time.Sleep(3 * time.Second)
@@ -363,7 +366,7 @@ func (st *NativeSystemTest) testBLEAdvertising() {
 }
 
 func (st *NativeSystemTest) testBLEConnect() {
-	r := TestResult{TestID: "ble_connect"}
+	r := sdk.TestResult{TestID: "ble_connect"}
 
 	if st.deviceAddr == "" {
 		r.Verdict = "SKIP"
@@ -372,7 +375,7 @@ func (st *NativeSystemTest) testBLEConnect() {
 		return
 	}
 
-	var conn BLEConnection
+	var conn sdk.BLEConnection
 	var connectErr error
 	for attempt := 1; attempt <= 1; attempt++ {
 		addr := st.deviceAddr
@@ -392,8 +395,8 @@ func (st *NativeSystemTest) testBLEConnect() {
 			}
 			if st.isNativeBLE() {
 				if st.ctx.ProbeSerial != "" {
-					RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-					KillJLink()
+					nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+					nrfsdk.KillJLink()
 					time.Sleep(3 * time.Second)
 				}
 				retryDevs, scanErr := st.ble.Scan(context.Background(), 15)
@@ -406,12 +409,12 @@ func (st *NativeSystemTest) testBLEConnect() {
 					}
 				}
 			} else {
-				exec.Command("adb", "shell", "am", "force-stop", CompanionPackage).Run()
+				exec.Command("adb", "shell", "am", "force-stop", sdk.CompanionPackage).Run()
 				st.ble.Close()
 				time.Sleep(1 * time.Second)
 				if st.ctx.ProbeSerial != "" {
-					RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-					KillJLink()
+					nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+					nrfsdk.KillJLink()
 					time.Sleep(3 * time.Second)
 				}
 				restartCompanion()
@@ -453,7 +456,7 @@ func (st *NativeSystemTest) testBLEConnect() {
 }
 
 func (st *NativeSystemTest) testGATTDiscovery() {
-	r := TestResult{TestID: "ble_gatt_discovery"}
+	r := sdk.TestResult{TestID: "ble_gatt_discovery"}
 
 	if st.conn == nil {
 		r.Verdict = "SKIP"
@@ -472,8 +475,8 @@ func (st *NativeSystemTest) testGATTDiscovery() {
 		time.Sleep(1 * time.Second)
 
 		if st.ctx.ProbeSerial != "" {
-			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-			KillJLink()
+			nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+			nrfsdk.KillJLink()
 			time.Sleep(3 * time.Second)
 		}
 
@@ -542,7 +545,7 @@ func (st *NativeSystemTest) testGATTDiscovery() {
 }
 
 func (st *NativeSystemTest) testDIS() {
-	r := TestResult{TestID: "ble_dis"}
+	r := sdk.TestResult{TestID: "ble_dis"}
 
 	if st.conn == nil {
 		r.Verdict = "SKIP"
@@ -586,7 +589,7 @@ func (st *NativeSystemTest) testDIS() {
 }
 
 func (st *NativeSystemTest) testTimeSync() {
-	r := TestResult{TestID: "ble_time_sync"}
+	r := sdk.TestResult{TestID: "ble_time_sync"}
 
 	if st.conn == nil {
 		r.Verdict = "SKIP"
@@ -634,7 +637,7 @@ func (st *NativeSystemTest) testTimeSync() {
 }
 
 func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameName string) {
-	r := TestResult{TestID: testID}
+	r := sdk.TestResult{TestID: testID}
 
 	if st.camera == nil {
 		r.Verdict = "SKIP"
@@ -648,7 +651,7 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 	frame, err := st.camera.Capture()
 	if err != nil || len(frame.Data) == 0 {
 		r.Verdict = "FAIL"
-		r.Detail = fmt.Sprintf("Camera capture failed: %v", err)
+		r.Detail = fmt.Sprintf("sdk.Camera capture failed: %v", err)
 		st.addResult(r)
 		return
 	}
@@ -656,7 +659,7 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 
 	if baselinePath == "" {
 		r.Verdict = "PASS"
-		r.Detail = "Camera capture OK, no baseline for delta analysis"
+		r.Detail = "sdk.Camera capture OK, no baseline for delta analysis"
 		st.addResult(r)
 		return
 	}
@@ -664,7 +667,7 @@ func (st *NativeSystemTest) testLED(testID, expectedColor, baselinePath, frameNa
 	analysis := analyzeLEDViaGoBinary(baselinePath, framePath, st.runDir, expectedColor)
 	if analysis == nil {
 		r.Verdict = "PASS"
-		r.Detail = "Camera capture OK, LED analysis unavailable"
+		r.Detail = "sdk.Camera capture OK, LED analysis unavailable"
 		st.addResult(r)
 		return
 	}
@@ -752,7 +755,7 @@ func (st *NativeSystemTest) adbCmd(args ...string) *exec.Cmd {
 // in st.online* fields for child nodes to report individually.
 // Returns an error if capture cannot proceed (no BLE connection).
 func (st *NativeSystemTest) captureOnlineAudio() error {
-	SetSystemVolume(100)
+	sdk.SetSystemVolume(100)
 	fmt.Println("\n  Online Audio Stream (BLE)")
 
 	audioS := 8
@@ -774,7 +777,7 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	notifyHandler := func(data []byte) {
 		notifTotal++
 		if notifTotal <= 3 || notifTotal%100 == 0 {
-			SLog().Debug("audio notify", slog.Int("n", notifTotal), slog.Int("bytes", len(data)))
+			sdk.Log().Debug("audio notify", slog.Int("n", notifTotal), slog.Int("bytes", len(data)))
 		}
 		if len(data) > 3 {
 			opusData := make([]byte, len(data)-3)
@@ -798,7 +801,7 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 			wavData, _ := os.ReadFile(toneWAV)
 			if len(wavData) > 0 {
 				fmt.Println("  AAD wake tone (2s)...")
-				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
+				p, err := sdk.StartAudioWithInstrument(sdk.AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
 				if err == nil {
 					wakeT0 := time.Now()
 					for time.Since(wakeT0) < 3*time.Second && len(frames) == 0 {
@@ -818,13 +821,13 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 		}
 	}
 
-	var player *AudioPlayer
+	var player *sdk.AudioPlayer
 	if st.audio != nil {
 		speechWAV := findSpeechWAV()
 		if speechWAV != "" {
 			wavData, _ := os.ReadFile(speechWAV)
 			if len(wavData) > 0 {
-				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+				p, err := sdk.StartAudioWithInstrument(sdk.AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
 				if err == nil {
 					player = p
 				}
@@ -855,10 +858,10 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 	}
 
 	st.onlineCompactPath = filepath.Join(st.runDir, "ble_audio_compact.wav")
-	st.onlineDecResult, _ = DecodeOpusFrames(frames, st.onlineCompactPath)
+	st.onlineDecResult, _ = sdk.DecodeOpusFrames(frames, st.onlineCompactPath)
 
 	walltimePath := filepath.Join(st.runDir, "ble_audio_walltime.wav")
-	st.onlineWtResult, _ = DecodeOpusWalltime(frames, timestamps, walltimePath, 0, 0)
+	st.onlineWtResult, _ = sdk.DecodeOpusWalltime(frames, timestamps, walltimePath, 0, 0)
 
 	st.artifacts = append(st.artifacts, "ble_audio_compact.wav")
 
@@ -866,7 +869,7 @@ func (st *NativeSystemTest) captureOnlineAudio() error {
 }
 
 func loadEmbeddedRefText(wavPath string) string {
-	hash, text := GetEmbeddedRefText()
+	hash, text := sdk.GetEmbeddedRefText()
 	if hash == "" || text == "" {
 		return ""
 	}
@@ -883,7 +886,7 @@ func loadEmbeddedRefText(wavPath string) string {
 
 func (st *NativeSystemTest) testRefTranscribe() {
 	if st.speechWAV == "" {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "ref_transcribe", Verdict: "FAIL",
 			Detail: "Reference speech WAV not found",
 		})
@@ -896,13 +899,13 @@ func (st *NativeSystemTest) testRefTranscribe() {
 		st.refText = transcribeWAV(st.speechWAV)
 	}
 	if st.refText == "" {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "ref_transcribe", Verdict: "FAIL",
 			Detail: "ASR returned empty text for reference speech",
 		})
 		return
 	}
-	st.addResult(TestResult{
+	st.addResult(sdk.TestResult{
 		TestID: "ref_transcribe", Verdict: "PASS",
 		Measured: len(strings.Fields(st.refText)), LowerLimit: 1, Units: "words",
 		Detail: fmt.Sprintf("%d words from reference speech", len(strings.Fields(st.refText))),
@@ -913,7 +916,7 @@ func (st *NativeSystemTest) testOnlineTranscribe() {
 	dec := st.onlineDecResult
 	wt := st.onlineWtResult
 	if dec == nil || dec.DurationS < 3.0 || wt == nil || wt.AudioPct < 20 {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "online_transcribe", Verdict: "FAIL",
 			Detail: st.onlineDecodeFailReason(),
 		})
@@ -925,14 +928,14 @@ func (st *NativeSystemTest) testOnlineTranscribe() {
 		st.onlineText = transcribeWAV(st.onlineCompactPath)
 	}
 	if st.onlineText == "" {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "online_transcribe", Verdict: "FAIL",
 			Detail: "ASR returned empty text",
 		})
 		return
 	}
 	st.onlineTranscribed = true
-	st.addResult(TestResult{
+	st.addResult(sdk.TestResult{
 		TestID: "online_transcribe", Verdict: "PASS",
 		Measured: len(strings.Fields(st.onlineText)), LowerLimit: 1, Units: "words",
 		Detail: fmt.Sprintf("%d words transcribed", len(strings.Fields(st.onlineText))),
@@ -941,7 +944,7 @@ func (st *NativeSystemTest) testOnlineTranscribe() {
 
 func (st *NativeSystemTest) testOnlineFrameCount() {
 	n := st.onlineFrameCount
-	r := TestResult{
+	r := sdk.TestResult{
 		TestID:     "ble_audio_stream",
 		Measured:   n,
 		LowerLimit: 10,
@@ -970,7 +973,7 @@ func (st *NativeSystemTest) testOnlineFrameCount() {
 func (st *NativeSystemTest) testOnlineAudioActivity() {
 	wt := st.onlineWtResult
 	if wt != nil {
-		r := TestResult{
+		r := sdk.TestResult{
 			TestID:     "online_audio_activity",
 			Verdict:    "PASS",
 			Measured:   round1(wt.AudioPct),
@@ -984,7 +987,7 @@ func (st *NativeSystemTest) testOnlineAudioActivity() {
 		}
 		st.addResult(r)
 	} else {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "online_audio_activity", Verdict: "FAIL",
 			Detail: "Walltime decode failed (missing libopus or no audio data)",
 		})
@@ -993,7 +996,7 @@ func (st *NativeSystemTest) testOnlineAudioActivity() {
 
 func (st *NativeSystemTest) testOnlineWER() {
 	if !st.onlineTranscribed {
-		st.addResult(TestResult{TestID: "online_wer", Verdict: "FAIL",
+		st.addResult(sdk.TestResult{TestID: "online_wer", Verdict: "FAIL",
 			Detail: st.onlineDecodeFailReason()})
 		return
 	}
@@ -1002,7 +1005,7 @@ func (st *NativeSystemTest) testOnlineWER() {
 
 func (st *NativeSystemTest) testOnlineKeywordMatch() {
 	if !st.onlineTranscribed {
-		st.addResult(TestResult{TestID: "online_keyword_match", Verdict: "FAIL",
+		st.addResult(sdk.TestResult{TestID: "online_keyword_match", Verdict: "FAIL",
 			Detail: st.onlineDecodeFailReason()})
 		return
 	}
@@ -1029,14 +1032,14 @@ func (st *NativeSystemTest) onlineDecodeFailReason() string {
 // reportWER emits a single WER test result.
 func (st *NativeSystemTest) reportWER(testID, text, prefix string) {
 	if text == "" {
-		st.addResult(TestResult{TestID: testID, Verdict: "FAIL",
+		st.addResult(sdk.TestResult{TestID: testID, Verdict: "FAIL",
 			Detail: "Transcription returned empty text"})
 		return
 	}
 
 	refText := st.refText
 	if refText == "" {
-		st.addResult(TestResult{TestID: testID, Verdict: "FAIL",
+		st.addResult(sdk.TestResult{TestID: testID, Verdict: "FAIL",
 			Detail: fmt.Sprintf("No reference transcription (captured %d words)", len(strings.Fields(text)))})
 		return
 	}
@@ -1044,7 +1047,7 @@ func (st *NativeSystemTest) reportWER(testID, text, prefix string) {
 	wer, subs, ins, dels := computeWER(refText, text)
 	refWords := len(strings.Fields(refText))
 	hypWords := len(strings.Fields(text))
-	r := TestResult{
+	r := sdk.TestResult{
 		TestID:     testID,
 		Measured:   round1(wer * 100),
 		LowerLimit: 0,
@@ -1068,7 +1071,7 @@ func (st *NativeSystemTest) reportWER(testID, text, prefix string) {
 		r.Verdict = "FAIL"
 	}
 	r.Detail = fmt.Sprintf("%.1f %% WER (ref=%dw, hyp=%dw, S=%d I=%d D=%d)%s", wer*100, refWords, hypWords, subs, ins, dels, durationNote)
-	r.Attachments = []Attachment{
+	r.Attachments = []sdk.Attachment{
 		{Type: "text/plain", Name: "Transcription Comparison", Data: fmt.Sprintf(
 			"REF: %s\nHYP: %s\nWER: %.1f%% (S=%d I=%d D=%d)", refText, text, wer*100, subs, ins, dels)},
 	}
@@ -1084,13 +1087,13 @@ func (st *NativeSystemTest) reportWER(testID, text, prefix string) {
 // reportKeywordMatch emits a single keyword match test result.
 func (st *NativeSystemTest) reportKeywordMatch(testID, text, prefix string) {
 	if text == "" {
-		st.addResult(TestResult{TestID: testID, Verdict: "FAIL",
+		st.addResult(sdk.TestResult{TestID: testID, Verdict: "FAIL",
 			Detail: "Transcription returned empty text"})
 		return
 	}
 	refText := st.refText
 	if refText == "" {
-		st.addResult(TestResult{TestID: testID, Verdict: "FAIL",
+		st.addResult(sdk.TestResult{TestID: testID, Verdict: "FAIL",
 			Detail: "No reference transcription for comparison"})
 		return
 	}
@@ -1106,7 +1109,7 @@ func (st *NativeSystemTest) reportKeywordMatch(testID, text, prefix string) {
 		}
 	}
 
-	r := TestResult{
+	r := sdk.TestResult{
 		TestID:     testID,
 		Verdict:    "PASS",
 		Measured:   foundCount,
@@ -1152,10 +1155,10 @@ func (st *NativeSystemTest) captureOnlineAudioBleak(audioS, collectS int) error 
 			if speechWAV != "" {
 				wavData, _ := os.ReadFile(speechWAV)
 				if len(wavData) > 0 {
-					p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+					p, err := sdk.StartAudioWithInstrument(sdk.AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
 					if err == nil {
 						st.bleakPlayer = p
-						if _, ok := st.audio.(*AndroidAudioOutput); ok {
+						if _, ok := st.audio.(*sdk.AndroidAudioOutput); ok {
 							fmt.Println("  Waiting for Android media player to start...")
 							time.Sleep(4 * time.Second)
 						}
@@ -1175,9 +1178,9 @@ func (st *NativeSystemTest) captureOnlineAudioBleak(audioS, collectS int) error 
 	time.Sleep(2 * time.Second)
 
 	if st.ctx.Instruments.CompanionPhone != "" {
-		StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+		sdk.StopCompanionApp(st.ctx.Instruments.CompanionPhone)
 		time.Sleep(1 * time.Second)
-		EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
+		sdk.EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
 	}
 
 	fmt.Println("  Restarting BLE bridge...")
@@ -1211,17 +1214,17 @@ func (st *NativeSystemTest) captureOnlineAudioBleak(audioS, collectS int) error 
 	}
 
 	st.onlineCompactPath = filepath.Join(st.runDir, "ble_audio_compact.wav")
-	st.onlineDecResult, _ = DecodeOpusFrames(frames, st.onlineCompactPath)
+	st.onlineDecResult, _ = sdk.DecodeOpusFrames(frames, st.onlineCompactPath)
 
 	walltimePath := filepath.Join(st.runDir, "ble_audio_walltime.wav")
-	st.onlineWtResult, _ = DecodeOpusWalltime(frames, timestamps, walltimePath, 0, 0)
+	st.onlineWtResult, _ = sdk.DecodeOpusWalltime(frames, timestamps, walltimePath, 0, 0)
 
 	st.artifacts = append(st.artifacts, "ble_audio_compact.wav")
 	return nil
 }
 
 func (st *NativeSystemTest) testOfflineStoragePrep() {
-	r := TestResult{TestID: "offline_storage_prep"}
+	r := sdk.TestResult{TestID: "offline_storage_prep"}
 
 	if st.conn == nil {
 		r.Verdict = "FAIL"
@@ -1240,23 +1243,23 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 			st.conn = nil
 		}
 		if !st.isNativeBLE() && st.ctx.Instruments.CompanionPhone != "" {
-			StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+			sdk.StopCompanionApp(st.ctx.Instruments.CompanionPhone)
 			st.ble.Close()
 			time.Sleep(1 * time.Second)
 		}
 		if st.ctx.ProbeSerial != "" {
-			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-			KillJLink()
+			nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+			nrfsdk.KillJLink()
 			time.Sleep(3 * time.Second)
 		}
 		if !st.isNativeBLE() && st.ctx.Instruments.CompanionPhone != "" {
-			EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
+			sdk.EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
 			st.ble.Open(context.Background())
 			time.Sleep(1 * time.Second)
 		}
 		if st.reconnect() {
 			if _, discErr := st.conn.DiscoverServices(); discErr != nil {
-				SLog().Debug("GATT discovery after reconnect failed", slog.String("err", discErr.Error()))
+				sdk.Log().Debug("GATT discovery after reconnect failed", slog.String("err", discErr.Error()))
 			}
 			featData, err = st.conn.ReadCharacteristic(FeaturesCharUUID)
 		}
@@ -1361,15 +1364,15 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 
 	readSeq := toUint64(preInfo["read_seq"])
 	writeSeq := toUint64(preInfo["write_seq"])
-	SLog().Debug("ring state", slog.Uint64("read", readSeq), slog.Uint64("write", writeSeq), slog.Any("cap", preInfo["capacity_packets"]))
+	sdk.Log().Debug("ring state", slog.Uint64("read", readSeq), slog.Uint64("write", writeSeq), slog.Any("cap", preInfo["capacity_packets"]))
 
 	// Clear ring if it has stale data
 	if writeSeq > readSeq {
-		SLog().Debug("ring clearing", slog.Uint64("unread", writeSeq-readSeq))
+		sdk.Log().Debug("ring clearing", slog.Uint64("unread", writeSeq-readSeq))
 		st.conn.WriteCharacteristic(StorageWriteUUID, []byte{CmdRingClear})
 		ackStatus := waitACK(5 * time.Second)
 		if ackStatus != 0 && ackStatus != -1 {
-			SLog().Warn("ring clear ACK unexpected status", slog.Int("status", ackStatus))
+			sdk.Log().Warn("ring clear ACK unexpected status", slog.Int("status", ackStatus))
 		}
 		time.Sleep(500 * time.Millisecond)
 
@@ -1381,12 +1384,12 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 		if postInfo != nil {
 			postRead := toUint64(postInfo["read_seq"])
 			postWrite := toUint64(postInfo["write_seq"])
-			SLog().Debug("ring cleared", slog.Uint64("read", postRead), slog.Uint64("write", postWrite))
+			sdk.Log().Debug("ring cleared", slog.Uint64("read", postRead), slog.Uint64("write", postWrite))
 			readSeq = postRead
 			writeSeq = postWrite
 		}
 	} else {
-		SLog().Debug("ring already empty")
+		sdk.Log().Debug("ring already empty")
 	}
 
 	st.offlinePreWriteSeq = writeSeq
@@ -1397,7 +1400,7 @@ func (st *NativeSystemTest) testOfflineStoragePrep() {
 }
 
 func (st *NativeSystemTest) testOfflineRecording() {
-	r := TestResult{TestID: "offline_recording"}
+	r := sdk.TestResult{TestID: "offline_recording"}
 
 	if !st.offlineReady {
 		r.Verdict = "FAIL"
@@ -1406,7 +1409,7 @@ func (st *NativeSystemTest) testOfflineRecording() {
 		return
 	}
 
-	SetSystemVolume(100)
+	sdk.SetSystemVolume(100)
 
 	// AAD wake tone — powers on mic + SD card after disconnect
 	if st.audio != nil {
@@ -1415,7 +1418,7 @@ func (st *NativeSystemTest) testOfflineRecording() {
 			wavData, _ := os.ReadFile(toneWAV)
 			if len(wavData) > 0 {
 				fmt.Println("  AAD wake tone (1.5s — powers on mic + SD)...")
-				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
+				p, err := sdk.StartAudioWithInstrument(sdk.AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
 				if err == nil {
 					time.Sleep(1500 * time.Millisecond)
 					p.Stop()
@@ -1435,7 +1438,7 @@ func (st *NativeSystemTest) testOfflineRecording() {
 			wavData, _ := os.ReadFile(speechWAV)
 			if len(wavData) > 0 {
 				fmt.Printf("  Playing %s (offline → ring buffer)...\n", filepath.Base(speechWAV))
-				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
+				p, err := sdk.StartAudioWithInstrument(sdk.AudioPlayback{WAV: wavData, Name: "speech.wav"}, st.audio)
 				if err != nil {
 					fmt.Printf("  WARNING: speech playback failed: %v\n", err)
 				} else {
@@ -1462,7 +1465,7 @@ func (st *NativeSystemTest) testOfflineRecording() {
 }
 
 func (st *NativeSystemTest) testBLEReconnect() {
-	r := TestResult{TestID: "ble_reconnect"}
+	r := sdk.TestResult{TestID: "ble_reconnect"}
 
 	if st.ble == nil {
 		r.Verdict = "SKIP"
@@ -1500,7 +1503,7 @@ func (st *NativeSystemTest) testBLEReconnect() {
 	// Try direct connect to known address first — avoids 10-30s scan
 	var err error
 	addr := st.deviceAddr
-	var conn BLEConnection
+	var conn sdk.BLEConnection
 	if addr != "" {
 		fmt.Printf("  Direct connect to %s...\n", addr)
 		conn, err = st.ble.Connect(context.Background(), addr)
@@ -1532,8 +1535,8 @@ func (st *NativeSystemTest) testBLEReconnect() {
 		}
 		if addr == "" && st.ctx.ProbeSerial != "" {
 			fmt.Println("  Device not found — resetting via J-Link for fresh advertising...")
-			RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-			KillJLink()
+			nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+			nrfsdk.KillJLink()
 			time.Sleep(3 * time.Second)
 			devices, scanErr = st.ble.Scan(context.Background(), scanTimeout)
 			if scanErr == nil {
@@ -1603,8 +1606,8 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 			wavData, _ := os.ReadFile(toneWAV)
 			if len(wavData) > 0 {
 				fmt.Println("  [SYNC] AAD wake tone (powering on SD card)...")
-				SetSystemVolume(100)
-				p, err := StartAudioWithInstrument(AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
+				sdk.SetSystemVolume(100)
+				p, err := sdk.StartAudioWithInstrument(sdk.AudioPlayback{WAV: wavData, Name: "aad_wake_tone.wav"}, st.audio)
 				if err == nil {
 					time.Sleep(1500 * time.Millisecond)
 					p.Stop()
@@ -1620,7 +1623,7 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 			st.finishOfflineSync(rawBytes, syncReadSeq, syncPktSize)
 			return
 		}
-		fmt.Printf("  [SYNC] Instrument ring sync failed: %v — falling back to bleak\n", syncErr)
+		fmt.Printf("  [SYNC] sdk.Instrument ring sync failed: %v — falling back to bleak\n", syncErr)
 	}
 
 	fmt.Println("  [SYNC] Disconnecting bridge for standalone bleak sync...")
@@ -1634,7 +1637,7 @@ func (st *NativeSystemTest) testOfflineAudioSync() {
 		st.ble.Close()
 	}
 
-	EnsureBluetoothOn()
+	sdk.EnsureBluetoothOn()
 	time.Sleep(2 * time.Second)
 
 	rawBytes, syncReadSeq, _, syncPktSize, syncErr := bleakRingSync(st.deviceName, st.runDir)
@@ -1723,7 +1726,7 @@ func (st *NativeSystemTest) instrumentRingSync() ([]byte, uint64, int, error) {
 	writeSeq := toUint64(info["write_seq"])
 	pktSize := int(toUint64(info["packet_size"]))
 	pending := writeSeq - readSeq
-	SLog().Debug("sync ring state", slog.Uint64("read", readSeq), slog.Uint64("write", writeSeq), slog.Uint64("pending", pending), slog.Int("pkt_size", pktSize))
+	sdk.Log().Debug("sync ring state", slog.Uint64("read", readSeq), slog.Uint64("write", writeSeq), slog.Uint64("pending", pending), slog.Int("pkt_size", pktSize))
 
 	if pending == 0 {
 		return nil, readSeq, pktSize, fmt.Errorf("no pending packets")
@@ -1767,7 +1770,7 @@ func (st *NativeSystemTest) instrumentRingSync() ([]byte, uint64, int, error) {
 }
 
 func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint64, syncPktSize int) {
-	frames := ParseRingBufferFrames(rawBytes)
+	frames := sdk.ParseRingBufferFrames(rawBytes)
 	fmt.Printf("  [SYNC] Extracted %d Opus frames\n", len(frames))
 
 	st.offlineSyncBytes = len(rawBytes)
@@ -1780,7 +1783,7 @@ func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint6
 	}
 
 	wavPath := filepath.Join(st.runDir, "offline_audio.wav")
-	decResult, _ := DecodeOpusFrames(frames, wavPath)
+	decResult, _ := sdk.DecodeOpusFrames(frames, wavPath)
 	st.artifacts = append(st.artifacts, "offline_audio.wav")
 
 	decoded := 0
@@ -1805,7 +1808,7 @@ func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint6
 		trimmed := frames[skipFrames : skipFrames+captureFrames]
 		st.offlineWerFrames = trimmed
 		werWavPath = filepath.Join(st.runDir, "offline_audio_trimmed.wav")
-		trimResult, _ := DecodeOpusFrames(trimmed, werWavPath)
+		trimResult, _ := sdk.DecodeOpusFrames(trimmed, werWavPath)
 		trimDur := 0.0
 		if trimResult != nil {
 			trimDur = trimResult.DurationS
@@ -1816,7 +1819,7 @@ func (st *NativeSystemTest) finishOfflineSync(rawBytes []byte, syncReadSeq uint6
 		trimmed := frames[skipFrames:]
 		st.offlineWerFrames = trimmed
 		werWavPath = filepath.Join(st.runDir, "offline_audio_trimmed.wav")
-		DecodeOpusFrames(trimmed, werWavPath)
+		sdk.DecodeOpusFrames(trimmed, werWavPath)
 		fmt.Printf("  [SYNC] Trimmed for WER: skip %d frames, take remaining %d frames\n", skipFrames, len(trimmed))
 	} else {
 		st.offlineWerFrames = frames
@@ -1839,7 +1842,7 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 		} else {
 			detail = fmt.Sprintf("Decoded %.1fs (need >=1.0s)", st.offlineDecDurationS)
 		}
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "offline_transcribe", Verdict: "FAIL",
 			Detail: detail,
 		})
@@ -1851,14 +1854,14 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 		st.offlineText = transcribeWAV(st.offlineWerWavPath)
 	}
 	if st.offlineText == "" {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "offline_transcribe", Verdict: "FAIL",
 			Detail: "ASR returned empty text",
 		})
 		return
 	}
 	st.offlineTranscribed = true
-	st.addResult(TestResult{
+	st.addResult(sdk.TestResult{
 		TestID: "offline_transcribe", Verdict: "PASS",
 		Measured: len(strings.Fields(st.offlineText)), LowerLimit: 1, Units: "words",
 		Detail: fmt.Sprintf("%d words transcribed", len(strings.Fields(st.offlineText))),
@@ -1866,7 +1869,7 @@ func (st *NativeSystemTest) testOfflineTranscribe() {
 }
 
 func (st *NativeSystemTest) testOfflineSyncFrameCount() {
-	r := TestResult{
+	r := sdk.TestResult{
 		TestID: "offline_audio_sync",
 	}
 	if !st.offlineSyncDone {
@@ -1893,7 +1896,7 @@ func (st *NativeSystemTest) testOfflineSyncFrameCount() {
 func (st *NativeSystemTest) testOfflineWER() {
 	if !st.offlineTranscribed {
 		detail := fmt.Sprintf("Audio decode insufficient: decoded %.1fs (need >=1.0s)", st.offlineDecDurationS)
-		st.addResult(TestResult{TestID: "offline_wer", Verdict: "FAIL", Detail: detail})
+		st.addResult(sdk.TestResult{TestID: "offline_wer", Verdict: "FAIL", Detail: detail})
 		return
 	}
 	st.reportWER("offline_wer", st.offlineText, "offline")
@@ -1902,14 +1905,14 @@ func (st *NativeSystemTest) testOfflineWER() {
 func (st *NativeSystemTest) testOfflineKeywordMatch() {
 	if !st.offlineTranscribed {
 		detail := fmt.Sprintf("Audio decode insufficient: decoded %.1fs (need >=1.0s)", st.offlineDecDurationS)
-		st.addResult(TestResult{TestID: "offline_keyword_match", Verdict: "FAIL", Detail: detail})
+		st.addResult(sdk.TestResult{TestID: "offline_keyword_match", Verdict: "FAIL", Detail: detail})
 		return
 	}
 	st.reportKeywordMatch("offline_keyword_match", st.offlineText, "offline")
 }
 
 func (st *NativeSystemTest) testBattery() {
-	r := TestResult{TestID: "ble_battery"}
+	r := sdk.TestResult{TestID: "ble_battery"}
 
 	if st.conn == nil {
 		r.Verdict = "SKIP"
@@ -1941,19 +1944,19 @@ func (st *NativeSystemTest) testBattery() {
 
 // computeWER computes Word Error Rate using Levenshtein distance on word arrays.
 func transcribeWAV(wavPath string) string {
-	c := Platform()
+	c := sdk.Platform()
 	if c == nil {
 		fmt.Println("  transcribe: platform client not available")
 		return ""
 	}
 
-	provider := ANFSTTProvider
+	provider := sdk.ANFSTTProvider
 	if provider == "" {
 		fmt.Println("  transcribe: STT provider not configured")
 		return ""
 	}
 
-	programID := ANFProgramID
+	programID := sdk.ANFProgramID
 	if programID == "" {
 		fmt.Println("  transcribe: program ID not configured")
 		return ""
@@ -1971,8 +1974,8 @@ func transcribeWAV(wavPath string) string {
 	defer cancel()
 
 	var opts *anf.TranscribeOptions
-	if ANFStationUUID != "" {
-		opts = &anf.TranscribeOptions{StationID: ANFStationUUID}
+	if sdk.ANFStationUUID != "" {
+		opts = &anf.TranscribeOptions{StationID: sdk.ANFStationUUID}
 	}
 
 	t0 := time.Now()
@@ -1995,13 +1998,13 @@ func transcribeWAV(wavPath string) string {
 }
 
 func transcribeRawOpus(frames [][]byte) string {
-	c := Platform()
+	c := sdk.Platform()
 	if c == nil {
 		return ""
 	}
 
-	provider := ANFSTTProvider
-	programID := ANFProgramID
+	provider := sdk.ANFSTTProvider
+	programID := sdk.ANFProgramID
 	if provider == "" || programID == "" {
 		return ""
 	}
@@ -2020,8 +2023,8 @@ func transcribeRawOpus(frames [][]byte) string {
 		SampleRate: 16000,
 		Channels:   1,
 	}
-	if ANFStationUUID != "" {
-		opts.StationID = ANFStationUUID
+	if sdk.ANFStationUUID != "" {
+		opts.StationID = sdk.ANFStationUUID
 	}
 
 	t0 := time.Now()
@@ -2211,20 +2214,20 @@ func disconnectCompanionBLE() {
 
 // bleakFallbackScan uses the native macOS bleak bridge to scan for Omi devices
 // after force-stopping the companion to prevent auto-reconnect interference.
-func bleakFallbackScan(jlinkSN string) *BLEDevice {
+func bleakFallbackScan(jlinkSN string) *sdk.BLEDevice {
 	// Force-stop companion to release any GATT connection it holds.
 	// Do NOT toggle Android BLE — it breaks the companion's BluetoothAdapter.
-	exec.Command("adb", "shell", "am", "force-stop", CompanionPackage).Run()
+	exec.Command("adb", "shell", "am", "force-stop", sdk.CompanionPackage).Run()
 	time.Sleep(2 * time.Second)
 
 	if jlinkSN != "" {
 		fmt.Println("  Resetting device before BLE scan...")
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", jlinkSN, "--coprocessor", "CP_APPLICATION")
-		KillJLink()
+		nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", jlinkSN, "--coprocessor", "CP_APPLICATION")
+		nrfsdk.KillJLink()
 		time.Sleep(8 * time.Second)
 	}
 
-	bleak := NewBleakBridgeBLEHost()
+	bleak := sdk.NewBleakBridgeBLEHost()
 	if err := bleak.Open(context.Background()); err != nil {
 		fmt.Printf("  Bleak bridge open failed: %v\n", err)
 		return nil
@@ -2248,20 +2251,20 @@ func bleakFallbackScan(jlinkSN string) *BLEDevice {
 
 // restartCompanion relaunches the companion app and re-establishes ADB port forwarding.
 func restartCompanion() {
-	exec.Command("adb", "shell", "am", "start", "-n", CompanionActivity).Run()
+	exec.Command("adb", "shell", "am", "start", "-n", sdk.CompanionActivity).Run()
 	exec.Command("adb", "forward", "tcp:8585", "tcp:8585").Run()
 	time.Sleep(5 * time.Second)
 }
 
 func findSpeechWAV() string {
-	if p := EmbeddedAudioPath("conv_speech_10s.wav"); p != "" {
+	if p := sdk.EmbeddedAudioPath("conv_speech_10s.wav"); p != "" {
 		return p
 	}
 	return ""
 }
 
 func findAADWakeTone() string {
-	if p := EmbeddedAudioPath("aad_wake_tone.wav"); p != "" {
+	if p := sdk.EmbeddedAudioPath("aad_wake_tone.wav"); p != "" {
 		return p
 	}
 	return findSpeechWAV()
@@ -2269,7 +2272,7 @@ func findAADWakeTone() string {
 
 func (st *NativeSystemTest) testWorkspaceExtract() {
 	wsFiles := countFiles(st.workspace)
-	st.addResult(TestResult{
+	st.addResult(sdk.TestResult{
 		TestID:     "workspace_extract",
 		Verdict:    "PASS",
 		Measured:   wsFiles,
@@ -2291,7 +2294,7 @@ func (st *NativeSystemTest) testFirmwareHashes() {
 			totalFwKB += int(fi.Size()) / 1024
 		}
 	}
-	st.addResult(TestResult{
+	st.addResult(sdk.TestResult{
 		TestID:     "firmware_hashes",
 		Verdict:    "PASS",
 		Measured:   totalFwKB,
@@ -2306,7 +2309,7 @@ func (st *NativeSystemTest) testFirmwareHashes() {
 func (st *NativeSystemTest) testFlashGoldenBase() {
 	goldenVer := viper.GetString("programs.system.firmware.golden_version")
 	if goldenVer == "" {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "flash_golden_base", Verdict: "FAIL",
 			Detail: "programs.system.firmware.golden_version not set in config.yaml",
 		})
@@ -2315,7 +2318,7 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 	ver := "v" + goldenVer
 	verDir := filepath.Join(st.workspace, "firmware", "golden-base", ver)
 	if _, err := os.Stat(verDir); err != nil {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "flash_golden_base", Verdict: "FAIL",
 			Detail: fmt.Sprintf("Golden-base firmware dir not found: %s", verDir),
 		})
@@ -2336,7 +2339,7 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 		return nil
 	})
 	if appHexPath == "" {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "flash_golden_base", Verdict: "FAIL",
 			Detail: fmt.Sprintf("No APP hex in %s", verDir),
 		})
@@ -2344,19 +2347,19 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 	}
 
 	if st.programmer == nil {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "flash_golden_base", Verdict: "FAIL",
-			Detail: "No Programmer instrument — cannot flash golden-base",
+			Detail: "No sdk.Programmer instrument — cannot flash golden-base",
 		})
 		return
 	}
 	fmt.Printf("Flashing golden-base %s via %s...\n", ver, st.programmer.Name())
-	opts := FlashOpts{FullErase: true, RecoverDebug: true, SkipVerify: true}
+	opts := sdk.FlashOpts{FullErase: true, RecoverDebug: true, SkipVerify: true}
 	if st.ctx.PreserveState {
-		opts = FlashOpts{FullErase: false, PreserveState: true, SkipVerify: true}
+		opts = sdk.FlashOpts{FullErase: false, PreserveState: true, SkipVerify: true}
 	}
 	if st.ctx.Identity != nil && st.ctx.Identity.Serial != "" {
-		opts.PreResetUICR = UICRIdentityWrites(st.ctx.Identity.Serial, BoardRev)
+		opts.PreResetUICR = nrfsdk.UICRIdentityWrites(st.ctx.Identity.Serial, sdk.BoardRev)
 	}
 	images := []string{appHexPath}
 	if netHexPath != "" {
@@ -2364,7 +2367,7 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 	}
 	fr, err := st.programmer.Flash(images, opts)
 	if fr != nil && (fr.RecoverApp || fr.RecoverNet) {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "recover", Verdict: "PASS",
 			Measured: fr.RecoverMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 			DurationMs: fr.RecoverMs, Detail: fr.RecoverDetail,
@@ -2372,7 +2375,7 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 		})
 	}
 	if err != nil {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "flash_golden_base", Verdict: "FAIL",
 			Detail: fmt.Sprintf("Flash failed: %v", err),
 		})
@@ -2401,7 +2404,7 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 	if !settled {
 		fmt.Println("  Boot timeout — proceeding anyway")
 	}
-	st.addResult(TestResult{
+	st.addResult(sdk.TestResult{
 		TestID: "flash_golden_base", Verdict: "PASS",
 		Detail: fmt.Sprintf("Flashed golden-base %s via %s + %.0fs boot settle", ver, st.programmer.Name(), time.Since(bootStart).Seconds()),
 	})
@@ -2410,7 +2413,7 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 func (st *NativeSystemTest) testOTADFUUpload() {
 	ble := st.ctx.Instruments.BLE
 	if ble == nil {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "ota_dfu_upload_" + st.otaVersionSuffix, Verdict: "FAIL",
 			Detail: "No BLE instrument available for OTA",
 		})
@@ -2419,14 +2422,14 @@ func (st *NativeSystemTest) testOTADFUUpload() {
 
 	if st.otaConn == nil {
 		fmt.Println("  [OTA] Connecting via BLE for SMP...")
-		var conn BLEConnection
+		var conn sdk.BLEConnection
 		if st.deviceAddr != "" {
 			conn = otaDirectConnect(ble, st.deviceAddr, 1)
 		} else {
 			conn = otaScanConnect(ble, 1)
 		}
 		if conn == nil {
-			st.addResult(TestResult{
+			st.addResult(sdk.TestResult{
 				TestID: "ota_dfu_upload_" + st.otaVersionSuffix, Verdict: "FAIL",
 				Detail: "BLE connect failed",
 			})
@@ -2436,9 +2439,9 @@ func (st *NativeSystemTest) testOTADFUUpload() {
 	}
 
 	if st.otaSMP == nil {
-		smp := NewSMPClient(st.otaConn)
+		smp := nrfsdk.NewSMPClient(st.otaConn)
 		if err := smp.Start(); err != nil {
-			st.addResult(TestResult{
+			st.addResult(sdk.TestResult{
 				TestID: "ota_dfu_upload_" + st.otaVersionSuffix, Verdict: "FAIL",
 				Detail: fmt.Sprintf("SMP start failed: %v", err),
 			})
@@ -2467,7 +2470,7 @@ func (st *NativeSystemTest) testOTADFUUpload() {
 		} else if uploadResult != nil {
 			detail = fmt.Sprintf("Upload failed: %s", uploadResult.Error)
 		}
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "ota_dfu_upload_" + st.otaVersionSuffix, Verdict: "FAIL",
 			Detail: detail,
 		})
@@ -2475,7 +2478,7 @@ func (st *NativeSystemTest) testOTADFUUpload() {
 	}
 	sizeKB := float64(uploadResult.BytesSent) / 1024.0
 	elapsedS := float64(st.otaUploadDurMs) / 1000.0
-	st.addResult(TestResult{
+	st.addResult(sdk.TestResult{
 		TestID:     "ota_dfu_upload_" + st.otaVersionSuffix,
 		Verdict:    "PASS",
 		Detail:     fmt.Sprintf("%.0fKB uploaded in %.1fs via SMP", sizeKB, elapsedS),
@@ -2488,7 +2491,7 @@ func (st *NativeSystemTest) testOTADFUUpload() {
 
 func (st *NativeSystemTest) testOTAThroughput() {
 	if st.otaUploadResult == nil || !st.otaUploadResult.Success {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "ota_upload_throughput_" + st.otaVersionSuffix, Verdict: "FAIL",
 			Detail: "No successful upload to measure",
 		})
@@ -2498,7 +2501,7 @@ func (st *NativeSystemTest) testOTAThroughput() {
 	elapsedS := float64(st.otaUploadDurMs) / 1000.0
 	if elapsedS > 0 {
 		throughput := sizeKB / elapsedS
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID:     "ota_upload_throughput_" + st.otaVersionSuffix,
 			Verdict:    verdictGELE(throughput, 0.5, 999),
 			Detail:     fmt.Sprintf("%.0fKB / %.1fs = %.1f KB/s", sizeKB, elapsedS, throughput),
@@ -2509,7 +2512,7 @@ func (st *NativeSystemTest) testOTAThroughput() {
 			Comparator: "GELE",
 		})
 	} else {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "ota_upload_throughput_" + st.otaVersionSuffix, Verdict: "FAIL",
 			Detail: "OTA upload elapsed 0s — cannot compute throughput",
 		})
@@ -2518,7 +2521,7 @@ func (st *NativeSystemTest) testOTAThroughput() {
 
 func (st *NativeSystemTest) testOTAPendingMark() {
 	if st.otaSMP == nil {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "ota_pending_mark_" + st.otaVersionSuffix, Verdict: "FAIL",
 			Detail: "No SMP client",
 		})
@@ -2528,7 +2531,7 @@ func (st *NativeSystemTest) testOTAPendingMark() {
 	fmt.Println("  [OTA] Reading post-upload image list...")
 	slots, err := st.otaSMP.ImageList()
 	if err != nil {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID:  "ota_pending_mark_" + st.otaVersionSuffix,
 			Verdict: "FAIL",
 			Detail:  fmt.Sprintf("Post-upload image list failed: %v", err),
@@ -2545,7 +2548,7 @@ func (st *NativeSystemTest) testOTAPendingMark() {
 		}
 	}
 	if slot1Hash == nil {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID:  "ota_pending_mark_" + st.otaVersionSuffix,
 			Verdict: "FAIL",
 			Detail:  "Slot 1 empty after upload",
@@ -2556,14 +2559,14 @@ func (st *NativeSystemTest) testOTAPendingMark() {
 	fmt.Println("  [OTA] Marking slot 1 as pending (test on next reboot)...")
 	_, testErr := st.otaSMP.ImageTest(slot1Hash)
 	if testErr != nil {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID:  "ota_pending_mark_" + st.otaVersionSuffix,
 			Verdict: "FAIL",
 			Detail:  fmt.Sprintf("Image test failed: %v", testErr),
 		})
 		return
 	}
-	st.addResult(TestResult{
+	st.addResult(sdk.TestResult{
 		TestID:  "ota_pending_mark_" + st.otaVersionSuffix,
 		Verdict: "PASS",
 		Detail:  "Slot 1 marked as pending",
@@ -2572,7 +2575,7 @@ func (st *NativeSystemTest) testOTAPendingMark() {
 
 func (st *NativeSystemTest) testOTAResetAndSwap() {
 	if st.otaSMP == nil {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID: "ota_reset_swap_" + st.otaVersionSuffix, Verdict: "FAIL",
 			Detail: "No SMP client",
 		})
@@ -2595,13 +2598,13 @@ func (st *NativeSystemTest) testOTAResetAndSwap() {
 		ble.Close()
 	}
 	fmt.Println("  [OTA] Toggling BLE (MCUboot swap completes during toggle)...")
-	ToggleBluetooth()
+	sdk.ToggleBluetooth()
 	time.Sleep(1 * time.Second)
 	if ble != nil {
 		ble.Open(context.Background())
 	}
 
-	st.addResult(TestResult{
+	st.addResult(sdk.TestResult{
 		TestID:  "ota_reset_swap_" + st.otaVersionSuffix,
 		Verdict: "PASS",
 		Detail:  "MCUboot reset + BLE toggle swap overlap complete",
@@ -2626,7 +2629,7 @@ func (st *NativeSystemTest) testOTADISVersion() {
 			if ble != nil {
 				ble.Close()
 			}
-			ToggleBluetooth()
+			sdk.ToggleBluetooth()
 			time.Sleep(3 * time.Second)
 			if ble != nil {
 				ble.Open(context.Background())
@@ -2636,7 +2639,7 @@ func (st *NativeSystemTest) testOTADISVersion() {
 	fmt.Printf("  DIS firmware revision: %s\n", disVer)
 
 	if disVer == cleanMock {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID:   "ota_dis_version_" + st.otaVersionSuffix,
 			Verdict:  "PASS",
 			Detail:   fmt.Sprintf("DIS confirms %s after OTA", disVer),
@@ -2644,7 +2647,7 @@ func (st *NativeSystemTest) testOTADISVersion() {
 			Units:    "version",
 		})
 	} else if disVer != "" {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID:   "ota_dis_version_" + st.otaVersionSuffix,
 			Verdict:  "FAIL",
 			Detail:   fmt.Sprintf("DIS reads %s, expected %s — OTA swap did not apply", disVer, cleanMock),
@@ -2652,7 +2655,7 @@ func (st *NativeSystemTest) testOTADISVersion() {
 			Units:    "version",
 		})
 	} else {
-		st.addResult(TestResult{
+		st.addResult(sdk.TestResult{
 			TestID:  "ota_dis_version_" + st.otaVersionSuffix,
 			Verdict: "FAIL",
 			Detail:  "Could not read DIS firmware revision",
@@ -2661,7 +2664,7 @@ func (st *NativeSystemTest) testOTADISVersion() {
 	}
 }
 
-func otaDirectConnect(ble BLEHost, addr string, maxAttempts int) BLEConnection {
+func otaDirectConnect(ble sdk.BLEHost, addr string, maxAttempts int) sdk.BLEConnection {
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		fmt.Printf("  [OTA] BLE connect attempt %d/%d (direct %s)...\n", attempt+1, maxAttempts, addr)
 		conn, err := ble.Connect(context.Background(), addr)
@@ -2669,19 +2672,19 @@ func otaDirectConnect(ble BLEHost, addr string, maxAttempts int) BLEConnection {
 			return conn
 		}
 		fmt.Printf("  Attempt %d failed: %v — toggling BLE...\n", attempt+1, err)
-		ToggleBluetooth()
+		sdk.ToggleBluetooth()
 		time.Sleep(1 * time.Second)
 	}
 	return nil
 }
 
-func otaScanConnect(ble BLEHost, maxAttempts int) BLEConnection {
+func otaScanConnect(ble sdk.BLEHost, maxAttempts int) sdk.BLEConnection {
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		fmt.Printf("  [OTA] BLE connect attempt %d/%d...\n", attempt+1, maxAttempts)
 		devices, err := ble.Scan(context.Background(), 15)
 		if err != nil {
 			fmt.Printf("  Attempt %d failed, toggling BLE...\n", attempt+1)
-			ToggleBluetooth()
+			sdk.ToggleBluetooth()
 			continue
 		}
 		addr := ""
@@ -2693,21 +2696,21 @@ func otaScanConnect(ble BLEHost, maxAttempts int) BLEConnection {
 		}
 		if addr == "" {
 			fmt.Printf("  Attempt %d: device not found, toggling BLE...\n", attempt+1)
-			ToggleBluetooth()
+			sdk.ToggleBluetooth()
 			continue
 		}
 		conn, err := ble.Connect(context.Background(), addr)
 		if err == nil {
 			return conn
 		}
-		ToggleBluetooth()
+		sdk.ToggleBluetooth()
 	}
 	return nil
 }
 
 // readDISViaInstrument connects to the device and reads DIS firmware revision.
 // Skips scan when knownAddr is set (direct connect is faster).
-func readDISViaInstrument(ble BLEHost, knownAddr string) string {
+func readDISViaInstrument(ble sdk.BLEHost, knownAddr string) string {
 	if knownAddr == "" {
 		devices, err := ble.Scan(context.Background(), 5)
 		if err != nil {
@@ -2755,7 +2758,7 @@ func readDISViaInstrument(ble BLEHost, knownAddr string) string {
 }
 
 func toggleBLEForGATTCacheClear() {
-	ToggleBluetooth()
+	sdk.ToggleBluetooth()
 	time.Sleep(2 * time.Second)
 	if adbPath, err := exec.LookPath("adb"); err == nil {
 		exec.Command(adbPath, "shell", "cmd", "bluetooth_manager", "disable").Run()
@@ -3129,14 +3132,14 @@ asyncio.run(sync())
 
 // --- Entry point ---
 
-func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) (*PhaseCtx, error) {
+func RunSystemTest(ctx *sdk.RunContext, firmwareFS embed.FS, firmwarePrefix string) (*sdk.PhaseCtx, error) {
 	ver := ctx.FWVersion
 	if ver == "" {
-		ver = VersionString()
+		ver = sdk.VersionString()
 	}
 	fmt.Printf("  Firmware: %s\n\n", ver)
 
-	nc := NewPhaseCtx(ctx)
+	nc := sdk.NewPhaseCtx(ctx)
 
 	st := &NativeSystemTest{
 		ctx:        ctx,
@@ -3153,7 +3156,7 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 	}
 
 	tree := st.buildTree()
-	nr := Walk(tree, nc)
+	nr := sdk.Walk(tree, nc)
 
 	if st.stopLogcat != nil {
 		st.stopLogcat()
@@ -3165,7 +3168,7 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 
 	writeSystemResults(ctx.RunDir, nc.Results, nc.Meta)
 
-	passed, failed, skipped := Summarize(nc.Results)
+	passed, failed, skipped := sdk.Summarize(nc.Results)
 	fmt.Printf("\nSystem Test: %dP/%dF/%dS (verdict: %s, %s)\n",
 		passed, failed, skipped, nr.Verdict, nr.Duration.Truncate(time.Millisecond))
 
@@ -3174,11 +3177,11 @@ func RunSystemTest(ctx *RunContext, firmwareFS embed.FS, firmwarePrefix string) 
 
 // --- Tree builder ---
 
-func (st *NativeSystemTest) buildTree() *TestNode {
-	return &TestNode{
+func (st *NativeSystemTest) buildTree() *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "system",
 		Name: "System Test",
-		Setup: func(nc *PhaseCtx) error {
+		Setup: func(nc *sdk.PhaseCtx) error {
 			workspace, err := os.MkdirTemp("", "omi-system-*")
 			if err != nil {
 				return fmt.Errorf("create temp dir: %w", err)
@@ -3191,10 +3194,10 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 			os.MkdirAll(st.runDir, 0755)
 			st.speechWAV = findSpeechWAV()
 
-			go Platform()
+			go sdk.Platform()
 
 			fmt.Println("=" + strings.Repeat("=", 59))
-			fmt.Println("System Test (TestNode tree)")
+			fmt.Println("System Test (sdk.TestNode tree)")
 			if len(nc.RunCtx.OnlyGroups) > 0 {
 				fmt.Printf("  --only: %s\n", strings.Join(nc.RunCtx.OnlyGroups, ","))
 			}
@@ -3205,7 +3208,7 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 			fmt.Println("=" + strings.Repeat("=", 59))
 			return nil
 		},
-		Teardown: func(nc *PhaseCtx) {
+		Teardown: func(nc *sdk.PhaseCtx) {
 			if st.conn != nil {
 				st.conn.Disconnect()
 				st.conn = nil
@@ -3216,40 +3219,40 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 			}
 			st.meta["fw_version"] = st.fwVersion
 		},
-		Children: []*TestNode{
+		Children: []*sdk.TestNode{
 			// Workspace setup
 			{
 				ID: "setup_group", Name: "Setup", Tag: "setup",
-				Children: []*TestNode{
+				Children: []*sdk.TestNode{
 					{ID: "workspace_extract", Name: "Workspace Extract",
-						Run: func(nc *PhaseCtx) { st.testWorkspaceExtract() }},
+						Run: func(nc *sdk.PhaseCtx) { st.testWorkspaceExtract() }},
 					{ID: "firmware_hashes", Name: "Firmware Hashes",
-						Run: func(nc *PhaseCtx) { st.testFirmwareHashes() }},
+						Run: func(nc *sdk.PhaseCtx) { st.testFirmwareHashes() }},
 				},
 			},
 
 			// Flash golden-base
 			{ID: "flash_golden_base", Name: "Firmware Flash", Tag: "flash",
-				Run: func(nc *PhaseCtx) { st.testFlashGoldenBase() }},
+				Run: func(nc *sdk.PhaseCtx) { st.testFlashGoldenBase() }},
 
 			// Boot log
 			{ID: "boot_log", Name: "Boot", Tag: "boot",
-				Run: func(nc *PhaseCtx) { st.testBootLog(nc.RunCtx) }},
+				Run: func(nc *sdk.PhaseCtx) { st.testBootLog(nc.RunCtx) }},
 
 			// BLE tests
 			{
 				ID:   "ble_tests",
 				Name: "BLE Connectivity",
 				Tag:  "ble",
-				Setup: func(nc *PhaseCtx) error {
+				Setup: func(nc *sdk.PhaseCtx) error {
 					fmt.Println("\n  Resetting device for BLE test...")
 					ctx := nc.RunCtx
 
-					EnsureBluetoothOn()
+					sdk.EnsureBluetoothOn()
 
 					if ctx.ProbeSerial != "" {
-						RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-						KillJLink()
+						nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+						nrfsdk.KillJLink()
 					}
 					time.Sleep(1 * time.Second)
 
@@ -3278,49 +3281,49 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 
 						if st.ctx.Instruments.CompanionPhone != "" {
 							fmt.Println("  Restarting companion app for fresh BLE stack...")
-							StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+							sdk.StopCompanionApp(st.ctx.Instruments.CompanionPhone)
 							time.Sleep(1 * time.Second)
-							if err := EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
+							if err := sdk.EnsureCompanionApp(st.ctx.Instruments.CompanionPhone); err != nil {
 								fmt.Printf("  WARNING: companion restart failed: %v\n", err)
 							}
-							st.stopLogcat = StartCompanionLogCapture(st.ctx.Instruments.CompanionPhone)
+							st.stopLogcat = sdk.StartCompanionLogCapture(st.ctx.Instruments.CompanionPhone)
 						}
 
 						if ctx.ProbeSerial != "" {
 							fmt.Println("  Resetting device before BLE scan...")
-							RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-							KillJLink()
+							nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+							nrfsdk.KillJLink()
 							time.Sleep(3 * time.Second)
 						}
 					}
 					return nil
 				},
-				Children: []*TestNode{
+				Children: []*sdk.TestNode{
 					{ID: "ble_advertising", Name: "BLE Advertising Scan",
-						Requires: []Capability{CapBLE},
-						Run:      func(nc *PhaseCtx) { st.testBLEAdvertising() }},
+						Requires: []sdk.Capability{sdk.CapBLE},
+						Run:      func(nc *sdk.PhaseCtx) { st.testBLEAdvertising() }},
 					{ID: "ble_connect", Name: "BLE Connect",
-						Requires: []Capability{CapBLE},
-						Run:      func(nc *PhaseCtx) { st.testBLEConnect() }},
+						Requires: []sdk.Capability{sdk.CapBLE},
+						Run:      func(nc *sdk.PhaseCtx) { st.testBLEConnect() }},
 					{ID: "ble_gatt_discovery", Name: "GATT Service Discovery",
-						Requires: []Capability{CapBLE},
-						Run:      func(nc *PhaseCtx) { st.testGATTDiscovery() }},
+						Requires: []sdk.Capability{sdk.CapBLE},
+						Run:      func(nc *sdk.PhaseCtx) { st.testGATTDiscovery() }},
 					{ID: "ble_dis", Name: "Device Information Service",
-						Requires: []Capability{CapBLE},
-						Run:      func(nc *PhaseCtx) { st.testDIS() }},
+						Requires: []sdk.Capability{sdk.CapBLE},
+						Run:      func(nc *sdk.PhaseCtx) { st.testDIS() }},
 				},
 			},
 
 			// System services
 			{
 				ID: "system_services", Name: "System Services", Tag: "services",
-				Children: []*TestNode{
+				Children: []*sdk.TestNode{
 					{ID: "ble_time_sync", Name: "Time Sync",
-						Requires: []Capability{CapBLE},
-						Run:      func(nc *PhaseCtx) { st.testTimeSync() }},
+						Requires: []sdk.Capability{sdk.CapBLE},
+						Run:      func(nc *sdk.PhaseCtx) { st.testTimeSync() }},
 					{ID: "ble_battery", Name: "Battery Level",
-						Requires: []Capability{CapBLE},
-						Run:      func(nc *PhaseCtx) { st.testBattery() }},
+						Requires: []sdk.Capability{sdk.CapBLE},
+						Run:      func(nc *sdk.PhaseCtx) { st.testBattery() }},
 				},
 			},
 
@@ -3329,25 +3332,25 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 				ID:   "online_audio",
 				Name: "Audio Path — Online",
 				Tag:  "audio_online",
-				Setup: func(nc *PhaseCtx) error {
+				Setup: func(nc *sdk.PhaseCtx) error {
 					return st.captureOnlineAudio()
 				},
-				Children: []*TestNode{
+				Children: []*sdk.TestNode{
 					{ID: "ref_transcribe", Name: "Reference Transcription",
-						Run: func(nc *PhaseCtx) { st.testRefTranscribe() }},
+						Run: func(nc *sdk.PhaseCtx) { st.testRefTranscribe() }},
 					{ID: "ble_audio_stream", Name: "BLE Audio Stream",
-						Run: func(nc *PhaseCtx) {
+						Run: func(nc *sdk.PhaseCtx) {
 							st.testOnlineFrameCount()
 							st.attachFile("ble_audio_stream", "ble_audio_compact.wav", "audio/wav", "BLE Audio (compact)")
 						}},
 					{ID: "online_audio_activity", Name: "Online Audio Activity",
-						Run: func(nc *PhaseCtx) { st.testOnlineAudioActivity() }},
+						Run: func(nc *sdk.PhaseCtx) { st.testOnlineAudioActivity() }},
 					{ID: "online_transcribe", Name: "Online Transcription",
-						Run: func(nc *PhaseCtx) { st.testOnlineTranscribe() }},
+						Run: func(nc *sdk.PhaseCtx) { st.testOnlineTranscribe() }},
 					{ID: "online_wer", Name: "Online WER",
-						Run: func(nc *PhaseCtx) { st.testOnlineWER() }},
+						Run: func(nc *sdk.PhaseCtx) { st.testOnlineWER() }},
 					{ID: "online_keyword_match", Name: "Online Keyword Match",
-						Run: func(nc *PhaseCtx) { st.testOnlineKeywordMatch() }},
+						Run: func(nc *sdk.PhaseCtx) { st.testOnlineKeywordMatch() }},
 				},
 			},
 
@@ -3356,13 +3359,13 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 				ID:   "offline_group",
 				Name: "Audio Path — Offline",
 				Tag:  "audio_offline",
-				Children: []*TestNode{
+				Children: []*sdk.TestNode{
 					{ID: "offline_storage_prep", Name: "Offline Storage Prep",
-						Run: func(nc *PhaseCtx) { st.testOfflineStoragePrep() }},
+						Run: func(nc *sdk.PhaseCtx) { st.testOfflineStoragePrep() }},
 					{
 						ID:   "offline_capture",
 						Name: "Offline Capture",
-						Setup: func(nc *PhaseCtx) error {
+						Setup: func(nc *sdk.PhaseCtx) error {
 							fmt.Println("\n  Full BLE disconnect...")
 							if st.conn != nil {
 								st.conn.Disconnect()
@@ -3371,37 +3374,37 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 							if st.isNativeBLE() {
 								st.ble.Close()
 							} else if st.ctx.Instruments.CompanionPhone != "" {
-								StopCompanionApp(st.ctx.Instruments.CompanionPhone)
+								sdk.StopCompanionApp(st.ctx.Instruments.CompanionPhone)
 							}
 							fmt.Println("  BLE disconnected — device records offline to ring buffer")
 							return nil
 						},
-						Children: []*TestNode{
+						Children: []*sdk.TestNode{
 							{ID: "offline_recording", Name: "Offline Recording",
-								Run: func(nc *PhaseCtx) { st.testOfflineRecording() }},
+								Run: func(nc *sdk.PhaseCtx) { st.testOfflineRecording() }},
 							{ID: "ble_reconnect", Name: "BLE Reconnect",
-								Run: func(nc *PhaseCtx) { st.testBLEReconnect() }},
+								Run: func(nc *sdk.PhaseCtx) { st.testBLEReconnect() }},
 						},
 					},
 					{
 						ID:   "offline_audio_sync_group",
 						Name: "Offline Audio Sync",
-						Setup: func(nc *PhaseCtx) error {
+						Setup: func(nc *sdk.PhaseCtx) error {
 							st.testOfflineAudioSync()
 							return nil
 						},
-						Children: []*TestNode{
+						Children: []*sdk.TestNode{
 							{ID: "offline_audio_sync", Name: "Offline Audio Sync",
-								Run: func(nc *PhaseCtx) {
+								Run: func(nc *sdk.PhaseCtx) {
 									st.testOfflineSyncFrameCount()
 									st.attachFile("offline_audio_sync", "offline_audio.wav", "audio/wav", "Offline Audio (SD card sync)")
 								}},
 							{ID: "offline_transcribe", Name: "Offline Transcription",
-								Run: func(nc *PhaseCtx) { st.testOfflineTranscribe() }},
+								Run: func(nc *sdk.PhaseCtx) { st.testOfflineTranscribe() }},
 							{ID: "offline_wer", Name: "Offline WER",
-								Run: func(nc *PhaseCtx) { st.testOfflineWER() }},
+								Run: func(nc *sdk.PhaseCtx) { st.testOfflineWER() }},
 							{ID: "offline_keyword_match", Name: "Offline Keyword Match",
-								Run: func(nc *PhaseCtx) { st.testOfflineKeywordMatch() }},
+								Run: func(nc *sdk.PhaseCtx) { st.testOfflineKeywordMatch() }},
 						},
 					},
 				},
@@ -3413,12 +3416,12 @@ func (st *NativeSystemTest) buildTree() *TestNode {
 	}
 }
 
-func (st *NativeSystemTest) otaGroupNode() *TestNode {
-	return &TestNode{
+func (st *NativeSystemTest) otaGroupNode() *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "ota_group",
 		Name: "OTA Update",
 		Tag:  "ota",
-		Setup: func(nc *PhaseCtx) error {
+		Setup: func(nc *sdk.PhaseCtx) error {
 			baseVersion := st.fwVersion
 			if baseVersion == "" {
 				baseVersion = "unknown"
@@ -3450,42 +3453,42 @@ func (st *NativeSystemTest) otaGroupNode() *TestNode {
 			if st.ctx.Instruments.BLE != nil && st.ctx.Instruments.BLE.IsOpen() {
 				st.ctx.Instruments.BLE.Close()
 			}
-			ToggleBluetooth()
+			sdk.ToggleBluetooth()
 			if st.ctx.Instruments.BLE != nil {
 				st.ctx.Instruments.BLE.Open(context.Background())
 			}
 			fmt.Println("  BLE state clean.")
 			return nil
 		},
-		Teardown: func(nc *PhaseCtx) {
+		Teardown: func(nc *sdk.PhaseCtx) {
 			if st.otaConn != nil {
 				st.otaConn.Disconnect()
 				st.otaConn = nil
 			}
 			exec.Command("adb", "shell", "cmd", "bluetooth_manager", "enable").Run()
 			if st.ctx.Instruments != nil && st.ctx.Instruments.CompanionPhone != "" {
-				EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
+				sdk.EnsureCompanionApp(st.ctx.Instruments.CompanionPhone)
 			}
 		},
-		Children: []*TestNode{
+		Children: []*sdk.TestNode{
 			{ID: "ota_dfu_upload", Name: "OTA DFU Upload",
-				Run: func(nc *PhaseCtx) { st.testOTADFUUpload() }},
+				Run: func(nc *sdk.PhaseCtx) { st.testOTADFUUpload() }},
 			{ID: "ota_upload_throughput", Name: "OTA Upload Throughput",
-				Run: func(nc *PhaseCtx) { st.testOTAThroughput() }},
+				Run: func(nc *sdk.PhaseCtx) { st.testOTAThroughput() }},
 			{ID: "ota_pending_mark", Name: "OTA Pending Mark",
-				Run: func(nc *PhaseCtx) { st.testOTAPendingMark() }},
+				Run: func(nc *sdk.PhaseCtx) { st.testOTAPendingMark() }},
 			{ID: "ota_reset_swap", Name: "OTA Reset & Swap",
-				Run: func(nc *PhaseCtx) { st.testOTAResetAndSwap() }},
-			{ID: "ota_dis_version", Name: "OTA DIS Version",
-				Run: func(nc *PhaseCtx) { st.testOTADISVersion() }},
+				Run: func(nc *sdk.PhaseCtx) { st.testOTAResetAndSwap() }},
+			{ID: "ota_dis_version", Name: "OTA DIS sdk.Version",
+				Run: func(nc *sdk.PhaseCtx) { st.testOTADISVersion() }},
 		},
 	}
 }
 
 // --- Utilities ---
 
-func CleanBLEState(ctx *RunContext) {
-	_, isNative := ctx.Instruments.BLE.(*BleakBridgeBLEHost)
+func CleanBLEState(ctx *sdk.RunContext) {
+	_, isNative := ctx.Instruments.BLE.(*sdk.BleakBridgeBLEHost)
 
 	phone := ""
 	if ctx.Instruments != nil {
@@ -3493,11 +3496,11 @@ func CleanBLEState(ctx *RunContext) {
 	}
 
 	if !isNative && phone != "" {
-		StopCompanionApp(phone)
+		sdk.StopCompanionApp(phone)
 		time.Sleep(1 * time.Second)
 	}
 
-	ToggleBluetooth()
+	sdk.ToggleBluetooth()
 	if isNative {
 		time.Sleep(1 * time.Second)
 	} else {
@@ -3509,12 +3512,12 @@ func CleanBLEState(ctx *RunContext) {
 		time.Sleep(2 * time.Second)
 		exec.Command("adb", "-s", phone, "shell", "cmd", "bluetooth_manager", "enable").Run()
 		time.Sleep(3 * time.Second)
-		EnsureCompanionApp(phone)
+		sdk.EnsureCompanionApp(phone)
 	}
 
 	if ctx.ProbeSerial != "" {
-		RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
-		KillJLink()
+		nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+		nrfsdk.KillJLink()
 		time.Sleep(3 * time.Second)
 	}
 	fmt.Println("  BLE state clean.")
@@ -3621,7 +3624,7 @@ func archiveRun(runDir string, fwHashes map[string]string) {
 	}
 }
 
-func writeSystemResults(runDir string, results []TestResult, meta map[string]string) {
+func writeSystemResults(runDir string, results []sdk.TestResult, meta map[string]string) {
 	passed, failed, skipped := 0, 0, 0
 	var jsonResults []map[string]interface{}
 	for _, r := range results {
@@ -3666,14 +3669,14 @@ func writeSystemResults(runDir string, results []TestResult, meta map[string]str
 		overall = "FAIL"
 	}
 
-	var topAttachments []Attachment
+	var topAttachments []sdk.Attachment
 	for _, entry := range []struct{ file, mime, label string }{
 		{"system_overview.png", "image/png", "System Test Overview"},
 		{"ble_services.png", "image/png", "BLE Services Map"},
 	} {
 		raw, err := os.ReadFile(filepath.Join(runDir, entry.file))
 		if err == nil && len(raw) > 0 {
-			topAttachments = append(topAttachments, Attachment{
+			topAttachments = append(topAttachments, sdk.Attachment{
 				Type: entry.mime, Name: entry.label,
 				Data: base64.StdEncoding.EncodeToString(raw),
 			})
@@ -3685,14 +3688,14 @@ func writeSystemResults(runDir string, results []TestResult, meta map[string]str
 		"stage":           "system",
 		"purpose":         "Production firmware system tests",
 		"firmware":        meta["fw_version"],
-		"station_id":      StationID,
-		"location":        StationLocation,
-		"operator":        StationOperator,
+		"station_id":      sdk.StationID,
+		"location":        sdk.StationLocation,
+		"operator":        sdk.StationOperator,
 		"part_number":     "OMI-CV1-NRF5340",
 		"product_name":    "Omi CV1 Wearable",
-		"release_version": ReleaseVersionString(),
-		"program_version": ProgramVersionString(),
-		"station_version": StationVersionString(),
+		"release_version": sdk.ReleaseVersionString(),
+		"program_version": sdk.ProgramVersionString(),
+		"station_version": sdk.StationVersionString(),
 		"overall":         overall,
 		"verdict":         overall,
 		"passed":          passed,
@@ -3712,7 +3715,7 @@ func writeSystemResults(runDir string, results []TestResult, meta map[string]str
 func CheckSystemDeps() {
 	fmt.Println()
 	fmt.Println("BLE bridge:")
-	py := FindPython()
+	py := sdk.FindPython()
 	if _, err := exec.LookPath(py); err != nil {
 		fmt.Println("  python: NOT FOUND -- required for BLE bridge")
 		fmt.Println("          Install Python 3.10+: https://www.python.org/downloads/")

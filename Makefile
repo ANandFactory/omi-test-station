@@ -154,33 +154,34 @@ ifeq ($(BUILD_MODE),platform)
   $(if $(filter DEV,$(STATION_ID)),$(error STATION_ID cannot be DEV in platform mode),)
 endif
 
+SDKMOD       := anf-station-sdk
 BASE_LDFLAGS := -s -w \
-  -X '$(GOMOD)/station.StationID=$(STATION_ID)' \
-  -X '$(GOMOD)/station.StationLocation=$(STATION_LOCATION)' \
-  -X '$(GOMOD)/station.StationOperator=$(STATION_OPERATOR)' \
-  -X '$(GOMOD)/station.BoardRev=$(BOARD_REV)' \
-  -X '$(GOMOD)/station.GitSHA=$(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)' \
-  -X '$(GOMOD)/station.BuildMode=$(BUILD_MODE)' \
-  -X '$(GOMOD)/station.ANFBaseURL=$(ANF_BASE_URL)' \
-  -X '$(GOMOD)/station.ANFUploadURL=$(ANF_UPLOAD_URL)' \
-  -X '$(GOMOD)/station.ANFToken=$(ANF_TOKEN)' \
-  -X '$(GOMOD)/station.ANFPublicKey=$(ANF_PUBLIC_KEY)' \
-  -X '$(GOMOD)/station.ANFBuildTime=$(ANF_BUILD_TIME)' \
-  -X '$(GOMOD)/station.ANFProductID=$(ANF_PRODUCT_ID)' \
-  -X '$(GOMOD)/station.ANFProductName=$(ANF_PRODUCT_NAME)' \
-  -X '$(GOMOD)/station.ANFRevisionID=$(ANF_REVISION_ID)' \
-  -X '$(GOMOD)/station.ANFRevisionName=$(ANF_REVISION_NAME)' \
-  -X '$(GOMOD)/station.ANFProgramVersion=$(ANF_PROGRAM_VERSION)' \
-  -X '$(GOMOD)/station.ANFProgramReleaseID=$(ANF_PROGRAM_RELEASE_ID)' \
-  -X '$(GOMOD)/station.ANFSTTProvider=$(ANF_STT_PROVIDER)' \
-  -X '$(GOMOD)/station.ANFVisionProvider=$(ANF_VISION_PROVIDER)' \
-  -X '$(GOMOD)/station.ANFStationUUID=$(ANF_STATION_UUID)' \
-  -X '$(GOMOD)/station.CompanionVersion=$(COMPANION_VERSION)'
+  -X '$(SDKMOD)/station.StationID=$(STATION_ID)' \
+  -X '$(SDKMOD)/station.StationLocation=$(STATION_LOCATION)' \
+  -X '$(SDKMOD)/station.StationOperator=$(STATION_OPERATOR)' \
+  -X '$(SDKMOD)/station.BoardRev=$(BOARD_REV)' \
+  -X '$(SDKMOD)/station.GitSHA=$(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)' \
+  -X '$(SDKMOD)/station.BuildMode=$(BUILD_MODE)' \
+  -X '$(SDKMOD)/station.ANFBaseURL=$(ANF_BASE_URL)' \
+  -X '$(SDKMOD)/station.ANFUploadURL=$(ANF_UPLOAD_URL)' \
+  -X '$(SDKMOD)/station.ANFToken=$(ANF_TOKEN)' \
+  -X '$(SDKMOD)/station.ANFPublicKey=$(ANF_PUBLIC_KEY)' \
+  -X '$(SDKMOD)/station.ANFBuildTime=$(ANF_BUILD_TIME)' \
+  -X '$(SDKMOD)/station.ANFProductID=$(ANF_PRODUCT_ID)' \
+  -X '$(SDKMOD)/station.ANFProductName=$(ANF_PRODUCT_NAME)' \
+  -X '$(SDKMOD)/station.ANFRevisionID=$(ANF_REVISION_ID)' \
+  -X '$(SDKMOD)/station.ANFRevisionName=$(ANF_REVISION_NAME)' \
+  -X '$(SDKMOD)/station.ANFProgramVersion=$(ANF_PROGRAM_VERSION)' \
+  -X '$(SDKMOD)/station.ANFProgramReleaseID=$(ANF_PROGRAM_RELEASE_ID)' \
+  -X '$(SDKMOD)/station.ANFSTTProvider=$(ANF_STT_PROVIDER)' \
+  -X '$(SDKMOD)/station.ANFVisionProvider=$(ANF_VISION_PROVIDER)' \
+  -X '$(SDKMOD)/station.ANFStationUUID=$(ANF_STATION_UUID)' \
+  -X '$(SDKMOD)/station.CompanionVersion=$(COMPANION_VERSION)'
 
 ldflags_for = $(BASE_LDFLAGS) \
-  -X '$(GOMOD)/station.ANFProgramID=$(if $(ANF_PROGRAM_ID),$(ANF_PROGRAM_ID),$(call program_id,$(1)))' \
-  -X '$(GOMOD)/station.ANFProgramName=$(if $(ANF_PROGRAM_NAME),$(ANF_PROGRAM_NAME),$(call program_name,$(1)))' \
-  -X '$(GOMOD)/station.Version=$(if $(ANF_PROGRAM_VERSION),$(patsubst v%,%,$(ANF_PROGRAM_VERSION)),$(call program_ver,$(1)))'
+  -X '$(SDKMOD)/station.ANFProgramID=$(if $(ANF_PROGRAM_ID),$(ANF_PROGRAM_ID),$(call program_id,$(1)))' \
+  -X '$(SDKMOD)/station.ANFProgramName=$(if $(ANF_PROGRAM_NAME),$(ANF_PROGRAM_NAME),$(call program_name,$(1)))' \
+  -X '$(SDKMOD)/station.Version=$(if $(ANF_PROGRAM_VERSION),$(patsubst v%,%,$(ANF_PROGRAM_VERSION)),$(call program_ver,$(1)))'
 
 
 .PHONY: help clean setup doctor dev-env status dev deploy promote report-preview programs-sync vet fmt lint test \
@@ -504,10 +505,10 @@ build-system:
 	if [ -n "$$SYS_APP_HEX" ]; then SYS_APP_HASH=$$(sha256sum "$$SYS_APP_HEX" 2>/dev/null || shasum -a 256 "$$SYS_APP_HEX" 2>/dev/null); SYS_APP_HASH=$${SYS_APP_HASH%% *}; fi; \
 	if [ -n "$$SYS_NET_HEX" ]; then SYS_NET_HASH=$$(sha256sum "$$SYS_NET_HEX" 2>/dev/null || shasum -a 256 "$$SYS_NET_HEX" 2>/dev/null); SYS_NET_HASH=$${SYS_NET_HASH%% *}; fi; \
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,system) \
-	  -X '$(GOMOD)/station.AppHash=$$SYS_APP_HASH' \
-	  -X '$(GOMOD)/station.NetHash=$$SYS_NET_HASH' \
-	  -X '$(GOMOD)/station.GoldenBaseVersion=$$_gv' \
-	  -X '$(GOMOD)/station.MockFWVersion=$$_mv'" \
+	  -X '/station.AppHash=$$SYS_APP_HASH' \
+	  -X '/station.NetHash=$$SYS_NET_HASH' \
+	  -X '/station.GoldenBaseVersion=$$_gv' \
+	  -X '/station.MockFWVersion=$$_mv'" \
 	  -o $(BUILDDIR)/omi-system$(HWREV_SUFFIX) ./cmd/omi-system/
 	@echo "Built: $(BUILDDIR)/omi-system$(HWREV_SUFFIX) (v$(call program_ver,system))"
 
@@ -518,8 +519,8 @@ build-flash-golden:
 	FG_NET_HASH=$$(sha256sum phases/flashgolden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 phases/flashgolden/embed/merged_CPUNET.hex 2>/dev/null); \
 	FG_NET_HASH=$${FG_NET_HASH%% *}; \
 	go build $(GO_TAGS) -ldflags "$(call ldflags_for,flash-golden) \
-	  -X '$(GOMOD)/station.AppHash=$$FG_APP_HASH' \
-	  -X '$(GOMOD)/station.NetHash=$$FG_NET_HASH'" \
+	  -X '/station.AppHash=$$FG_APP_HASH' \
+	  -X '/station.NetHash=$$FG_NET_HASH'" \
 	  -o $(BUILDDIR)/omi-flash-golden$(HWREV_SUFFIX) ./cmd/omi-flash-golden/
 	@echo "Built: $(BUILDDIR)/omi-flash-golden$(HWREV_SUFFIX) (v$(call program_ver,flash-golden))"
 
@@ -855,7 +856,7 @@ define do_build
 	if [ "$(5)" = "flash-golden" ] && [ -f phases/flashgolden/embed/merged.hex ]; then \
 		_ah=$$(sha256sum phases/flashgolden/embed/merged.hex 2>/dev/null || shasum -a 256 phases/flashgolden/embed/merged.hex 2>/dev/null); _ah=$${_ah%% *}; \
 		_nh=$$(sha256sum phases/flashgolden/embed/merged_CPUNET.hex 2>/dev/null || shasum -a 256 phases/flashgolden/embed/merged_CPUNET.hex 2>/dev/null); _nh=$${_nh%% *}; \
-		_extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
+		_extra_ldflags="-X '/station.AppHash=$$_ah' -X '/station.NetHash=$$_nh'"; \
 	fi; \
 	if [ "$(5)" = "system" ] || [ "$(5)" = "mfg" ] || [ "$(5)" = "mfg-fast" ]; then \
 		_gv=$$($(YQ) '.programs.system.firmware.golden_version' $(REV_CONFIG) 2>/dev/null); \
@@ -864,10 +865,10 @@ define do_build
 		_sys_net="phases/system/embed/firmware/golden-base/v$${_gv}/merged_CPUNET.hex"; \
 		if [ -n "$$_sys_app" ]; then _ah=$$(sha256sum "$$_sys_app" 2>/dev/null || shasum -a 256 "$$_sys_app" 2>/dev/null); _ah=$${_ah%% *}; \
 		  if [ -n "$$_sys_net" ]; then _nh=$$(sha256sum "$$_sys_net" 2>/dev/null || shasum -a 256 "$$_sys_net" 2>/dev/null); _nh=$${_nh%% *}; fi; \
-		  _extra_ldflags="-X '$(GOMOD)/station.AppHash=$$_ah' -X '$(GOMOD)/station.NetHash=$$_nh'"; \
+		  _extra_ldflags="-X '/station.AppHash=$$_ah' -X '/station.NetHash=$$_nh'"; \
 		fi; \
-		if [ -n "$$_gv" ]; then _extra_ldflags="$$_extra_ldflags -X '$(GOMOD)/station.GoldenBaseVersion=$$_gv'"; fi; \
-		if [ -n "$$_mv" ]; then _extra_ldflags="$$_extra_ldflags -X '$(GOMOD)/station.MockFWVersion=$$_mv'"; fi; \
+		if [ -n "$$_gv" ]; then _extra_ldflags="$$_extra_ldflags -X '/station.GoldenBaseVersion=$$_gv'"; fi; \
+		if [ -n "$$_mv" ]; then _extra_ldflags="$$_extra_ldflags -X '/station.MockFWVersion=$$_mv'"; fi; \
 	fi; \
 	_cgo=0; _cc=""; _cgo_flags=""; _tags=""; _strip=""; \
 	_host_os=$$(go env GOHOSTOS); _host_arch=$$(go env GOHOSTARCH); \

@@ -11,7 +11,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"omi-test-station/station"
+	nrfsdk "anf-station-sdk/nrf"
+	sdk "anf-station-sdk/station"
 )
 
 //go:embed embed/merged.hex
@@ -21,25 +22,25 @@ var appHex []byte
 var netHex []byte
 
 type powerProfilePhase struct {
-	station.PhaseCtx
+	sdk.PhaseCtx
 }
 
-func New() station.Phase { return &powerProfilePhase{} }
+func New() sdk.Phase { return &powerProfilePhase{} }
 
-func (p *powerProfilePhase) Info() station.PhaseInfo {
-	return station.PhaseInfo{
+func (p *powerProfilePhase) Info() sdk.PhaseInfo {
+	return sdk.PhaseInfo{
 		ID:         "power-profile",
 		Name:       "Power Profile",
 		FullName:   "Use-Case Power Characterization",
 		Stage:      "power-profile",
 		Purpose:    "Power Profile — Current draw across operational modes",
 		BinaryName: "omi-power-profile",
-		Capabilities: station.Capabilities{
-			Programmer:    station.Required,
-			DUTIdentifier: station.Required,
-			BLE:           station.Required,
-			AudioOutput:   station.Required,
-			PowerProfiler: station.Required,
+		Capabilities: sdk.Capabilities{
+			Programmer:    sdk.Required,
+			DUTIdentifier: sdk.Required,
+			BLE:           sdk.Required,
+			AudioOutput:   sdk.Required,
+			PowerProfiler: sdk.Required,
 		},
 		FirmwareImages: map[string][]byte{
 			"app": appHex,
@@ -53,13 +54,13 @@ func (p *powerProfilePhase) Info() station.PhaseInfo {
 }
 
 type ppState struct {
-	ctx          *station.RunContext
-	ppk2         station.PowerProfiler
-	ble          station.BLEHost
-	conn         station.BLEConnection
-	audio        station.AudioOutput
+	ctx          *sdk.RunContext
+	ppk2         sdk.PowerProfiler
+	ble          sdk.BLEHost
+	conn         sdk.BLEConnection
+	audio        sdk.AudioOutput
 	deviceAddr   string
-	measurements map[string]*station.PowerSamples
+	measurements map[string]*sdk.PowerSamples
 }
 
 var productionBLENames = map[string]bool{
@@ -108,24 +109,24 @@ plt.tight_layout();plt.savefig(%q,dpi=150,bbox_inches='tight',facecolor='white')
 	return nil
 }
 
-func attachGraph(r *station.TestResult, pngPath string) {
+func attachGraph(r *sdk.TestResult, pngPath string) {
 	data, err := os.ReadFile(pngPath)
 	if err != nil {
 		return
 	}
-	r.Attachments = append(r.Attachments, station.Attachment{
+	r.Attachments = append(r.Attachments, sdk.Attachment{
 		Type: "image/png",
 		Name: filepath.Base(pngPath),
 		Data: base64.StdEncoding.EncodeToString(data),
 	})
 }
 
-func attachCSVStats(r *station.TestResult, s *station.PowerSamples, csvPath string) {
+func attachCSVStats(r *sdk.TestResult, s *sdk.PowerSamples, csvPath string) {
 	summary := fmt.Sprintf("Mean: %.1f uA (%.3f mA)\nMedian: %.1f uA (%.3f mA)\nP5: %.1f uA\nP95: %.1f uA\nP99: %.1f uA\nMin: %.1f uA\nMax: %.1f uA\nStdev: %.1f uA\nSamples: %d\nCSV: %s",
 		s.MeanUA, s.MeanUA/1000, s.MedianUA, s.MedianUA/1000,
 		s.P5UA, s.P95UA, s.P99UA, s.MinUA, s.MaxUA, s.StdevUA, s.Count,
 		filepath.Base(csvPath))
-	r.Attachments = append(r.Attachments, station.Attachment{
+	r.Attachments = append(r.Attachments, sdk.Attachment{
 		Type: "text/plain",
 		Name: "power_stats.txt",
 		Data: summary,
@@ -165,25 +166,25 @@ plt.savefig(%q,dpi=150,bbox_inches='tight',facecolor='white');plt.close()
 	exec.Command("python3", "-I", "-c", script).Run()
 }
 
-func buildTree(st *ppState) *station.TestNode {
-	return &station.TestNode{
+func buildTree(st *ppState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "power_profile",
 		Name: "Power Profile",
-		Setup: func(nc *station.PhaseCtx) error {
+		Setup: func(nc *sdk.PhaseCtx) error {
 			st.ctx.DetectProbeIfNeeded()
 			st.ppk2 = st.ctx.Instruments.Power
 			st.ble = st.ctx.Instruments.BLE
 			st.audio = st.ctx.Instruments.Audio
-			st.measurements = make(map[string]*station.PowerSamples)
+			st.measurements = make(map[string]*sdk.PowerSamples)
 			return nil
 		},
-		Teardown: func(nc *station.PhaseCtx) {
+		Teardown: func(nc *sdk.PhaseCtx) {
 			if st.conn != nil {
 				st.conn.Disconnect()
 				st.conn = nil
 			}
 		},
-		Children: []*station.TestNode{
+		Children: []*sdk.TestNode{
 			preflightNode(st),
 			flashNode(st),
 			ppk2SetupNode(st),
@@ -204,14 +205,14 @@ func buildTree(st *ppState) *station.TestNode {
 	}
 }
 
-func preflightNode(st *ppState) *station.TestNode {
-	return &station.TestNode{
+func preflightNode(st *ppState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:       "preflight",
 		Name:     "Preflight",
-		Requires: []station.Capability{station.CapProgrammer},
-		Run: func(nc *station.PhaseCtx) {
+		Requires: []sdk.Capability{sdk.CapProgrammer},
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			r := station.TestResult{TestID: "setup_preflight", Group: "Setup"}
+			r := sdk.TestResult{TestID: "setup_preflight", Group: "Setup"}
 
 			id := st.ctx.Instruments.DUTIdentifier
 			if id == nil {
@@ -236,7 +237,7 @@ func preflightNode(st *ppState) *station.TestNode {
 				serial = "UNPROVISIONED-" + chipUID[:8]
 			}
 
-			st.ctx.Identity = &station.DeviceIdentity{
+			st.ctx.Identity = &sdk.DeviceIdentity{
 				ChipUID: chipUID,
 				Serial:  serial,
 				Source:  "power-profile",
@@ -254,22 +255,22 @@ func preflightNode(st *ppState) *station.TestNode {
 	}
 }
 
-func flashNode(st *ppState) *station.TestNode {
-	return &station.TestNode{
+func flashNode(st *ppState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:       "flash_golden",
 		Name:     "Flash Golden Firmware",
-		Requires: []station.Capability{station.CapProgrammer},
-		Run: func(nc *station.PhaseCtx) {
+		Requires: []sdk.Capability{sdk.CapProgrammer},
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
 			if st.ctx.NoFlash {
-				nc.AddResult(station.TestResult{
+				nc.AddResult(sdk.TestResult{
 					TestID: "flash_golden", Group: "Setup", Verdict: "SKIP",
 					Detail: "Skipped (--no-flash)", DurationMs: 0,
 				})
 				return
 			}
 			if st.ctx.Identity != nil && st.ctx.Identity.Serial != "" {
-				st.ctx.FlashOpts.PreResetUICR = station.UICRIdentityWrites(st.ctx.Identity.Serial, station.BoardRev)
+				st.ctx.FlashOpts.PreResetUICR = nrfsdk.UICRIdentityWrites(st.ctx.Identity.Serial, sdk.BoardRev)
 			}
 			results, _ := st.ctx.Flash(map[string][]byte{"app": appHex, "net": netHex})
 			for _, r := range results {
@@ -281,19 +282,19 @@ func flashNode(st *ppState) *station.TestNode {
 	}
 }
 
-func ppk2SetupNode(st *ppState) *station.TestNode {
-	return &station.TestNode{
+func ppk2SetupNode(st *ppState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:       "ppk2_setup",
 		Name:     "PPK2 Setup",
-		Requires: []station.Capability{station.CapPower},
-		Run: func(nc *station.PhaseCtx) {
+		Requires: []sdk.Capability{sdk.CapPower},
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			r := station.TestResult{TestID: "ppk2_setup", Group: "Setup"}
+			r := sdk.TestResult{TestID: "ppk2_setup", Group: "Setup"}
 
 			// PPK2 is already powered on from Open() — just reset for clean state
 			if st.ctx.ProbeSerial != "" {
 				fmt.Println("  Resetting device for clean start...")
-				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+				nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 				time.Sleep(3 * time.Second)
 			}
 
@@ -324,7 +325,7 @@ func graphPath(st *ppState, modeNum int) string {
 	return filepath.Join(st.ctx.RunDir, fmt.Sprintf("mode%d_graph.png", modeNum))
 }
 
-func measureAndAttach(st *ppState, r *station.TestResult, modeNum int, label string, settleSec, durationSec float64, samples *station.PowerSamples, csv string) {
+func measureAndAttach(st *ppState, r *sdk.TestResult, modeNum int, label string, settleSec, durationSec float64, samples *sdk.PowerSamples, csv string) {
 	yUnit := "mA"
 	if modeNum == 6 {
 		yUnit = "uA"
@@ -340,15 +341,15 @@ func measureAndAttach(st *ppState, r *station.TestResult, modeNum int, label str
 	}
 }
 
-func measureMode(st *ppState, modeNum int, testID, name string, settleSec, durationSec float64, lowerUA, upperUA float64) *station.TestNode {
+func measureMode(st *ppState, modeNum int, testID, name string, settleSec, durationSec float64, lowerUA, upperUA float64) *sdk.TestNode {
 	label := fmt.Sprintf("Mode %d: %s", modeNum, name)
-	return &station.TestNode{
+	return &sdk.TestNode{
 		ID:       testID,
 		Name:     label,
-		Requires: []station.Capability{station.CapPower},
-		Run: func(nc *station.PhaseCtx) {
+		Requires: []sdk.Capability{sdk.CapPower},
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			r := station.TestResult{
+			r := sdk.TestResult{
 				TestID:     testID,
 				Group:      "Power Profile",
 				LowerLimit: int(lowerUA),
@@ -392,18 +393,18 @@ func measureMode(st *ppState, modeNum int, testID, name string, settleSec, durat
 	}
 }
 
-func measureAdvertisingNode(st *ppState) *station.TestNode {
+func measureAdvertisingNode(st *ppState) *sdk.TestNode {
 	return measureMode(st, 1, "power_ble_advertising", "BLE Advertising", 2, 5, 4481, 6722)
 }
 
-func bleConnectNode(st *ppState) *station.TestNode {
-	return &station.TestNode{
+func bleConnectNode(st *ppState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:       "ble_connect",
 		Name:     "BLE Connect",
-		Requires: []station.Capability{station.CapBLE},
-		Run: func(nc *station.PhaseCtx) {
+		Requires: []sdk.Capability{sdk.CapBLE},
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			r := station.TestResult{TestID: "ble_connect", Group: "Setup"}
+			r := sdk.TestResult{TestID: "ble_connect", Group: "Setup"}
 
 			fmt.Println("  Scanning for Omi device...")
 			devices, err := st.ble.Scan(context.Background(), 15)
@@ -457,20 +458,20 @@ func bleConnectNode(st *ppState) *station.TestNode {
 	}
 }
 
-func measureIdleNode(st *ppState) *station.TestNode {
+func measureIdleNode(st *ppState) *sdk.TestNode {
 	node := measureMode(st, 2, "power_idle_connected", "Idle Connected", 5, 10, 2491, 3736)
-	node.Requires = []station.Capability{station.CapPower, station.CapBLE}
+	node.Requires = []sdk.Capability{sdk.CapPower, sdk.CapBLE}
 	return node
 }
 
-func measureStreamingNode(st *ppState) *station.TestNode {
-	return &station.TestNode{
+func measureStreamingNode(st *ppState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:       "power_active_streaming",
 		Name:     "Mode 3: Active Streaming",
-		Requires: []station.Capability{station.CapPower, station.CapBLE, station.CapAudio},
-		Run: func(nc *station.PhaseCtx) {
+		Requires: []sdk.Capability{sdk.CapPower, sdk.CapBLE, sdk.CapAudio},
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			r := station.TestResult{
+			r := sdk.TestResult{
 				TestID:     "power_active_streaming",
 				Group:      "Power Profile",
 				LowerLimit: 4379,
@@ -486,7 +487,7 @@ func measureStreamingNode(st *ppState) *station.TestNode {
 
 			// Reset device for clean BLE state
 			if st.ctx.ProbeSerial != "" {
-				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial)
+				nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial)
 				time.Sleep(5 * time.Second)
 			}
 
@@ -520,7 +521,7 @@ asyncio.run(main())`, audioDataUUID, 35, audioDataUUID)
 			time.Sleep(15 * time.Second) // 10s scan + 5s connect/subscribe buffer
 
 			// Wake T5838 from AAD sleep with wake tone
-			wakePath := station.EmbeddedAudioPath("aad_wake_tone.wav")
+			wakePath := sdk.EmbeddedAudioPath("aad_wake_tone.wav")
 			if wakePath != "" {
 				st.audio.PlayFile(wakePath)
 				time.Sleep(3 * time.Second)
@@ -528,7 +529,7 @@ asyncio.run(main())`, audioDataUUID, 35, audioDataUUID)
 			}
 
 			// Play speech and measure during streaming
-			speechPath := station.EmbeddedAudioPath("conv_speech_10s.wav")
+			speechPath := sdk.EmbeddedAudioPath("conv_speech_10s.wav")
 			if speechPath != "" {
 				st.audio.PlayFile(speechPath)
 			}
@@ -571,14 +572,14 @@ asyncio.run(main())`, audioDataUUID, 35, audioDataUUID)
 	}
 }
 
-func measureOfflineNode(st *ppState) *station.TestNode {
-	return &station.TestNode{
+func measureOfflineNode(st *ppState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:       "power_offline_recording",
 		Name:     "Mode 4: Offline Recording",
-		Requires: []station.Capability{station.CapPower, station.CapAudio},
-		Run: func(nc *station.PhaseCtx) {
+		Requires: []sdk.Capability{sdk.CapPower, sdk.CapAudio},
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			r := station.TestResult{
+			r := sdk.TestResult{
 				TestID:     "power_offline_recording",
 				Group:      "Power Profile",
 				LowerLimit: 4430,
@@ -590,19 +591,19 @@ func measureOfflineNode(st *ppState) *station.TestNode {
 			// Reset device so it boots with no BLE connection — this is offline mode
 			if st.ctx.ProbeSerial != "" {
 				fmt.Println("  Resetting device for offline mode (no BLE)...")
-				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial)
+				nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial)
 				time.Sleep(5 * time.Second)
 			}
 
 			// Wake from AAD + play speech for offline recording
-			wakePath := station.EmbeddedAudioPath("aad_wake_tone.wav")
+			wakePath := sdk.EmbeddedAudioPath("aad_wake_tone.wav")
 			if wakePath != "" {
 				st.audio.PlayFile(wakePath)
 				time.Sleep(3 * time.Second)
 				st.audio.Stop()
 			}
 
-			speechPath := station.EmbeddedAudioPath("conv_speech_10s.wav")
+			speechPath := sdk.EmbeddedAudioPath("conv_speech_10s.wav")
 			if speechPath != "" {
 				st.audio.PlayFile(speechPath)
 			}
@@ -644,14 +645,14 @@ func measureOfflineNode(st *ppState) *station.TestNode {
 	}
 }
 
-func measureSleepNode(st *ppState) *station.TestNode {
-	return &station.TestNode{
+func measureSleepNode(st *ppState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:       "power_sleep",
 		Name:     "Mode 5: Sleep (AAD)",
-		Requires: []station.Capability{station.CapPower},
-		Run: func(nc *station.PhaseCtx) {
+		Requires: []sdk.Capability{sdk.CapPower},
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			r := station.TestResult{
+			r := sdk.TestResult{
 				TestID:     "power_sleep",
 				Group:      "Power Profile",
 				LowerLimit: 2217,
@@ -715,14 +716,14 @@ func measureSleepNode(st *ppState) *station.TestNode {
 	}
 }
 
-func measureDeepSleepNode(st *ppState) *station.TestNode {
-	return &station.TestNode{
+func measureDeepSleepNode(st *ppState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:       "power_deep_sleep",
 		Name:     "Mode 6: Deep Sleep (SYSTEM_OFF)",
-		Requires: []station.Capability{station.CapPower},
-		Run: func(nc *station.PhaseCtx) {
+		Requires: []sdk.Capability{sdk.CapPower},
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			r := station.TestResult{
+			r := sdk.TestResult{
 				TestID:     "power_deep_sleep",
 				Group:      "Power Profile",
 				LowerLimit: 191,
@@ -734,7 +735,7 @@ func measureDeepSleepNode(st *ppState) *station.TestNode {
 			// Reset device first so it's in a clean advertising state
 			if st.ctx.ProbeSerial != "" {
 				fmt.Println("  Resetting device for deep sleep test...")
-				station.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
+				nrfsdk.RunNrfjprog("--reset", "-f", "NRF53", "--snr", st.ctx.ProbeSerial, "--coprocessor", "CP_APPLICATION")
 				time.Sleep(5 * time.Second)
 			}
 
@@ -858,7 +859,7 @@ var customerProfiles = []usageProfile{
 	},
 }
 
-func computeProfileHours(profile usageProfile, measurements map[string]*station.PowerSamples) (float64, float64) {
+func computeProfileHours(profile usageProfile, measurements map[string]*sdk.PowerSamples) (float64, float64) {
 	weightedUA := 0.0
 	for mode, weight := range profile.Weights {
 		if s, ok := measurements[mode]; ok {
@@ -882,13 +883,13 @@ var profileModeNames = map[string]string{
 	"power_deep_sleep":        "Deep Sleep",
 }
 
-func batteryProfileNode(st *ppState, p usageProfile) *station.TestNode {
-	return &station.TestNode{
+func batteryProfileNode(st *ppState, p usageProfile) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   p.TestID,
 		Name: fmt.Sprintf("Battery: %s", p.Name),
-		Run: func(nc *station.PhaseCtx) {
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			r := station.TestResult{
+			r := sdk.TestResult{
 				TestID:     p.TestID,
 				Group:      "Battery Life",
 				LowerLimit: p.MinDays,
@@ -936,7 +937,7 @@ func batteryProfileNode(st *ppState, p usageProfile) *station.TestNode {
 				}
 			}
 
-			r.Attachments = append(r.Attachments, station.Attachment{
+			r.Attachments = append(r.Attachments, sdk.Attachment{
 				Type: "text/plain", Name: fmt.Sprintf("%s_breakdown.txt", p.TestID), Data: breakdown,
 			})
 
@@ -947,16 +948,16 @@ func batteryProfileNode(st *ppState, p usageProfile) *station.TestNode {
 	}
 }
 
-func overviewNode(st *ppState) *station.TestNode {
-	return &station.TestNode{
+func overviewNode(st *ppState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "power_overview",
 		Name: "Power Profile Overview",
-		Run: func(nc *station.PhaseCtx) {
+		Run: func(nc *sdk.PhaseCtx) {
 			if st.ctx.RunDir != "" {
 				overviewPng := filepath.Join(st.ctx.RunDir, "power_profile_overview.png")
 				generateOverviewGraph(st.ctx.RunDir, overviewPng)
 				if _, err := os.Stat(overviewPng); err == nil {
-					r := station.TestResult{
+					r := sdk.TestResult{
 						TestID:  "power_overview",
 						Group:   "Battery Life",
 						Verdict: "PASS",
@@ -970,13 +971,13 @@ func overviewNode(st *ppState) *station.TestNode {
 	}
 }
 
-func shelfLifeNode(st *ppState) *station.TestNode {
-	return &station.TestNode{
+func shelfLifeNode(st *ppState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "power_shelf_life",
 		Name: "Shipping Shelf Life",
-		Run: func(nc *station.PhaseCtx) {
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			r := station.TestResult{
+			r := sdk.TestResult{
 				TestID:     "power_shelf_life",
 				Group:      "Battery Life",
 				LowerLimit: 14,
@@ -1014,7 +1015,7 @@ func shelfLifeNode(st *ppState) *station.TestNode {
 	}
 }
 
-func (p *powerProfilePhase) Run(ctx *station.RunContext) error {
+func (p *powerProfilePhase) Run(ctx *sdk.RunContext) error {
 	info := p.Info()
 	p.PhaseCtx.Init(ctx)
 	p.PhaseName = info.Name
@@ -1027,9 +1028,9 @@ func (p *powerProfilePhase) Run(ctx *station.RunContext) error {
 	ctx.ContinueOnFail = true
 	st := &ppState{ctx: ctx}
 	tree := buildTree(st)
-	nr := station.Walk(tree, &p.PhaseCtx)
+	nr := sdk.Walk(tree, &p.PhaseCtx)
 
-	passed, failed, skipped := station.Summarize(p.Results)
+	passed, failed, skipped := sdk.Summarize(p.Results)
 	fmt.Printf("\nPower Profile: %dP/%dF/%dS (verdict: %s, %s)\n",
 		passed, failed, skipped, nr.Verdict, nr.Duration.Truncate(time.Millisecond))
 

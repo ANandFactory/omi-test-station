@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"omi-test-station/station"
+	sdk "anf-station-sdk/station"
 )
 
 //go:embed embed/merged.hex
@@ -17,24 +17,24 @@ var appHex []byte
 var netHex []byte
 
 type rfPhase struct {
-	station.PhaseCtx
+	sdk.PhaseCtx
 }
 
-func New() station.Phase { return &rfPhase{} }
+func New() sdk.Phase { return &rfPhase{} }
 
-func (p *rfPhase) Info() station.PhaseInfo {
-	return station.PhaseInfo{
+func (p *rfPhase) Info() sdk.PhaseInfo {
+	return sdk.PhaseInfo{
 		ID:         "rf",
 		Name:       "RF",
 		FullName:   "RF Radio Validation",
 		Stage:      "rf",
 		Purpose:    "RF — BLE Radio Validation",
 		BinaryName: "omi-rf",
-		Capabilities: station.Capabilities{
-			Programmer:    station.Required,
-			DUTIdentifier: station.Required,
-			UART:          station.Required,
-			BLE:           station.Required,
+		Capabilities: sdk.Capabilities{
+			Programmer:    sdk.Required,
+			DUTIdentifier: sdk.Required,
+			UART:          sdk.Required,
+			BLE:           sdk.Required,
 		},
 		FirmwareImages: map[string][]byte{
 			"app": appHex,
@@ -48,19 +48,19 @@ func (p *rfPhase) Info() station.PhaseInfo {
 }
 
 type rfState struct {
-	ctx      *station.RunContext
-	info     station.PhaseInfo
+	ctx      *sdk.RunContext
+	info     sdk.PhaseInfo
 	rawLines []string
 }
 
-func (p *rfPhase) Run(ctx *station.RunContext) error {
+func (p *rfPhase) Run(ctx *sdk.RunContext) error {
 	info := p.Info()
 	p.PhaseCtx.Init(ctx)
 	p.PhaseName = info.Name
 
 	st := &rfState{ctx: ctx, info: info}
 	tree := st.buildTree()
-	nr := station.Walk(tree, &p.PhaseCtx)
+	nr := sdk.Walk(tree, &p.PhaseCtx)
 
 	if nr.Verdict == "FAIL" {
 		for _, r := range p.Results {
@@ -72,19 +72,19 @@ func (p *rfPhase) Run(ctx *station.RunContext) error {
 	return nil
 }
 
-func (st *rfState) buildTree() *station.TestNode {
-	return &station.TestNode{
+func (st *rfState) buildTree() *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "rf",
 		Name: "RF",
-		Setup: func(nc *station.PhaseCtx) error {
+		Setup: func(nc *sdk.PhaseCtx) error {
 			st.ctx.DetectProbeIfNeeded()
 			return nil
 		},
-		Children: []*station.TestNode{
+		Children: []*sdk.TestNode{
 			{
 				ID:   "preflight",
 				Name: "Preflight",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					r, err := st.ctx.Preflight()
 					nc.AddResult(r)
 					if err != nil {
@@ -95,7 +95,7 @@ func (st *rfState) buildTree() *station.TestNode {
 			{
 				ID:   "flash",
 				Name: "Flash",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					results, err := st.ctx.Flash(st.info.FirmwareImages)
 					for _, r := range results {
 						nc.AddResult(r)
@@ -108,13 +108,13 @@ func (st *rfState) buildTree() *station.TestNode {
 			{
 				ID:   "uart_resolve",
 				Name: "UART Resolve",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					r, err := st.ctx.ResolveUART()
 					if r.TestID != "" {
 						nc.AddResult(r)
 					}
 					if err != nil {
-						nc.AddResult(station.SetupResult("uart", "FAIL", err.Error(), 0))
+						nc.AddResult(sdk.SetupResult("uart", "FAIL", err.Error(), 0))
 						return
 					}
 				},
@@ -122,9 +122,9 @@ func (st *rfState) buildTree() *station.TestNode {
 			{
 				ID:   "run_dir",
 				Name: "Create Run Directory",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					if err := st.ctx.CreateRunDir(st.info.ID); err != nil {
-						nc.AddResult(station.SetupResult("run_dir", "FAIL", err.Error(), 0))
+						nc.AddResult(sdk.SetupResult("run_dir", "FAIL", err.Error(), 0))
 						return
 					}
 					nc.RunDir = st.ctx.RunDir
@@ -134,22 +134,22 @@ func (st *rfState) buildTree() *station.TestNode {
 			{
 				ID:   "uart_test",
 				Name: "UART RF Test",
-				Run: func(nc *station.PhaseCtx) {
-					cfg := station.UARTConfig{
+				Run: func(nc *sdk.PhaseCtx) {
+					cfg := sdk.UARTConfig{
 						Commands:  []string{"rf_test"},
 						StartMark: "RF_TEST_START",
 						EndPrefix: "RF_TEST_END",
 					}
 					rawLines, uartResults, meta, err := st.ctx.RunUARTTest(cfg)
 					if err != nil {
-						nc.AddResult(station.TestResult{
+						nc.AddResult(sdk.TestResult{
 							TestID: "uart_test", Verdict: "FAIL",
 							Detail: fmt.Sprintf("RF execution: %v", err),
 						})
 						return
 					}
 					if len(uartResults) == 0 {
-						nc.AddResult(station.TestResult{
+						nc.AddResult(sdk.TestResult{
 							TestID: "uart_test", Verdict: "FAIL",
 							Detail: "no test results received — check UART connection and firmware",
 						})
@@ -173,13 +173,13 @@ func (st *rfState) buildTree() *station.TestNode {
 				ID:       "ble_suite",
 				Name:     "BLE Radio Suite",
 				Tag:      "ble",
-				Requires: []station.Capability{station.CapBLE},
-				Run: func(nc *station.PhaseCtx) {
+				Requires: []sdk.Capability{sdk.CapBLE},
+				Run: func(nc *sdk.PhaseCtx) {
 					fmt.Println("\nEnabling BLE advertising...")
 					enableBLEAdvertising(st.ctx.UARTPort, st.ctx.Baud)
 
 					fmt.Println("\n--- Host BLE Suite (throughput/PER/stability/bond) ---")
-					cfg := station.BLEMfgSuiteConfig{
+					cfg := BLEMfgSuiteConfig{
 						BLE:          st.ctx.Instruments.BLE,
 						UARTPort:     st.ctx.UARTPort,
 						Baud:         st.ctx.Baud,
@@ -189,7 +189,7 @@ func (st *rfState) buildTree() *station.TestNode {
 						StabilityDur: 120,
 						SkipBond:     false,
 					}
-					bleResults, err := station.RunBLEMfgSuite(cfg)
+					bleResults, err := RunBLEMfgSuite(cfg)
 					if err != nil {
 						fmt.Fprintf(os.Stderr, "  WARNING: BLE suite error: %v\n", err)
 					}
@@ -206,7 +206,7 @@ func enableBLEAdvertising(port string, baud int) {
 	if port == "" {
 		return
 	}
-	station.SendUARTCommand(port, baud, "ble on")
+	sdk.SendUARTCommand(port, baud, "ble on")
 }
 
 func (p *rfPhase) Doctor() {
