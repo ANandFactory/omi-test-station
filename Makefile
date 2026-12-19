@@ -559,7 +559,7 @@ fmt:
 		black --line-length 120 --skip-string-normalization scripts/ sdk/ station/ *.py 2>/dev/null || true; \
 	fi
 
-lint: vet
+lint: vet check-sdk
 	@echo "Lint OK"
 
 test: check-golden build-all vet
@@ -672,6 +672,8 @@ setup:
 	@pip3 install -r requirements.txt
 	@echo "  Downloading Go modules..."
 	@go mod download
+	@echo "  Installing git hooks..."
+	@cp hooks/pre-push .git/hooks/pre-push 2>/dev/null && chmod +x .git/hooks/pre-push && echo "  pre-push hook: OK" || echo "  pre-push hook: skipped (no hooks/ dir)"
 	@echo "=== Setup complete ==="
 
 doctor:
