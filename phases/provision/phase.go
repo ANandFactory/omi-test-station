@@ -511,7 +511,6 @@ func nodeWriteBoardRev(st *provisionState) *sdk.TestNode {
 }
 
 func checkDeps() {
-	sdk.CheckNrfjprogDoctor()
+	sdk.RunPlatformDoctorChecks()
 	sdk.CheckPython()
-	sdk.CheckJLink()
 }
