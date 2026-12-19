@@ -6,19 +6,19 @@ import (
 	"io/fs"
 	"path/filepath"
 
-	"omi-test-station/station"
+	sdk "anf-station-sdk/station"
 )
 
 //go:embed embed/firmware
 var firmwareFS embed.FS
 
 type systemPhase struct {
-	station.PhaseCtx
+	sdk.PhaseCtx
 }
 
-func New() station.Phase { return &systemPhase{} }
+func New() sdk.Phase { return &systemPhase{} }
 
-func (p *systemPhase) Info() station.PhaseInfo {
+func (p *systemPhase) Info() sdk.PhaseInfo {
 	files := map[string][]byte{}
 	fs.WalkDir(firmwareFS, "embed/firmware", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -32,26 +32,26 @@ func (p *systemPhase) Info() station.PhaseInfo {
 		files[rel] = data
 		return nil
 	})
-	return station.PhaseInfo{
+	return sdk.PhaseInfo{
 		ID:         "system",
 		Name:       "System",
 		FullName:   "Production System Test",
 		Stage:      "system",
 		Purpose:    "System — BLE Feature Tests + OTA Validation",
 		BinaryName: "omi-system",
-		Capabilities: station.Capabilities{
-			Programmer:    station.Required,
-			DUTIdentifier: station.Required,
-			BLE:           station.Required,
-			AudioOutput:   station.Required,
-			Camera:        station.Optional,
+		Capabilities: sdk.Capabilities{
+			Programmer:    sdk.Required,
+			DUTIdentifier: sdk.Required,
+			BLE:           sdk.Required,
+			AudioOutput:   sdk.Required,
+			Camera:        sdk.Optional,
 		},
 		CausesDebugLock: true,
 		EmbeddedFiles:   files,
 	}
 }
 
-func (p *systemPhase) Run(ctx *station.RunContext) error {
+func (p *systemPhase) Run(ctx *sdk.RunContext) error {
 	info := p.Info()
 	p.PhaseCtx.Init(ctx)
 	p.PhaseName = info.Name
@@ -69,7 +69,7 @@ func (p *systemPhase) Run(ctx *station.RunContext) error {
 	}
 	ctx.PrintHeader(info.Name, info.FullName)
 
-	sysPC, err := station.RunSystemTest(ctx, firmwareFS, "embed/firmware")
+	sysPC, err := RunSystemTest(ctx, firmwareFS, "embed/firmware")
 	for k, v := range sysPC.Meta {
 		p.Meta[k] = v
 	}
@@ -80,9 +80,5 @@ func (p *systemPhase) Run(ctx *station.RunContext) error {
 }
 
 func (p *systemPhase) Doctor() {
-	checkDeps()
-}
-
-func checkDeps() {
-	station.CheckSystemDeps()
+	CheckSystemDeps()
 }

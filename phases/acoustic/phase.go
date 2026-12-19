@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"omi-test-station/station"
+	sdk "anf-station-sdk/station"
 )
 
 //go:embed embed/merged.hex
@@ -20,24 +20,24 @@ var netHex []byte
 var toneWAV []byte
 
 type acousticPhase struct {
-	station.PhaseCtx
+	sdk.PhaseCtx
 }
 
-func New() station.Phase { return &acousticPhase{} }
+func New() sdk.Phase { return &acousticPhase{} }
 
-func (p *acousticPhase) Info() station.PhaseInfo {
-	return station.PhaseInfo{
+func (p *acousticPhase) Info() sdk.PhaseInfo {
+	return sdk.PhaseInfo{
 		ID:         "acoustic",
 		Name:       "Acoustic",
 		FullName:   "Acoustic Quality Validation",
 		Stage:      "acoustic",
 		Purpose:    "Acoustic — Microphone Quality Validation",
 		BinaryName: "omi-acoustic",
-		Capabilities: station.Capabilities{
-			Programmer:    station.Required,
-			DUTIdentifier: station.Required,
-			UART:          station.Required,
-			AudioOutput:   station.Required,
+		Capabilities: sdk.Capabilities{
+			Programmer:    sdk.Required,
+			DUTIdentifier: sdk.Required,
+			UART:          sdk.Required,
+			AudioOutput:   sdk.Required,
 		},
 		FirmwareImages: map[string][]byte{
 			"app": appHex,
@@ -52,19 +52,19 @@ func (p *acousticPhase) Info() station.PhaseInfo {
 }
 
 type acousticState struct {
-	ctx      *station.RunContext
-	info     station.PhaseInfo
+	ctx      *sdk.RunContext
+	info     sdk.PhaseInfo
 	rawLines []string
 }
 
-func (p *acousticPhase) Run(ctx *station.RunContext) error {
+func (p *acousticPhase) Run(ctx *sdk.RunContext) error {
 	info := p.Info()
 	p.PhaseCtx.Init(ctx)
 	p.PhaseName = info.Name
 
 	st := &acousticState{ctx: ctx, info: info}
 	tree := st.buildTree()
-	nr := station.Walk(tree, &p.PhaseCtx)
+	nr := sdk.Walk(tree, &p.PhaseCtx)
 
 	if nr.Verdict == "FAIL" {
 		for _, r := range p.Results {
@@ -76,19 +76,19 @@ func (p *acousticPhase) Run(ctx *station.RunContext) error {
 	return nil
 }
 
-func (st *acousticState) buildTree() *station.TestNode {
-	return &station.TestNode{
+func (st *acousticState) buildTree() *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "acoustic",
 		Name: "Acoustic",
-		Setup: func(nc *station.PhaseCtx) error {
+		Setup: func(nc *sdk.PhaseCtx) error {
 			st.ctx.DetectProbeIfNeeded()
 			return nil
 		},
-		Children: []*station.TestNode{
+		Children: []*sdk.TestNode{
 			{
 				ID:   "preflight",
 				Name: "Preflight",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					r, err := st.ctx.Preflight()
 					nc.AddResult(r)
 					if err != nil {
@@ -99,7 +99,7 @@ func (st *acousticState) buildTree() *station.TestNode {
 			{
 				ID:   "flash",
 				Name: "Flash",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					results, err := st.ctx.Flash(st.info.FirmwareImages)
 					for _, r := range results {
 						nc.AddResult(r)
@@ -112,13 +112,13 @@ func (st *acousticState) buildTree() *station.TestNode {
 			{
 				ID:   "uart_resolve",
 				Name: "UART Resolve",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					r, err := st.ctx.ResolveUART()
 					if r.TestID != "" {
 						nc.AddResult(r)
 					}
 					if err != nil {
-						nc.AddResult(station.SetupResult("uart", "FAIL", err.Error(), 0))
+						nc.AddResult(sdk.SetupResult("uart", "FAIL", err.Error(), 0))
 						return
 					}
 				},
@@ -126,9 +126,9 @@ func (st *acousticState) buildTree() *station.TestNode {
 			{
 				ID:   "run_dir",
 				Name: "Create Run Directory",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					if err := st.ctx.CreateRunDir(st.info.ID); err != nil {
-						nc.AddResult(station.SetupResult("run_dir", "FAIL", err.Error(), 0))
+						nc.AddResult(sdk.SetupResult("run_dir", "FAIL", err.Error(), 0))
 						return
 					}
 					nc.RunDir = st.ctx.RunDir
@@ -138,23 +138,23 @@ func (st *acousticState) buildTree() *station.TestNode {
 			{
 				ID:   "uart_test",
 				Name: "UART Acoustic Test",
-				Run: func(nc *station.PhaseCtx) {
-					cfg := station.UARTConfig{
+				Run: func(nc *sdk.PhaseCtx) {
+					cfg := sdk.UARTConfig{
 						Commands: []string{"acoustic noisefloor", "acoustic rms", "acoustic tone 1000"},
-						AudioMap: map[string]station.AudioPlayback{
+						AudioMap: map[string]sdk.AudioPlayback{
 							"acoustic tone": {WAV: toneWAV, Name: "tone_1khz_5s.wav"},
 						},
 					}
 					rawLines, uartResults, meta, err := st.ctx.RunUARTTest(cfg)
 					if err != nil {
-						nc.AddResult(station.TestResult{
+						nc.AddResult(sdk.TestResult{
 							TestID: "uart_test", Verdict: "FAIL",
 							Detail: fmt.Sprintf("acoustic execution: %v", err),
 						})
 						return
 					}
 					if len(uartResults) == 0 {
-						nc.AddResult(station.TestResult{
+						nc.AddResult(sdk.TestResult{
 							TestID: "uart_test", Verdict: "FAIL",
 							Detail: "no test results received — check UART connection and firmware",
 						})

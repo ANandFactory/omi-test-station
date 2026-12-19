@@ -2,9 +2,10 @@ package main
 
 import (
 	"omi-test-station/phases/system"
-	"omi-test-station/station"
+	sdk "anf-station-sdk/station"
+	_ "omi-test-station/omi"
 )
 
 func main() {
-	station.RunSingle(system.New())
+	sdk.RunSingle(system.New())
 }

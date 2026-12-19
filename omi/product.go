@@ -1,4 +1,4 @@
-package station
+package omi
 
 import (
 	_ "anf-station-sdk/nrf"

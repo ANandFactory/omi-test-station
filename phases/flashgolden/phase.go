@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"omi-test-station/station"
+	nrfsdk "anf-station-sdk/nrf"
+	sdk "anf-station-sdk/station"
+	"omi-test-station/omi"
 )
 
 //go:embed embed/merged.hex
@@ -18,22 +20,22 @@ var netHex []byte
 var goldenJSON []byte
 
 type flashGoldenPhase struct {
-	station.PhaseCtx
+	sdk.PhaseCtx
 }
 
-func New() station.Phase { return &flashGoldenPhase{} }
+func New() sdk.Phase { return &flashGoldenPhase{} }
 
-func (p *flashGoldenPhase) Info() station.PhaseInfo {
-	return station.PhaseInfo{
+func (p *flashGoldenPhase) Info() sdk.PhaseInfo {
+	return sdk.PhaseInfo{
 		ID:         "flash-golden",
 		Name:       "Flash Golden",
 		FullName:   "Flash Golden Production Firmware",
 		Stage:      "flash-golden",
 		Purpose:    "Flash Golden — Production Firmware Flash",
 		BinaryName: "omi-flash-golden",
-		Capabilities: station.Capabilities{
-			Programmer:    station.Required,
-			DUTIdentifier: station.Required,
+		Capabilities: sdk.Capabilities{
+			Programmer:    sdk.Required,
+			DUTIdentifier: sdk.Required,
 		},
 		FirmwareImages: map[string][]byte{
 			"app":         appHex,
@@ -49,23 +51,23 @@ func (p *flashGoldenPhase) Info() station.PhaseInfo {
 }
 
 type flashGoldenState struct {
-	info station.PhaseInfo
-	ctx  *station.RunContext
+	info sdk.PhaseInfo
+	ctx  *sdk.RunContext
 }
 
-func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
-	return &station.TestNode{
+func buildFlashGoldenTree(st *flashGoldenState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "flash_golden",
 		Name: "Flash Golden",
-		Setup: func(nc *station.PhaseCtx) error {
+		Setup: func(nc *sdk.PhaseCtx) error {
 			st.ctx.DetectProbeIfNeeded()
 			return nil
 		},
-		Children: []*station.TestNode{
+		Children: []*sdk.TestNode{
 			{
 				ID:   "preflight",
 				Name: "Preflight",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					preflight, err := st.ctx.Preflight()
 					nc.AddResult(preflight)
 					if err != nil {
@@ -77,44 +79,44 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 				ID:   "tests",
 				Name: "Tests",
 				Tag:  "tests",
-				Children: []*station.TestNode{
+				Children: []*sdk.TestNode{
 					{
 						ID:   "golden_manifest",
 						Name: "Golden Manifest",
-						Run: func(nc *station.PhaseCtx) {
+						Run: func(nc *sdk.PhaseCtx) {
 							fwSizeKB := len(st.info.AppHex())/1024 + len(st.info.NetHex())/1024
-							nc.AddResult(station.TestResult{
+							nc.AddResult(sdk.TestResult{
 								TestID: "golden_manifest", Verdict: "PASS",
 								Measured:   fwSizeKB,
 								LowerLimit: 1, UpperLimit: 2048,
 								Comparator: "GELE", Units: "KB", DurationMs: 0,
-								Detail: fmt.Sprintf("v%s, APP=%dKB NET=%dKB", station.GoldenFirmwareVersion(), len(st.info.AppHex())/1024, len(st.info.NetHex())/1024),
+								Detail: fmt.Sprintf("v%s, APP=%dKB NET=%dKB", sdk.GoldenFirmwareVersion(), len(st.info.AppHex())/1024, len(st.info.NetHex())/1024),
 							})
 						},
 					},
 					{
 						ID:   "flash_golden_fw",
 						Name: "Flash Golden Firmware",
-						Run: func(nc *station.PhaseCtx) {
+						Run: func(nc *sdk.PhaseCtx) {
 							fmt.Printf("Flashing golden production firmware...\n")
 							t0 := time.Now()
 							var flashErr error
 
 							if st.ctx.Instruments.Programmer != nil {
-								opts := station.FlashOpts{RecoverDebug: true}
+								opts := sdk.FlashOpts{RecoverDebug: true}
 								if st.ctx.Pipeline {
-									opts.PreResetUICR = station.UICRIdentityWrites(st.ctx.PipelineSerial, station.BoardRev)
+									opts.PreResetUICR = omi.UICRIdentityWrites(st.ctx.PipelineSerial, sdk.BoardRev)
 								} else {
-									preFlashID := station.ReadUICRIdentityViaInstrument(st.ctx.Instruments.Programmer)
+									preFlashID := nrfsdk.ReadUICRIdentityViaInstrument(st.ctx.Instruments.Programmer)
 									serial := preFlashID.Serial
 									if serial == "" && st.ctx.Identity != nil {
 										serial = st.ctx.Identity.Serial
 									}
-									opts.PreResetUICR = station.UICRIdentityWrites(serial, station.BoardRev)
+									opts.PreResetUICR = omi.UICRIdentityWrites(serial, sdk.BoardRev)
 								}
-								fr, ferr := station.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
+								fr, ferr := nrfsdk.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
 								if fr != nil && (fr.RecoverApp || fr.RecoverNet) {
-									nc.AddResult(station.TestResult{
+									nc.AddResult(sdk.TestResult{
 										TestID: "recover", Verdict: "PASS",
 										Measured: fr.RecoverMs, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 										DurationMs: fr.RecoverMs, Detail: fr.RecoverDetail,
@@ -127,22 +129,22 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 								if st.ctx.ProbeSerial != "" {
 									flashArgs = append(flashArgs, "--jlink", st.ctx.ProbeSerial)
 								}
-								flashErr = station.CmdFlash(flashArgs)
+								flashErr = nrfsdk.CmdFlash(flashArgs)
 							}
 
 							flashDur := int(time.Since(t0).Milliseconds())
 							fmt.Println()
 
 							if flashErr == nil {
-								nc.AddResult(station.TestResult{
+								nc.AddResult(sdk.TestResult{
 									TestID: "flash_golden_fw", Verdict: "PASS",
 									Measured:   float64(flashDur) / 1000.0,
 									LowerLimit: 0.1, UpperLimit: 120.0,
 									Comparator: "GELE", Units: "s", DurationMs: flashDur,
-									Detail: fmt.Sprintf("APP+NET flashed and verified (app=%s net=%s)", station.AppHash, station.NetHash),
+									Detail: fmt.Sprintf("APP+NET flashed and verified (app=%s net=%s)", sdk.AppHash, sdk.NetHash),
 								})
 							} else {
-								nc.AddResult(station.TestResult{
+								nc.AddResult(sdk.TestResult{
 									TestID: "flash_golden_fw", Verdict: "FAIL",
 									Measured: "failed", Units: "s", DurationMs: flashDur,
 									Detail: flashErr.Error(),
@@ -153,24 +155,24 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					{
 						ID:   "uicr_restore",
 						Name: "UICR Restore",
-						Children: []*station.TestNode{
+						Children: []*sdk.TestNode{
 							{
 								ID:   "uicr_write",
 								Name: "UICR Serial",
-								Run: func(nc *station.PhaseCtx) {
+								Run: func(nc *sdk.PhaseCtx) {
 									serial := st.ctx.PipelineSerial
 									if serial == "" {
 										t0 := time.Now()
-										postFlashSerial := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
+										postFlashSerial := nrfsdk.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
 										ms := int(time.Since(t0).Milliseconds())
 										if postFlashSerial != "" {
-											nc.AddResult(station.TestResult{
+											nc.AddResult(sdk.TestResult{
 												TestID: "uicr_write", Verdict: "PASS",
 												Measured: postFlashSerial, Units: "serial", DurationMs: ms,
 												Detail: "UICR serial intact after golden flash",
 											})
 										} else {
-											nc.AddResult(station.TestResult{
+											nc.AddResult(sdk.TestResult{
 												TestID: "uicr_write", Verdict: "PASS",
 												Measured: "empty", Units: "serial", DurationMs: ms,
 												Detail: "UICR empty — standalone mode, identity in platform DB",
@@ -181,8 +183,8 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 
 									t0 := time.Now()
 									fmt.Printf("  Restoring UICR serial: %s\n", serial)
-									if err := station.WriteUICRSerialViaInstrument(st.ctx.Instruments.Programmer, serial); err != nil {
-										nc.AddResult(station.TestResult{
+									if err := nrfsdk.WriteUICRSerialViaInstrument(st.ctx.Instruments.Programmer, serial); err != nil {
+										nc.AddResult(sdk.TestResult{
 											TestID: "uicr_write", Verdict: "FAIL",
 											DurationMs: int(time.Since(t0).Milliseconds()),
 											Detail:     fmt.Sprintf("UICR serial write failed: %v", err),
@@ -190,9 +192,9 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 										return
 									}
 
-									readback := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
+									readback := nrfsdk.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
 									if readback != serial {
-										nc.AddResult(station.TestResult{
+										nc.AddResult(sdk.TestResult{
 											TestID: "uicr_write", Verdict: "FAIL",
 											Measured: readback, LowerLimit: serial, UpperLimit: serial,
 											Comparator: "EQ", Units: "serial",
@@ -201,7 +203,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 										})
 										return
 									}
-									nc.AddResult(station.TestResult{
+									nc.AddResult(sdk.TestResult{
 										TestID: "uicr_write", Verdict: "PASS",
 										Measured: readback, LowerLimit: serial, UpperLimit: serial,
 										Comparator: "EQ", Units: "serial",
@@ -213,30 +215,30 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 							{
 								ID:   "uicr_board_rev",
 								Name: "UICR Board Rev",
-								Run: func(nc *station.PhaseCtx) {
-									if station.BoardRev == "" {
-										nc.AddResult(station.TestResult{
+								Run: func(nc *sdk.PhaseCtx) {
+									if sdk.BoardRev == "" {
+										nc.AddResult(sdk.TestResult{
 											TestID: "uicr_board_rev", Verdict: "SKIP", Optional: true,
 											Detail: "No board revision configured",
 										})
 										return
 									}
 									t0 := time.Now()
-									readback := station.ReadUICRBoardRevViaInstrument(st.ctx.Instruments.Programmer)
+									readback := nrfsdk.ReadUICRBoardRevViaInstrument(st.ctx.Instruments.Programmer)
 									ms := int(time.Since(t0).Milliseconds())
-									if readback == station.BoardRev {
-										nc.AddResult(station.TestResult{
+									if readback == sdk.BoardRev {
+										nc.AddResult(sdk.TestResult{
 											TestID: "uicr_board_rev", Verdict: "PASS",
-											Measured: readback, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+											Measured: readback, LowerLimit: sdk.BoardRev, UpperLimit: sdk.BoardRev,
 											Comparator: "EQ", Units: "rev", DurationMs: ms,
 											Detail: "UICR board revision verified",
 										})
 									} else {
-										nc.AddResult(station.TestResult{
+										nc.AddResult(sdk.TestResult{
 											TestID: "uicr_board_rev", Verdict: "FAIL",
-											Measured: readback, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+											Measured: readback, LowerLimit: sdk.BoardRev, UpperLimit: sdk.BoardRev,
 											Comparator: "EQ", Units: "rev", DurationMs: ms,
-											Detail: fmt.Sprintf("expected %q, got %q (written pre-reset)", station.BoardRev, readback),
+											Detail: fmt.Sprintf("expected %q, got %q (written pre-reset)", sdk.BoardRev, readback),
 										})
 									}
 								},
@@ -247,14 +249,14 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 					{
 						ID:   "shipping_gate",
 						Name: "Shipping Gate",
-						Run: func(nc *station.PhaseCtx) {
+						Run: func(nc *sdk.PhaseCtx) {
 							t0 := time.Now()
-							actual := station.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
+							actual := nrfsdk.ReadUICRSerialViaInstrument(st.ctx.Instruments.Programmer)
 							ms := int(time.Since(t0).Milliseconds())
 							expected := st.ctx.PipelineSerial
 
 							if actual == "" {
-								nc.AddResult(station.TestResult{
+								nc.AddResult(sdk.TestResult{
 									TestID: "shipping_gate", Verdict: "FAIL",
 									Measured: "empty", Units: "serial", DurationMs: ms,
 									Detail: "UICR serial empty — device cannot ship without identity",
@@ -262,7 +264,7 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 								return
 							}
 							if expected != "" && actual != expected {
-								nc.AddResult(station.TestResult{
+								nc.AddResult(sdk.TestResult{
 									TestID: "shipping_gate", Verdict: "FAIL",
 									Measured: actual, LowerLimit: expected, UpperLimit: expected,
 									Comparator: "EQ", Units: "serial", DurationMs: ms,
@@ -271,14 +273,14 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 								return
 							}
 							if expected != "" {
-								nc.AddResult(station.TestResult{
+								nc.AddResult(sdk.TestResult{
 									TestID: "shipping_gate", Verdict: "PASS",
 									Measured: actual, LowerLimit: expected, UpperLimit: expected,
 									Comparator: "EQ", Units: "serial", DurationMs: ms,
 									Detail: fmt.Sprintf("%s serial verified", actual),
 								})
 							} else {
-								nc.AddResult(station.TestResult{
+								nc.AddResult(sdk.TestResult{
 									TestID: "shipping_gate", Verdict: "PASS",
 									Measured: actual, Units: "serial", DurationMs: ms,
 									Detail: fmt.Sprintf("%s serial present (standalone)", actual),
@@ -291,18 +293,18 @@ func buildFlashGoldenTree(st *flashGoldenState) *station.TestNode {
 	}
 }
 
-func (p *flashGoldenPhase) Run(ctx *station.RunContext) error {
+func (p *flashGoldenPhase) Run(ctx *sdk.RunContext) error {
 	info := p.Info()
 	p.PhaseCtx.Init(ctx)
 	p.PhaseName = info.Name
 
 	if len(info.GoldenJSON()) > 0 {
-		if err := station.VerifyGoldenManifest(info.GoldenJSON(), info.AppHex(), info.NetHex()); err != nil {
+		if err := sdk.VerifyGoldenManifest(info.GoldenJSON(), info.AppHex(), info.NetHex()); err != nil {
 			return fmt.Errorf("golden integrity: %w", err)
 		}
 	}
-	station.SetFirmwareWithHashes(info.AppHex(), info.NetHex())
-	station.SyncBuildVarsFromSDK()
+	sdk.SetFirmwareWithHashes(info.AppHex(), info.NetHex())
+	// build vars already in SDK
 
 	if err := ctx.CreateRunDir(info.ID); err != nil {
 		return fmt.Errorf("create run dir: %w", err)
@@ -311,9 +313,9 @@ func (p *flashGoldenPhase) Run(ctx *station.RunContext) error {
 
 	st := &flashGoldenState{info: info, ctx: ctx}
 	tree := buildFlashGoldenTree(st)
-	nr := station.Walk(tree, &p.PhaseCtx)
+	nr := sdk.Walk(tree, &p.PhaseCtx)
 
-	passed, failed, skipped := station.Summarize(p.Results)
+	passed, failed, skipped := sdk.Summarize(p.Results)
 	fmt.Printf("\nTestNode tree: %dP/%dF/%dS (verdict: %s, %s)\n",
 		passed, failed, skipped, nr.Verdict, nr.Duration.Truncate(time.Millisecond))
 

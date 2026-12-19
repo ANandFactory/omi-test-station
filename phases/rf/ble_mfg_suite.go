@@ -1,6 +1,7 @@
-package station
+package rf
 
 import (
+	sdk "anf-station-sdk/station"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -22,7 +23,7 @@ const (
 )
 
 type BLEMfgSuiteConfig struct {
-	BLE          BLEHost
+	BLE          sdk.BLEHost
 	UARTPort     string
 	Baud         int
 	SkipBond     bool
@@ -43,8 +44,8 @@ type BLEMfgResult struct {
 }
 
 // RunBLEMfgSuite runs the complete BLE manufacturing test suite.
-func RunBLEMfgSuite(cfg BLEMfgSuiteConfig) ([]TestResult, error) {
-	var results []TestResult
+func RunBLEMfgSuite(cfg BLEMfgSuiteConfig) ([]sdk.TestResult, error) {
+	var results []sdk.TestResult
 
 	if cfg.BurstBytes == 0 {
 		cfg.BurstBytes = 20000
@@ -111,9 +112,9 @@ func RunBLEMfgSuite(cfg BLEMfgSuiteConfig) ([]TestResult, error) {
 	return results, nil
 }
 
-func testThroughput(conn BLEConnection, uartPort string, baud int, burstBytes int) TestResult {
+func testThroughput(conn sdk.BLEConnection, uartPort string, baud int, burstBytes int) sdk.TestResult {
 	t0 := time.Now()
-	r := TestResult{TestID: "ble_throughput", Group: "BLE Radio"}
+	r := sdk.TestResult{TestID: "ble_throughput", Group: "BLE Radio"}
 
 	// Collect NUS TX notifications
 	var mu sync.Mutex
@@ -129,7 +130,7 @@ func testThroughput(conn BLEConnection, uartPort string, baud int, burstBytes in
 	time.Sleep(200 * time.Millisecond)
 
 	// Send burst command via UART
-	SendUARTCommand(uartPort, baud, fmt.Sprintf("ble burst %d", burstBytes))
+	sdk.SendUARTCommand(uartPort, baud, fmt.Sprintf("ble burst %d", burstBytes))
 
 	// Wait for notifications to stop
 	deadline := time.Now().Add(30 * time.Second)
@@ -195,9 +196,9 @@ func testThroughput(conn BLEConnection, uartPort string, baud int, burstBytes in
 	return r
 }
 
-func testPER(conn BLEConnection, uartPort string, baud int, numPackets, pktSize int) TestResult {
+func testPER(conn sdk.BLEConnection, uartPort string, baud int, numPackets, pktSize int) sdk.TestResult {
 	t0 := time.Now()
-	r := TestResult{TestID: "ble_per", Group: "BLE Radio"}
+	r := sdk.TestResult{TestID: "ble_per", Group: "BLE Radio"}
 
 	var mu sync.Mutex
 	var rxPackets [][]byte
@@ -210,7 +211,7 @@ func testPER(conn BLEConnection, uartPort string, baud int, numPackets, pktSize 
 	time.Sleep(200 * time.Millisecond)
 
 	// Send PER command
-	SendUARTCommand(uartPort, baud, fmt.Sprintf("ble per %d %d", numPackets, pktSize))
+	sdk.SendUARTCommand(uartPort, baud, fmt.Sprintf("ble per %d %d", numPackets, pktSize))
 
 	// Wait for packets
 	deadline := time.Now().Add(time.Duration(max(30, numPackets/10)) * time.Second)
@@ -260,9 +261,9 @@ func testPER(conn BLEConnection, uartPort string, baud int, numPackets, pktSize 
 	return r
 }
 
-func testStability(conn BLEConnection, durationS int) TestResult {
+func testStability(conn sdk.BLEConnection, durationS int) sdk.TestResult {
 	t0 := time.Now()
-	r := TestResult{TestID: "ble_stability", Group: "BLE Radio"}
+	r := sdk.TestResult{TestID: "ble_stability", Group: "BLE Radio"}
 
 	writesOK := 0
 	writesFail := 0
@@ -301,12 +302,12 @@ func testStability(conn BLEConnection, durationS int) TestResult {
 	return r
 }
 
-func testBond(ble BLEHost, addr, uartPort string, baud int) TestResult {
+func testBond(ble sdk.BLEHost, addr, uartPort string, baud int) sdk.TestResult {
 	t0 := time.Now()
-	r := TestResult{TestID: "ble_bond", Group: "BLE Radio", Comparator: "BOOL"}
+	r := sdk.TestResult{TestID: "ble_bond", Group: "BLE Radio", Comparator: "BOOL"}
 
 	// Clear bonds via UART
-	SendUARTCommand(uartPort, baud, "ble bond clear")
+	sdk.SendUARTCommand(uartPort, baud, "ble bond clear")
 	time.Sleep(2 * time.Second)
 
 	// Connect and pair
@@ -347,7 +348,7 @@ func testBond(ble BLEHost, addr, uartPort string, baud int) TestResult {
 	}
 
 	// Unbond
-	SendUARTCommand(uartPort, baud, "ble bond clear")
+	sdk.SendUARTCommand(uartPort, baud, "ble bond clear")
 
 	r.DurationMs = int(time.Since(t0).Milliseconds())
 	fmt.Printf("  Bond: %s\n", r.Verdict)
@@ -362,10 +363,10 @@ func max(a, b int) int {
 }
 
 // ConvertBLEMfgResults converts BLE MFG suite results to standard format.
-func ConvertBLEMfgResults(results []BLEMfgResult) []TestResult {
-	var out []TestResult
+func ConvertBLEMfgResults(results []BLEMfgResult) []sdk.TestResult {
+	var out []sdk.TestResult
 	for _, r := range results {
-		tr := TestResult{
+		tr := sdk.TestResult{
 			TestID:  "ble_" + strings.ReplaceAll(r.Test, " ", "_"),
 			Verdict: r.Verdict,
 			Group:   "BLE RF",

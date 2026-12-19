@@ -9,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"omi-test-station/station"
+	sdk "anf-station-sdk/station"
+	_ "omi-test-station/omi"
 
 	anf "anandfactory/sdk"
 )
@@ -27,14 +28,14 @@ func main() {
 	fmt.Printf("  WAV:  %s (%d KB)\n", wavRelPath, len(wavData)/1024)
 	fmt.Printf("  Hash: %s\n", hash)
 
-	c := station.Platform()
+	c := sdk.Platform()
 	if c == nil {
 		fmt.Fprintf(os.Stderr, "Platform client not available — set ANF env vars (make dev-env PROGRAM=mfg)\n")
 		os.Exit(1)
 	}
 
-	provider := station.ANFSTTProvider
-	programID := station.ANFProgramID
+	provider := sdk.ANFSTTProvider
+	programID := sdk.ANFProgramID
 	if provider == "" || programID == "" {
 		fmt.Fprintf(os.Stderr, "STT provider or program ID not configured\n")
 		os.Exit(1)
@@ -45,8 +46,8 @@ func main() {
 	defer cancel()
 
 	var opts *anf.TranscribeOptions
-	if station.ANFStationUUID != "" {
-		opts = &anf.TranscribeOptions{StationID: station.ANFStationUUID}
+	if sdk.ANFStationUUID != "" {
+		opts = &anf.TranscribeOptions{StationID: sdk.ANFStationUUID}
 	}
 
 	result, err := c.Transcribe(ctx, provider, programID, wavRelPath, opts)

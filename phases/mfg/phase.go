@@ -9,17 +9,17 @@ import (
 	"omi-test-station/phases/flashgolden"
 	"omi-test-station/phases/provision"
 	"omi-test-station/phases/system"
-	"omi-test-station/station"
+	sdk "anf-station-sdk/station"
 )
 
 type mfgPhase struct {
-	station.PhaseCtx
-	steps []station.Phase
+	sdk.PhaseCtx
+	steps []sdk.Phase
 }
 
-func New() station.Phase {
+func New() sdk.Phase {
 	return &mfgPhase{
-		steps: []station.Phase{
+		steps: []sdk.Phase{
 			provision.New(),
 			system.New(),
 			flashgolden.New(),
@@ -27,28 +27,28 @@ func New() station.Phase {
 	}
 }
 
-func (p *mfgPhase) Info() station.PhaseInfo {
-	return station.PhaseInfo{
+func (p *mfgPhase) Info() sdk.PhaseInfo {
+	return sdk.PhaseInfo{
 		ID:       "mfg",
 		Name:     "Manufacturing",
 		FullName: "Omi CV1 Manufacturing Pipeline",
 		Stage:    "manufacturing",
 		Purpose:  "Manufacturing — Provision + System Test + Flash Golden",
-		Capabilities: station.Capabilities{
-			Programmer:    station.Required,
-			DUTIdentifier: station.Required,
-			BLE:           station.Required,
-			AudioOutput:   station.Required,
-			Camera:        station.Optional,
+		Capabilities: sdk.Capabilities{
+			Programmer:    sdk.Required,
+			DUTIdentifier: sdk.Required,
+			BLE:           sdk.Required,
+			AudioOutput:   sdk.Required,
+			Camera:        sdk.Optional,
 		},
 	}
 }
 
-func (p *mfgPhase) Run(ctx *station.RunContext) error {
+func (p *mfgPhase) Run(ctx *sdk.RunContext) error {
 	p.PhaseCtx.Init(ctx)
 	if ctx.Logger == nil {
-		ctx.Logger = station.InitLogger("")
-		defer station.CloseLogger()
+		ctx.Logger = sdk.InitLogger("")
+		defer sdk.CloseLogger()
 	}
 	start := time.Now()
 
@@ -61,7 +61,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 	fmt.Println(strings.Repeat("=", 60))
 	fmt.Println()
 
-	var runs []station.PhaseRunResult
+	var runs []sdk.PhaseRunResult
 	allPass := true
 	failedAt := -1
 
@@ -73,7 +73,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 			ctx.Instruments.PhaseTeardown(context.Background())
 			tdDur := time.Since(tdStart)
 			prevName := p.steps[i-1].Info().Name
-			ctx.PipelineExtra = append(ctx.PipelineExtra, station.TestResult{
+			ctx.PipelineExtra = append(ctx.PipelineExtra, sdk.TestResult{
 				TestID:     fmt.Sprintf("transition_%s_to_%s", p.steps[i-1].Info().ID, info.ID),
 				Verdict:    "PASS",
 				Detail:     fmt.Sprintf("Instrument transition: %s → %s", prevName, info.Name),
@@ -89,7 +89,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 			fmt.Printf("  %s: %v -- stopping pipeline.\n\n", info.Name, err)
 			allPass = false
 			failedAt = i
-			runs = append(runs, station.PhaseRunResult{Phase: step, Error: err})
+			runs = append(runs, sdk.PhaseRunResult{Phase: step, Error: err})
 			break
 		}
 
@@ -97,7 +97,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 		fmt.Printf("[%d/%d] %s\n", i+1, len(p.steps), info.Name)
 		fmt.Println(strings.Repeat("-", 40))
 
-		sctx := &station.RunContext{
+		sctx := &sdk.RunContext{
 			ProbeSerial: ctx.ProbeSerial, UARTPort: ctx.UARTPort,
 			Baud: ctx.Baud, Timeout: ctx.Timeout,
 			DutID: ctx.DutID, Board: ctx.Board, OutputDir: ctx.OutputDir,
@@ -108,7 +108,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 			PipelineBoardRev: ctx.PipelineBoardRev,
 			FWVersion:        ctx.FWVersion, ServerURL: ctx.ServerURL,
 			Pipeline: true, Verbose: ctx.Verbose,
-			Meta:        station.CopyMeta(ctx.Meta),
+			Meta:        sdk.CopyMeta(ctx.Meta),
 			Instruments: ctx.Instruments,
 			Logger:      ctx.Logger,
 		}
@@ -132,7 +132,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 			}
 		}
 
-		run := station.PhaseRunResult{Phase: step, Duration: dur, Error: err}
+		run := sdk.PhaseRunResult{Phase: step, Duration: dur, Error: err}
 		runs = append(runs, run)
 
 		if err != nil || step.Verdict() == "FAIL" {
@@ -156,7 +156,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 	if failedAt >= 0 && !ctx.ContinueOnFail {
 		failedName := p.steps[failedAt].Info().Name
 		for j := failedAt + 1; j < len(p.steps); j++ {
-			runs = append(runs, station.PhaseRunResult{
+			runs = append(runs, sdk.PhaseRunResult{
 				Phase: p.steps[j],
 				Error: fmt.Errorf("Skipped -- %s failed", failedName),
 			})
@@ -177,10 +177,10 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 		totalS += s.Skip
 	}
 
-	station.PrintVerdictBanner("Manufacturing", verdict, totalP, totalF, totalS,
+	sdk.PrintVerdictBanner("Manufacturing", verdict, totalP, totalF, totalS,
 		formatDuration(elapsed))
 
-	station.PrintPhaseSummaryTable(runs)
+	sdk.PrintPhaseSummaryTable(runs)
 	fmt.Println()
 
 	if ctx.Instruments.QRCode != nil {
@@ -190,10 +190,10 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 	}
 
 	var reportURL string
-	ctx.RunDir, reportURL = station.SavePipelineReport(runs, ctx, verdict, elapsed)
+	ctx.RunDir, reportURL = sdk.SavePipelineReport(runs, ctx, verdict, elapsed)
 
-	stationTest := station.SetupResult("station_validate", "PASS",
-		fmt.Sprintf("Station %s (%s) -- %s", station.StationID, station.StationLocation, station.StationOperator), 0)
+	stationTest := sdk.SetupResult("station_validate", "PASS",
+		fmt.Sprintf("Station %s (%s) -- %s", sdk.StationID, sdk.StationLocation, sdk.StationOperator), 0)
 	stationTest.Phase = "Setup"
 	stationTest.Group = "Setup > Setup"
 	p.Results = append(p.Results, stationTest)
@@ -206,7 +206,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 				detail = r.Error.Error()
 			}
 			info := r.Phase.Info()
-			p.Results = append(p.Results, station.TestResult{
+			p.Results = append(p.Results, sdk.TestResult{
 				TestID: info.ID + "_skipped", Verdict: "SKIP",
 				Phase: info.Name, Group: info.Name + " > Tests",
 				Detail: detail,
@@ -216,7 +216,7 @@ func (p *mfgPhase) Run(ctx *station.RunContext) error {
 		p.Results = append(p.Results, results...)
 	}
 
-	mergeTest := station.TeardownResult("results_merge", "PASS",
+	mergeTest := sdk.TeardownResult("results_merge", "PASS",
 		fmt.Sprintf("%d tests from %d phases merged", totalP+totalF+totalS, len(runs)), 0)
 	mergeTest.Phase = "Teardown"
 	mergeTest.Group = "Teardown > Teardown"

@@ -6,32 +6,33 @@ import (
 	"time"
 
 	anf "anandfactory/sdk"
-	"omi-test-station/station"
+	nrfsdk "anf-station-sdk/nrf"
+	sdk "anf-station-sdk/station"
 )
 
 type provisionPhase struct {
-	station.PhaseCtx
+	sdk.PhaseCtx
 }
 
-func New() station.Phase { return &provisionPhase{} }
+func New() sdk.Phase { return &provisionPhase{} }
 
-func (p *provisionPhase) Info() station.PhaseInfo {
-	return station.PhaseInfo{
+func (p *provisionPhase) Info() sdk.PhaseInfo {
+	return sdk.PhaseInfo{
 		ID:         "provision",
 		Name:       "Provision",
 		FullName:   "Device Provisioning",
 		Stage:      "provision",
 		Purpose:    "Provision — Device Identity + Serial Number Assignment",
 		BinaryName: "omi-provision",
-		Capabilities: station.Capabilities{
-			Programmer:    station.Required,
-			DUTIdentifier: station.Required,
+		Capabilities: sdk.Capabilities{
+			Programmer:    sdk.Required,
+			DUTIdentifier: sdk.Required,
 		},
 		RequiresFullErase: true,
 	}
 }
 
-func (p *provisionPhase) Run(ctx *station.RunContext) error {
+func (p *provisionPhase) Run(ctx *sdk.RunContext) error {
 	info := p.Info()
 	p.PhaseCtx.Init(ctx)
 	p.PhaseName = info.Name
@@ -45,17 +46,17 @@ func (p *provisionPhase) Run(ctx *station.RunContext) error {
 
 	st := &provisionState{ctx: ctx}
 
-	var tree *station.TestNode
+	var tree *sdk.TestNode
 	if ctx.PreserveState {
 		tree = buildReprovisionTree(st)
 	} else {
 		tree = buildProvisionTree(st)
 	}
-	nr := station.Walk(tree, &p.PhaseCtx)
+	nr := sdk.Walk(tree, &p.PhaseCtx)
 
 	if chipUID := p.Meta["chip_uid"]; chipUID != "" {
 		if serial := p.Meta["provision_serial"]; serial != "" {
-			station.SaveCachedDevice(station.CachedDevice{
+			sdk.SaveCachedDevice(sdk.CachedDevice{
 				ChipUID:    chipUID,
 				Serial:     serial,
 				DeviceUUID: p.Meta["device_uuid"],
@@ -75,24 +76,24 @@ func (p *provisionPhase) Doctor() {
 }
 
 type provisionState struct {
-	ctx        *station.RunContext
-	prog       station.Programmer
-	existing   station.UICRIdentity
+	ctx        *sdk.RunContext
+	prog       sdk.Programmer
+	existing   nrfsdk.UICRIdentity
 	chipUID    string
-	ficrInfo   station.HardwareIDs
+	ficrInfo   sdk.HardwareIDs
 	serial     string
 	deviceUUID string
 }
 
 // buildProvisionTree — fresh device: erase, recover, provision from scratch.
-func buildProvisionTree(st *provisionState) *station.TestNode {
-	return &station.TestNode{
+func buildProvisionTree(st *provisionState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "provision",
 		Name: "Device Provisioning",
-		Setup: func(nc *station.PhaseCtx) error {
+		Setup: func(nc *sdk.PhaseCtx) error {
 			fmt.Printf("=== Device Provisioning (fresh) ===\n")
-			fmt.Printf("  Program: %s\n", station.ProgramVersionString())
-			fmt.Printf("  Station: %s\n", station.StationVersionString())
+			fmt.Printf("  Program: %s\n", sdk.ProgramVersionString())
+			fmt.Printf("  Station: %s\n", sdk.StationVersionString())
 			fmt.Println()
 
 			st.prog = st.ctx.Instruments.Programmer
@@ -101,28 +102,28 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			}
 			return nil
 		},
-		Teardown: func(nc *station.PhaseCtx) {
+		Teardown: func(nc *sdk.PhaseCtx) {
 			if st.chipUID != "" && st.serial != "" {
 				fmt.Printf("\n  Provisioning complete: %s → %s\n", st.chipUID, st.serial)
 			}
 		},
-		Children: []*station.TestNode{
+		Children: []*sdk.TestNode{
 			{
 				ID:   "recover",
 				Name: "Recover APP Core",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					t0 := time.Now()
 					fmt.Println("Recovering application core...")
 					err := st.prog.Recover("CP_APPLICATION")
 					ms := int(time.Since(t0).Milliseconds())
 					if err != nil {
-						nc.AddResult(station.TestResult{
+						nc.AddResult(sdk.TestResult{
 							TestID: "recover", Verdict: "FAIL",
 							Detail: fmt.Sprintf("App core recover failed: %v", err),
 						})
 						return
 					}
-					nc.AddResult(station.TestResult{
+					nc.AddResult(sdk.TestResult{
 						TestID: "recover", Verdict: "PASS",
 						Measured: ms, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 						DurationMs: ms, Detail: "OK",
@@ -132,10 +133,10 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 			{
 				ID:   "disable_approtect",
 				Name: "Disable APPROTECT",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					for _, addr := range []uint32{0x50004000, 0x50004004} {
 						if err := st.prog.WriteMemory(addr, 0x50FA50FA); err != nil {
-							nc.AddResult(station.TestResult{
+							nc.AddResult(sdk.TestResult{
 								TestID: "disable_approtect", Verdict: "FAIL",
 								Detail: fmt.Sprintf("SECUREAPPROTECT disable at 0x%08X failed: %v", addr, err),
 							})
@@ -147,7 +148,7 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 					}
 					st.prog.Reset()
 					time.Sleep(1 * time.Second)
-					nc.AddResult(station.TestResult{
+					nc.AddResult(sdk.TestResult{
 						TestID: "disable_approtect", Verdict: "PASS",
 						Detail: "APPROTECT + SECUREAPPROTECT disabled",
 					})
@@ -165,14 +166,14 @@ func buildProvisionTree(st *provisionState) *station.TestNode {
 
 // buildReprovisionTree — device already has identity, no erase.
 // One UICR read, one validation, then re-provision.
-func buildReprovisionTree(st *provisionState) *station.TestNode {
-	return &station.TestNode{
+func buildReprovisionTree(st *provisionState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "reprovision",
 		Name: "Device Re-Provisioning",
-		Setup: func(nc *station.PhaseCtx) error {
+		Setup: func(nc *sdk.PhaseCtx) error {
 			fmt.Printf("=== Device Re-Provisioning ===\n")
-			fmt.Printf("  Program: %s\n", station.ProgramVersionString())
-			fmt.Printf("  Station: %s\n", station.StationVersionString())
+			fmt.Printf("  Program: %s\n", sdk.ProgramVersionString())
+			fmt.Printf("  Station: %s\n", sdk.StationVersionString())
 			fmt.Println()
 
 			st.prog = st.ctx.Instruments.Programmer
@@ -181,18 +182,18 @@ func buildReprovisionTree(st *provisionState) *station.TestNode {
 			}
 			return nil
 		},
-		Teardown: func(nc *station.PhaseCtx) {
+		Teardown: func(nc *sdk.PhaseCtx) {
 			if st.chipUID != "" && st.serial != "" {
 				fmt.Printf("\n  Re-provisioning complete: %s → %s\n", st.chipUID, st.serial)
 			}
 		},
-		Children: []*station.TestNode{
+		Children: []*sdk.TestNode{
 			{
 				ID:   "read_uicr",
 				Name: "Read UICR Identity",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					t0 := time.Now()
-					st.existing = station.ReadUICRIdentityViaInstrument(st.prog)
+					st.existing = nrfsdk.ReadUICRIdentityViaInstrument(st.prog)
 					ms := int(time.Since(t0).Milliseconds())
 					detail := fmt.Sprintf("serial=%q board_rev=%q", st.existing.Serial, st.existing.BoardRev)
 					if st.existing.Serial != "" {
@@ -200,7 +201,7 @@ func buildReprovisionTree(st *provisionState) *station.TestNode {
 					} else {
 						fmt.Printf("  Existing: (empty UICR)\n")
 					}
-					nc.AddResult(station.TestResult{
+					nc.AddResult(sdk.TestResult{
 						TestID: "read_uicr", Verdict: "PASS",
 						Measured: ms, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 						DurationMs: ms, Detail: detail,
@@ -210,24 +211,24 @@ func buildReprovisionTree(st *provisionState) *station.TestNode {
 			{
 				ID:   "validate_uicr",
 				Name: "Validate UICR Identity",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					if st.existing.Serial == "" {
-						nc.AddResult(station.TestResult{
+						nc.AddResult(sdk.TestResult{
 							TestID: "validate_uicr", Verdict: "FAIL",
 							Detail: "device has no serial — use fresh provision instead",
 						})
 						return
 					}
-					if station.BoardRev != "" && st.existing.BoardRev != "" && st.existing.BoardRev != station.BoardRev {
-						nc.AddResult(station.TestResult{
+					if sdk.BoardRev != "" && st.existing.BoardRev != "" && st.existing.BoardRev != sdk.BoardRev {
+						nc.AddResult(sdk.TestResult{
 							TestID: "validate_uicr", Verdict: "FAIL",
-							Measured: st.existing.BoardRev, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+							Measured: st.existing.BoardRev, LowerLimit: sdk.BoardRev, UpperLimit: sdk.BoardRev,
 							Comparator: "EQ", Units: "rev",
-							Detail: fmt.Sprintf("device rev %q does not match expected %q", st.existing.BoardRev, station.BoardRev),
+							Detail: fmt.Sprintf("device rev %q does not match expected %q", st.existing.BoardRev, sdk.BoardRev),
 						})
 						return
 					}
-					nc.AddResult(station.TestResult{
+					nc.AddResult(sdk.TestResult{
 						TestID: "validate_uicr", Verdict: "PASS",
 						Detail: fmt.Sprintf("serial=%s rev=%s", st.existing.Serial, st.existing.BoardRev),
 					})
@@ -245,22 +246,22 @@ func buildReprovisionTree(st *provisionState) *station.TestNode {
 
 // Shared nodes used by both provision and re-provision trees.
 
-func nodeReadChipUID(st *provisionState) *station.TestNode {
-	return &station.TestNode{
+func nodeReadChipUID(st *provisionState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "read_chip_uid",
 		Name: "Read Chip UID",
-		Run: func(nc *station.PhaseCtx) {
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			st.chipUID = station.ReadChipUIDViaInstrument(st.prog)
+			st.chipUID = nrfsdk.ReadChipUIDViaInstrument(st.prog)
 			ms := int(time.Since(t0).Milliseconds())
 			if st.chipUID == "" {
-				nc.AddResult(station.TestResult{
+				nc.AddResult(sdk.TestResult{
 					TestID: "read_chip_uid", Verdict: "FAIL",
 					Detail: "Cannot read FICR.INFO.DEVICEID",
 				})
 				return
 			}
-			nc.AddResult(station.TestResult{
+			nc.AddResult(sdk.TestResult{
 				TestID: "read_chip_uid", Verdict: "PASS",
 				Measured: ms, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 				DurationMs: ms, Detail: st.chipUID,
@@ -271,13 +272,13 @@ func nodeReadChipUID(st *provisionState) *station.TestNode {
 	}
 }
 
-func nodeReadFICRInfo(st *provisionState) *station.TestNode {
-	return &station.TestNode{
+func nodeReadFICRInfo(st *provisionState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "read_ficr_info",
 		Name: "Read FICR Info",
-		Run: func(nc *station.PhaseCtx) {
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			st.ficrInfo = station.ReadFICRInfoViaInstrument(st.prog)
+			st.ficrInfo = nrfsdk.ReadFICRInfoViaInstrument(st.prog)
 			if st.existing.Serial != "" {
 				st.ficrInfo.Serial = st.existing.Serial
 			}
@@ -288,7 +289,7 @@ func nodeReadFICRInfo(st *provisionState) *station.TestNode {
 				}
 			}
 			ms := int(time.Since(t0).Milliseconds())
-			nc.AddResult(station.TestResult{
+			nc.AddResult(sdk.TestResult{
 				TestID: "read_ficr_info", Verdict: "PASS",
 				Measured: ms, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 				DurationMs: ms, Detail: fmt.Sprintf("%d fields", ficrFields),
@@ -303,24 +304,24 @@ func nodeReadFICRInfo(st *provisionState) *station.TestNode {
 	}
 }
 
-func nodeProvisionAPI(st *provisionState) *station.TestNode {
-	return &station.TestNode{
+func nodeProvisionAPI(st *provisionState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "provision_api",
 		Name: "Provision API",
-		Run: func(nc *station.PhaseCtx) {
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			client := station.Platform()
+			client := sdk.Platform()
 			if client == nil {
-				nc.AddResult(station.TestResult{
+				nc.AddResult(sdk.TestResult{
 					TestID: "provision_api", Verdict: "FAIL",
 					Detail: "No platform client — ANF_TOKEN not set",
 				})
 				return
 			}
 
-			stationUUID := station.ANFStationUUID
+			stationUUID := sdk.ANFStationUUID
 			if stationUUID == "" {
-				stationUUID = station.StationID
+				stationUUID = sdk.StationID
 			}
 
 			hwIDs := map[string]string{"chip_uid": st.chipUID}
@@ -336,24 +337,24 @@ func nodeProvisionAPI(st *provisionState) *station.TestNode {
 			if st.ficrInfo.BTAddr != "" {
 				hwIDs["bt_addr"] = st.ficrInfo.BTAddr
 			}
-			if station.BoardRev != "" {
-				hwIDs["board_rev"] = station.BoardRev
+			if sdk.BoardRev != "" {
+				hwIDs["board_rev"] = sdk.BoardRev
 			} else if st.existing.BoardRev != "" {
 				hwIDs["board_rev"] = st.existing.BoardRev
 			}
 
 			params := anf.ProvisionParams{
-				ProductID:    station.ANFProductID,
+				ProductID:    sdk.ANFProductID,
 				PersistentID: st.chipUID,
-				RevisionID:   station.ANFRevisionID,
-				ProgramID:    station.ANFProgramID,
+				RevisionID:   sdk.ANFRevisionID,
+				ProgramID:    sdk.ANFProgramID,
 				HardwareIDs:  hwIDs,
 			}
 
 			provResult, err := client.StationProvision(context.Background(), stationUUID, params)
 			ms := int(time.Since(t0).Milliseconds())
 			if err != nil {
-				nc.AddResult(station.TestResult{
+				nc.AddResult(sdk.TestResult{
 					TestID: "provision_api", Verdict: "FAIL",
 					Measured: ms, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 					DurationMs: ms, Detail: fmt.Sprintf("API call failed: %v", err),
@@ -366,7 +367,7 @@ func nodeProvisionAPI(st *provisionState) *station.TestNode {
 				st.serial = provResult.Device.Serial
 			}
 			if st.serial == "" {
-				nc.AddResult(station.TestResult{
+				nc.AddResult(sdk.TestResult{
 					TestID: "provision_api", Verdict: "FAIL",
 					Detail: "API returned empty serial",
 				})
@@ -377,7 +378,7 @@ func nodeProvisionAPI(st *provisionState) *station.TestNode {
 				st.deviceUUID = provResult.Device.ID
 			}
 
-			nc.AddResult(station.TestResult{
+			nc.AddResult(sdk.TestResult{
 				TestID: "provision_api", Verdict: "PASS",
 				Measured: ms, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 				DurationMs: ms, Detail: fmt.Sprintf("serial=%s", st.serial),
@@ -406,15 +407,15 @@ func nodeProvisionAPI(st *provisionState) *station.TestNode {
 	}
 }
 
-func nodeWriteSerial(st *provisionState) *station.TestNode {
-	return &station.TestNode{
+func nodeWriteSerial(st *provisionState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "write_serial",
 		Name: "Write Serial",
-		Run: func(nc *station.PhaseCtx) {
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			if err := station.WriteUICRSerialViaInstrument(st.prog, st.serial); err != nil {
+			if err := nrfsdk.WriteUICRSerialViaInstrument(st.prog, st.serial); err != nil {
 				ms := int(time.Since(t0).Milliseconds())
-				nc.AddResult(station.TestResult{
+				nc.AddResult(sdk.TestResult{
 					TestID: "write_serial", Verdict: "FAIL",
 					Measured: ms, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 					DurationMs: ms, Detail: fmt.Sprintf("UICR write failed: %v", err),
@@ -422,7 +423,7 @@ func nodeWriteSerial(st *provisionState) *station.TestNode {
 				return
 			}
 			ms := int(time.Since(t0).Milliseconds())
-			nc.AddResult(station.TestResult{
+			nc.AddResult(sdk.TestResult{
 				TestID: "write_serial", Verdict: "PASS",
 				Measured: ms, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 				DurationMs: ms, Detail: fmt.Sprintf("%s -> UICR.CUSTOMER", st.serial),
@@ -431,16 +432,16 @@ func nodeWriteSerial(st *provisionState) *station.TestNode {
 	}
 }
 
-func nodeVerifySerial(st *provisionState) *station.TestNode {
-	return &station.TestNode{
+func nodeVerifySerial(st *provisionState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "verify_serial",
 		Name: "Verify Serial",
-		Run: func(nc *station.PhaseCtx) {
+		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			readback := station.ReadUICRSerialViaInstrument(st.prog)
+			readback := nrfsdk.ReadUICRSerialViaInstrument(st.prog)
 			ms := int(time.Since(t0).Milliseconds())
 			if readback != st.serial {
-				nc.AddResult(station.TestResult{
+				nc.AddResult(sdk.TestResult{
 					TestID: "verify_serial", Verdict: "FAIL",
 					Measured: readback, LowerLimit: st.serial, UpperLimit: st.serial,
 					Comparator: "EQ", Units: "serial", DurationMs: ms,
@@ -448,7 +449,7 @@ func nodeVerifySerial(st *provisionState) *station.TestNode {
 				})
 				return
 			}
-			nc.AddResult(station.TestResult{
+			nc.AddResult(sdk.TestResult{
 				TestID: "verify_serial", Verdict: "PASS",
 				Measured: readback, LowerLimit: st.serial, UpperLimit: st.serial,
 				Comparator: "EQ", Units: "serial", DurationMs: ms,
@@ -458,17 +459,17 @@ func nodeVerifySerial(st *provisionState) *station.TestNode {
 	}
 }
 
-func nodeWriteBoardRev(st *provisionState) *station.TestNode {
-	return &station.TestNode{
+func nodeWriteBoardRev(st *provisionState) *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "write_board_rev",
 		Name: "Write Board Rev",
-		Run: func(nc *station.PhaseCtx) {
-			if station.BoardRev == "" {
+		Run: func(nc *sdk.PhaseCtx) {
+			if sdk.BoardRev == "" {
 				if st.existing.BoardRev != "" {
 					nc.Meta["board_rev"] = st.existing.BoardRev
 					fmt.Printf("  Board Rev: %s (from UICR)\n", st.existing.BoardRev)
 				}
-				nc.AddResult(station.TestResult{
+				nc.AddResult(sdk.TestResult{
 					TestID: "write_board_rev", Verdict: "SKIP",
 					Detail: "board rev not configured", Optional: true,
 				})
@@ -476,9 +477,9 @@ func nodeWriteBoardRev(st *provisionState) *station.TestNode {
 			}
 
 			t0 := time.Now()
-			if err := station.WriteUICRBoardRevViaInstrument(st.prog, station.BoardRev); err != nil {
+			if err := nrfsdk.WriteUICRBoardRevViaInstrument(st.prog, sdk.BoardRev); err != nil {
 				ms := int(time.Since(t0).Milliseconds())
-				nc.AddResult(station.TestResult{
+				nc.AddResult(sdk.TestResult{
 					TestID: "write_board_rev", Verdict: "FAIL",
 					Measured: ms, UpperLimit: 300000, Comparator: "LE", Units: "ms",
 					DurationMs: ms, Detail: fmt.Sprintf("UICR board rev write failed: %v", err),
@@ -487,30 +488,30 @@ func nodeWriteBoardRev(st *provisionState) *station.TestNode {
 			}
 			ms := int(time.Since(t0).Milliseconds())
 
-			revReadback := station.ReadUICRBoardRevViaInstrument(st.prog)
-			if revReadback != station.BoardRev {
-				nc.AddResult(station.TestResult{
+			revReadback := nrfsdk.ReadUICRBoardRevViaInstrument(st.prog)
+			if revReadback != sdk.BoardRev {
+				nc.AddResult(sdk.TestResult{
 					TestID: "write_board_rev", Verdict: "FAIL",
-					Measured: revReadback, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+					Measured: revReadback, LowerLimit: sdk.BoardRev, UpperLimit: sdk.BoardRev,
 					Comparator: "EQ", Units: "rev", DurationMs: ms,
-					Detail: fmt.Sprintf("readback mismatch: got %q, expected %q", revReadback, station.BoardRev),
+					Detail: fmt.Sprintf("readback mismatch: got %q, expected %q", revReadback, sdk.BoardRev),
 				})
 				return
 			}
-			nc.AddResult(station.TestResult{
+			nc.AddResult(sdk.TestResult{
 				TestID: "write_board_rev", Verdict: "PASS",
-				Measured: revReadback, LowerLimit: station.BoardRev, UpperLimit: station.BoardRev,
+				Measured: revReadback, LowerLimit: sdk.BoardRev, UpperLimit: sdk.BoardRev,
 				Comparator: "EQ", Units: "rev", DurationMs: ms,
-				Detail: fmt.Sprintf("%s -> UICR.CUSTOMER+32", station.BoardRev),
+				Detail: fmt.Sprintf("%s -> UICR.CUSTOMER+32", sdk.BoardRev),
 			})
-			nc.Meta["board_rev"] = station.BoardRev
-			fmt.Printf("  Board Rev: %s\n", station.BoardRev)
+			nc.Meta["board_rev"] = sdk.BoardRev
+			fmt.Printf("  Board Rev: %s\n", sdk.BoardRev)
 		},
 	}
 }
 
 func checkDeps() {
-	station.CheckNrfjprogDoctor()
-	station.CheckPython()
-	station.CheckJLink()
+	sdk.CheckNrfjprogDoctor()
+	sdk.CheckPython()
+	sdk.CheckJLink()
 }

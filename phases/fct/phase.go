@@ -10,7 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"omi-test-station/station"
+	sdk "anf-station-sdk/station"
+	"omi-test-station/omi"
 )
 
 //go:embed embed/merged.hex
@@ -20,23 +21,23 @@ var appHex []byte
 var netHex []byte
 
 type fctPhase struct {
-	station.PhaseCtx
+	sdk.PhaseCtx
 }
 
-func New() station.Phase { return &fctPhase{} }
+func New() sdk.Phase { return &fctPhase{} }
 
-func (p *fctPhase) Info() station.PhaseInfo {
-	return station.PhaseInfo{
+func (p *fctPhase) Info() sdk.PhaseInfo {
+	return sdk.PhaseInfo{
 		ID:         "fct",
 		Name:       "FCT",
 		FullName:   "Functional Component Test",
 		Stage:      "fct",
 		Purpose:    "FCT — Functional Component Tests",
 		BinaryName: "omi-fct",
-		Capabilities: station.Capabilities{
-			Programmer:    station.Required,
-			DUTIdentifier: station.Required,
-			UART:          station.Required,
+		Capabilities: sdk.Capabilities{
+			Programmer:    sdk.Required,
+			DUTIdentifier: sdk.Required,
+			UART:          sdk.Required,
 		},
 		FirmwareImages: map[string][]byte{
 			"app": appHex,
@@ -50,20 +51,20 @@ func (p *fctPhase) Info() station.PhaseInfo {
 }
 
 type fctState struct {
-	ctx        *station.RunContext
-	info       station.PhaseInfo
+	ctx        *sdk.RunContext
+	info       sdk.PhaseInfo
 	rawLines   []string
-	tonePlayer *station.AudioPlayer
+	tonePlayer *sdk.AudioPlayer
 }
 
-func (p *fctPhase) Run(ctx *station.RunContext) error {
+func (p *fctPhase) Run(ctx *sdk.RunContext) error {
 	info := p.Info()
 	p.PhaseCtx.Init(ctx)
 	p.PhaseName = info.Name
 
 	st := &fctState{ctx: ctx, info: info}
 	tree := st.buildTree()
-	nr := station.Walk(tree, &p.PhaseCtx)
+	nr := sdk.Walk(tree, &p.PhaseCtx)
 
 	if nr.Verdict == "FAIL" {
 		for _, r := range p.Results {
@@ -75,19 +76,19 @@ func (p *fctPhase) Run(ctx *station.RunContext) error {
 	return nil
 }
 
-func (st *fctState) buildTree() *station.TestNode {
-	return &station.TestNode{
+func (st *fctState) buildTree() *sdk.TestNode {
+	return &sdk.TestNode{
 		ID:   "fct",
 		Name: "FCT",
-		Setup: func(nc *station.PhaseCtx) error {
+		Setup: func(nc *sdk.PhaseCtx) error {
 			st.ctx.DetectProbeIfNeeded()
 			return nil
 		},
-		Children: []*station.TestNode{
+		Children: []*sdk.TestNode{
 			{
 				ID:   "preflight",
 				Name: "Preflight",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					r, err := st.ctx.Preflight()
 					nc.AddResult(r)
 					if err != nil {
@@ -98,9 +99,9 @@ func (st *fctState) buildTree() *station.TestNode {
 			{
 				ID:   "flash",
 				Name: "Flash",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					if st.ctx.Identity != nil && st.ctx.Identity.Serial != "" {
-						st.ctx.FlashOpts.PreResetUICR = station.UICRIdentityWrites(st.ctx.Identity.Serial, station.BoardRev)
+						st.ctx.FlashOpts.PreResetUICR = omi.UICRIdentityWrites(st.ctx.Identity.Serial, sdk.BoardRev)
 					}
 					results, err := st.ctx.Flash(st.info.FirmwareImages)
 					for _, r := range results {
@@ -114,13 +115,13 @@ func (st *fctState) buildTree() *station.TestNode {
 			{
 				ID:   "uart_resolve",
 				Name: "UART Resolve",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					r, err := st.ctx.ResolveUART()
 					if r.TestID != "" {
 						nc.AddResult(r)
 					}
 					if err != nil {
-						nc.AddResult(station.SetupResult("uart", "FAIL", err.Error(), 0))
+						nc.AddResult(sdk.SetupResult("uart", "FAIL", err.Error(), 0))
 						return
 					}
 					waitForUARTShell(st.ctx, 10*time.Second)
@@ -129,9 +130,9 @@ func (st *fctState) buildTree() *station.TestNode {
 			{
 				ID:   "run_dir",
 				Name: "Create Run Directory",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					if err := st.ctx.CreateRunDir(st.info.ID); err != nil {
-						nc.AddResult(station.SetupResult("run_dir", "FAIL", err.Error(), 0))
+						nc.AddResult(sdk.SetupResult("run_dir", "FAIL", err.Error(), 0))
 						return
 					}
 					nc.RunDir = st.ctx.RunDir
@@ -141,10 +142,10 @@ func (st *fctState) buildTree() *station.TestNode {
 			{
 				ID:   "uart_test",
 				Name: "UART Autotest",
-				Setup: func(nc *station.PhaseCtx) error {
-					station.SetSystemVolume(80)
+				Setup: func(nc *sdk.PhaseCtx) error {
+					sdk.SetSystemVolume(80)
 					wav := generateToneWAV(1000, 30, 16000, 0.8)
-					player, err := station.StartAudio(station.AudioPlayback{
+					player, err := sdk.StartAudio(sdk.AudioPlayback{
 						WAV:  wav,
 						Name: "fct-tone.wav",
 					})
@@ -154,14 +155,14 @@ func (st *fctState) buildTree() *station.TestNode {
 					time.Sleep(1 * time.Second)
 					return nil
 				},
-				Teardown: func(nc *station.PhaseCtx) {
+				Teardown: func(nc *sdk.PhaseCtx) {
 					if st.tonePlayer != nil {
 						st.tonePlayer.Stop()
 						st.tonePlayer = nil
 					}
 				},
-				Run: func(nc *station.PhaseCtx) {
-					cfg := station.UARTConfig{
+				Run: func(nc *sdk.PhaseCtx) {
+					cfg := sdk.UARTConfig{
 						Commands:   []string{"autotest"},
 						StartMark:  "FCT_START",
 						EndPrefix:  "FCT_END",
@@ -169,14 +170,14 @@ func (st *fctState) buildTree() *station.TestNode {
 					}
 					rawLines, uartResults, meta, err := st.ctx.RunUARTTest(cfg)
 					if err != nil {
-						nc.AddResult(station.TestResult{
+						nc.AddResult(sdk.TestResult{
 							TestID: "uart_test", Verdict: "FAIL",
 							Detail: fmt.Sprintf("FCT execution: %v", err),
 						})
 						return
 					}
 					if len(uartResults) == 0 {
-						nc.AddResult(station.TestResult{
+						nc.AddResult(sdk.TestResult{
 							TestID: "uart_test", Verdict: "FAIL",
 							Detail: "no test results received — check UART connection and firmware",
 						})
@@ -200,7 +201,7 @@ func (st *fctState) buildTree() *station.TestNode {
 			{
 				ID:   "hw_identity",
 				Name: "HW Identity",
-				Run: func(nc *station.PhaseCtx) {
+				Run: func(nc *sdk.PhaseCtx) {
 					hwIDs := st.ctx.ReadHWIDs()
 					if hwIDs.ChipUID != "" || hwIDs.Serial != "" {
 						idFields := 0
@@ -209,7 +210,7 @@ func (st *fctState) buildTree() *station.TestNode {
 								idFields++
 							}
 						}
-						nc.AddResult(station.TeardownMeasured("hw_identity", "PASS",
+						nc.AddResult(sdk.TeardownMeasured("hw_identity", "PASS",
 							idFields, 1, 5, "fields",
 							fmt.Sprintf("chip_uid=%s serial=%s bt=%s part=%s variant=%s",
 								hwIDs.ChipUID, hwIDs.Serial, hwIDs.BTAddr, hwIDs.ChipFamily, hwIDs.ChipVariant), 0))
@@ -233,7 +234,7 @@ func groupOrder() []string {
 	}
 }
 
-func assignGroups(results []station.TestResult) {
+func assignGroups(results []sdk.TestResult) {
 	idMap := map[string]string{
 		"flash_id": "SPI NOR Flash", "flash_rw": "SPI NOR Flash", "flash_write_speed": "SPI NOR Flash", "flash_read_speed": "SPI NOR Flash",
 		"sd_detect": "SD Card", "sd_rw": "SD Card", "sd_write_speed": "SD Card", "sd_read_speed": "SD Card",
@@ -295,7 +296,7 @@ func generateToneWAV(freqHz, durationSec, sampleRate int, amplitude float64) []b
 	return buf
 }
 
-func waitForUARTShell(ctx *station.RunContext, maxWait time.Duration) {
+func waitForUARTShell(ctx *sdk.RunContext, maxWait time.Duration) {
 	if ctx.UARTPort == "" {
 		return
 	}
@@ -303,7 +304,7 @@ func waitForUARTShell(ctx *station.RunContext, maxWait time.Duration) {
 	t0 := time.Now()
 	deadline := t0.Add(maxWait)
 	for time.Now().Before(deadline) {
-		if err := station.SendUARTCommand(ctx.UARTPort, ctx.Baud, "\r\n"); err == nil {
+		if err := sdk.SendUARTCommand(ctx.UARTPort, ctx.Baud, "\r\n"); err == nil {
 			fmt.Printf("  UART shell ready (%.1fs)\n", time.Since(t0).Seconds())
 			return
 		}
