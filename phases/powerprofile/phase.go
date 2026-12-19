@@ -13,7 +13,6 @@ import (
 
 	nrfsdk "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
-	"omi-test-station/omi"
 )
 
 //go:embed embed/merged.hex
@@ -271,7 +270,7 @@ func flashNode(st *ppState) *sdk.TestNode {
 				return
 			}
 			if st.ctx.Identity != nil && st.ctx.Identity.Serial != "" {
-				st.ctx.FlashOpts.PreResetUICR = omi.UICRIdentityWrites(st.ctx.Identity.Serial, sdk.BoardRev)
+				st.ctx.FlashOpts.PreResetUICR = nrfsdk.UICRIdentityWrites(st.ctx.Identity.Serial, sdk.BoardRev)
 			}
 			results, _ := st.ctx.Flash(map[string][]byte{"app": appHex, "net": netHex})
 			for _, r := range results {

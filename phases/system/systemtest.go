@@ -4,7 +4,6 @@ import (
 	anf "anandfactory/sdk"
 	nrfsdk "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
-	"omi-test-station/omi"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -2360,7 +2359,7 @@ func (st *NativeSystemTest) testFlashGoldenBase() {
 		opts = sdk.FlashOpts{FullErase: false, PreserveState: true, SkipVerify: true}
 	}
 	if st.ctx.Identity != nil && st.ctx.Identity.Serial != "" {
-		opts.PreResetUICR = omi.UICRIdentityWrites(st.ctx.Identity.Serial, sdk.BoardRev)
+		opts.PreResetUICR = nrfsdk.UICRIdentityWrites(st.ctx.Identity.Serial, sdk.BoardRev)
 	}
 	images := []string{appHexPath}
 	if netHexPath != "" {

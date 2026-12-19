@@ -2,9 +2,17 @@ package main
 
 import (
 	"omi-test-station/phases/flashgolden"
+	_ "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
-	_ "omi-test-station/omi"
 )
+
+func init() {
+	sdk.SetProduct(sdk.ProductConfig{
+		Name:       "Omi CV1 Wearable",
+		PartNumber: "OMI-CV1-NRF5340",
+		ShortName:  "Omi CV1",
+	})
+}
 
 func main() {
 	sdk.RunSingle(flashgolden.New())

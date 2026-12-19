@@ -7,7 +7,6 @@ import (
 
 	nrfsdk "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
-	"omi-test-station/omi"
 )
 
 //go:embed embed/merged.hex
@@ -105,14 +104,14 @@ func buildFlashGoldenTree(st *flashGoldenState) *sdk.TestNode {
 							if st.ctx.Instruments.Programmer != nil {
 								opts := sdk.FlashOpts{RecoverDebug: true}
 								if st.ctx.Pipeline {
-									opts.PreResetUICR = omi.UICRIdentityWrites(st.ctx.PipelineSerial, sdk.BoardRev)
+									opts.PreResetUICR = nrfsdk.UICRIdentityWrites(st.ctx.PipelineSerial, sdk.BoardRev)
 								} else {
 									preFlashID := nrfsdk.ReadUICRIdentityViaInstrument(st.ctx.Instruments.Programmer)
 									serial := preFlashID.Serial
 									if serial == "" && st.ctx.Identity != nil {
 										serial = st.ctx.Identity.Serial
 									}
-									opts.PreResetUICR = omi.UICRIdentityWrites(serial, sdk.BoardRev)
+									opts.PreResetUICR = nrfsdk.UICRIdentityWrites(serial, sdk.BoardRev)
 								}
 								fr, ferr := nrfsdk.FlashWithInstruments(st.ctx.Instruments.Programmer, st.info.AppHex(), st.info.NetHex(), opts)
 								if fr != nil && (fr.RecoverApp || fr.RecoverNet) {

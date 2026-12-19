@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
+	nrfsdk "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
-	"omi-test-station/omi"
 )
 
 //go:embed embed/merged.hex
@@ -101,7 +101,7 @@ func (st *fctState) buildTree() *sdk.TestNode {
 				Name: "Flash",
 				Run: func(nc *sdk.PhaseCtx) {
 					if st.ctx.Identity != nil && st.ctx.Identity.Serial != "" {
-						st.ctx.FlashOpts.PreResetUICR = omi.UICRIdentityWrites(st.ctx.Identity.Serial, sdk.BoardRev)
+						st.ctx.FlashOpts.PreResetUICR = nrfsdk.UICRIdentityWrites(st.ctx.Identity.Serial, sdk.BoardRev)
 					}
 					results, err := st.ctx.Flash(st.info.FirmwareImages)
 					for _, r := range results {

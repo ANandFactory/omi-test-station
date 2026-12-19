@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	_ "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
-	_ "omi-test-station/omi"
 
 	anf "anandfactory/sdk"
 )
