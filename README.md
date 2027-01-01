@@ -77,7 +77,7 @@ docs/                   Hardware protocol docs
 
 - Go 1.21+
 - Python 3.10+ with bleak, pyserial, opuslib
-- nrfjprog / nrfutil + J-Link probe
+- nrfutil + J-Link probe
 - yq (auto-installed by `make setup`)
 
 ## Git Workflow
