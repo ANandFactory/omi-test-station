@@ -1,5 +1,0 @@
-The station guide is embedded in every binary.
-
-Run: omi-fct guide   (or any phase binary: omi-system guide, omi-1 guide, etc.)
-
-Source: station/embed/station_guide.txt
