@@ -1,18 +1,18 @@
 [submodule "firmware/omi-fct-firmware"]
 	path = firmware/omi-fct-firmware
-	url = claude@100.125.36.102:/home/claude/git/omi-fct-firmware.git
+	url = https://github.com/ANandFactory/omi-fct-firmware.git
 [submodule "firmware/omi-cv1-bsp"]
 	path = firmware/omi-cv1-bsp
-	url = claude@100.125.36.102:/home/claude/git/omi-cv1-bsp.git
+	url = https://github.com/ANandFactory/omi-cv1-bsp.git
 [submodule "firmware/omi-rf-firmware"]
 	path = firmware/omi-rf-firmware
-	url = claude@100.125.36.102:/home/claude/git/omi-rf-firmware.git
+	url = https://github.com/ANandFactory/omi-rf-firmware.git
 [submodule "firmware/omi-acoustic-firmware"]
 	path = firmware/omi-acoustic-firmware
-	url = claude@100.125.36.102:/home/claude/git/omi-acoustic-firmware.git
+	url = https://github.com/ANandFactory/omi-acoustic-firmware.git
 [submodule "firmware/omi-slt-firmware"]
 	path = firmware/omi-slt-firmware
-	url = claude@100.125.36.102:/home/claude/git/omi-slt-firmware.git
+	url = https://github.com/ANandFactory/omi-slt-firmware.git
 [submodule "sdk/anandfactory-sdk"]
 	path = sdk/anandfactory-sdk
 	url = https://github.com/ANandFactory/anandfactory-sdk.git
