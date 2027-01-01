@@ -11,8 +11,6 @@ import (
 
 	_ "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
-
-	anf "anandfactory/sdk"
 )
 
 const wavRelPath = "sdk/anf-station-sdk/station/embed/audio/conv_speech_10s.wav"
@@ -28,31 +26,17 @@ func main() {
 	fmt.Printf("  WAV:  %s (%d KB)\n", wavRelPath, len(wavData)/1024)
 	fmt.Printf("  Hash: %s\n", hash)
 
-	c := sdk.Platform()
-	if c == nil {
-		fmt.Fprintf(os.Stderr, "Platform client not available — set ANF env vars (make dev-env PROGRAM=mfg)\n")
-		os.Exit(1)
-	}
-
-	provider := sdk.ANFSTTProvider
-	programID := sdk.ANFProgramID
-	if provider == "" || programID == "" {
-		fmt.Fprintf(os.Stderr, "STT provider or program ID not configured\n")
-		os.Exit(1)
-	}
-
 	fmt.Printf("  Transcribing via platform API...\n")
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	var opts *anf.TranscribeOptions
-	if sdk.ANFStationUUID != "" {
-		opts = &anf.TranscribeOptions{StationID: sdk.ANFStationUUID}
-	}
-
-	result, err := c.Transcribe(ctx, provider, programID, wavRelPath, opts)
+	result, err := sdk.Transcribe(ctx, wavRelPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Transcription failed: %v\n", err)
+		os.Exit(1)
+	}
+	if result == nil {
+		fmt.Fprintf(os.Stderr, "Transcription returned nil\n")
 		os.Exit(1)
 	}
 

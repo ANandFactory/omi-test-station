@@ -1,7 +1,6 @@
 package system
 
 import (
-	anf "anandfactory/sdk"
 	nrfsdk "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
 	"context"
@@ -1944,24 +1943,6 @@ func (st *NativeSystemTest) testBattery() {
 
 // computeWER computes Word Error Rate using Levenshtein distance on word arrays.
 func transcribeWAV(wavPath string) string {
-	c := sdk.Platform()
-	if c == nil {
-		fmt.Println("  transcribe: platform client not available")
-		return ""
-	}
-
-	provider := sdk.ANFSTTProvider
-	if provider == "" {
-		fmt.Println("  transcribe: STT provider not configured")
-		return ""
-	}
-
-	programID := sdk.ANFProgramID
-	if programID == "" {
-		fmt.Println("  transcribe: program ID not configured")
-		return ""
-	}
-
 	fi, err := os.Stat(wavPath)
 	if err != nil {
 		fmt.Printf("  transcribe: file not found: %s\n", wavPath)
@@ -1973,13 +1954,8 @@ func transcribeWAV(wavPath string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	var opts *anf.TranscribeOptions
-	if sdk.ANFStationUUID != "" {
-		opts = &anf.TranscribeOptions{StationID: sdk.ANFStationUUID}
-	}
-
 	t0 := time.Now()
-	result, err := c.Transcribe(ctx, provider, programID, wavPath, opts)
+	result, err := sdk.Transcribe(ctx, wavPath)
 	elapsed := time.Since(t0)
 	if err != nil {
 		fmt.Printf("  transcribe error (%.1fs): %v\n", elapsed.Seconds(), err)
@@ -1998,17 +1974,6 @@ func transcribeWAV(wavPath string) string {
 }
 
 func transcribeRawOpus(frames [][]byte) string {
-	c := sdk.Platform()
-	if c == nil {
-		return ""
-	}
-
-	provider := sdk.ANFSTTProvider
-	programID := sdk.ANFProgramID
-	if provider == "" || programID == "" {
-		return ""
-	}
-
 	totalBytes := 0
 	for _, f := range frames {
 		totalBytes += len(f)
@@ -2018,20 +1983,18 @@ func transcribeRawOpus(frames [][]byte) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	opts := &anf.TranscribeRawOptions{
+	t0 := time.Now()
+	result, err := sdk.TranscribeRaw(ctx, frames, &sdk.TranscribeRawOptions{
 		Codec:      "opus",
 		SampleRate: 16000,
 		Channels:   1,
-	}
-	if sdk.ANFStationUUID != "" {
-		opts.StationID = sdk.ANFStationUUID
-	}
-
-	t0 := time.Now()
-	result, err := c.TranscribeRaw(ctx, provider, programID, frames, opts)
+	})
 	elapsed := time.Since(t0)
 	if err != nil {
 		fmt.Printf("  transcribe-raw error (%.1fs): %v\n", elapsed.Seconds(), err)
+		return ""
+	}
+	if result == nil {
 		return ""
 	}
 	text := strings.TrimSpace(result.Text)

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	anf "anandfactory/sdk"
 	nrfsdk "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
 )
@@ -310,19 +309,6 @@ func nodeProvisionAPI(st *provisionState) *sdk.TestNode {
 		Name: "Provision API",
 		Run: func(nc *sdk.PhaseCtx) {
 			t0 := time.Now()
-			client := sdk.Platform()
-			if client == nil {
-				nc.AddResult(sdk.TestResult{
-					TestID: "provision_api", Verdict: "FAIL",
-					Detail: "No platform client — ANF_TOKEN not set",
-				})
-				return
-			}
-
-			stationUUID := sdk.ANFStationUUID
-			if stationUUID == "" {
-				stationUUID = sdk.StationID
-			}
 
 			hwIDs := map[string]string{"chip_uid": st.chipUID}
 			if st.ficrInfo.ChipFamily != "" {
@@ -343,15 +329,7 @@ func nodeProvisionAPI(st *provisionState) *sdk.TestNode {
 				hwIDs["board_rev"] = st.existing.BoardRev
 			}
 
-			params := anf.ProvisionParams{
-				ProductID:    sdk.ANFProductID,
-				PersistentID: st.chipUID,
-				RevisionID:   sdk.ANFRevisionID,
-				ProgramID:    sdk.ANFProgramID,
-				HardwareIDs:  hwIDs,
-			}
-
-			provResult, err := client.StationProvision(context.Background(), stationUUID, params)
+			provResult, err := sdk.Provision(context.Background(), st.chipUID, hwIDs)
 			ms := int(time.Since(t0).Milliseconds())
 			if err != nil {
 				nc.AddResult(sdk.TestResult{
@@ -363,9 +341,6 @@ func nodeProvisionAPI(st *provisionState) *sdk.TestNode {
 			}
 
 			st.serial = provResult.Serial
-			if st.serial == "" && provResult.Device != nil {
-				st.serial = provResult.Device.Serial
-			}
 			if st.serial == "" {
 				nc.AddResult(sdk.TestResult{
 					TestID: "provision_api", Verdict: "FAIL",
@@ -374,9 +349,7 @@ func nodeProvisionAPI(st *provisionState) *sdk.TestNode {
 				return
 			}
 
-			if provResult.Device != nil {
-				st.deviceUUID = provResult.Device.ID
-			}
+			st.deviceUUID = provResult.DeviceID
 
 			nc.AddResult(sdk.TestResult{
 				TestID: "provision_api", Verdict: "PASS",
@@ -389,13 +362,8 @@ func nodeProvisionAPI(st *provisionState) *sdk.TestNode {
 			if provResult.ActivationCode != "" {
 				nc.Meta["activation_code"] = provResult.ActivationCode
 			}
-			if provResult.Device != nil && provResult.Device.TrackingCode != "" {
-				nc.Meta["tracking_code"] = provResult.Device.TrackingCode
-			}
-			if nc.Meta["tracking_code"] == "" && st.deviceUUID != "" {
-				if dev, err := client.GetDevice(context.Background(), st.deviceUUID); err == nil && dev.TrackingCode != "" {
-					nc.Meta["tracking_code"] = dev.TrackingCode
-				}
+			if provResult.TrackingCode != "" {
+				nc.Meta["tracking_code"] = provResult.TrackingCode
 			}
 
 			fmt.Printf("  Serial:    %s\n", st.serial)
