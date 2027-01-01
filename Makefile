@@ -232,8 +232,8 @@ help:
 	@echo ""
 	@echo "─── SDK Sync ───"
 	@echo ""
-	@echo "  make sync-sdk                                Pull latest SDK + build"
-	@echo "  make check-sdk                               Check if SDK is behind origin"
+	@echo "  make sync-sdk                                Pull latest submodules + build"
+	@echo "  make check-sdk                               Check if submodules are behind origin"
 	@echo ""
 	@echo "─── Maintenance ───"
 	@echo ""
@@ -568,35 +568,40 @@ test: check-golden build-all vet
 	@echo "Hardware tests: make dev PROGRAM=<program>"
 
 # ============================================================================
-#  SDK Sync
+#  Submodule Sync
 # ============================================================================
 
+SUBMODULES := sdk/anf-station-sdk sdk/anandfactory-sdk \
+	firmware/omi-fct-firmware firmware/omi-rf-firmware \
+	firmware/omi-acoustic-firmware firmware/omi-slt-firmware firmware/omi-cv1-bsp
+
 sync-sdk:
-	@echo "=== Syncing SDK submodules ==="
-	git -C sdk/anf-station-sdk fetch origin
-	git -C sdk/anf-station-sdk checkout main
-	git -C sdk/anf-station-sdk pull origin main
-	git -C sdk/anandfactory-sdk fetch origin
-	git -C sdk/anandfactory-sdk checkout main
-	git -C sdk/anandfactory-sdk pull origin main
+	@echo "=== Syncing all submodules ==="
+	@for sub in $(SUBMODULES); do \
+		echo "  $$sub"; \
+		git -C $$sub fetch origin; \
+		git -C $$sub checkout main; \
+		git -C $$sub pull origin main; \
+	done
 	@echo "=== Building ==="
 	go build ./...
 	go vet ./...
-	@echo "=== SDK synced and build clean ==="
+	@echo "=== All submodules synced and build clean ==="
 
 check-sdk:
-	@LOCAL=$$(git -C sdk/anf-station-sdk rev-parse HEAD); \
-	git -C sdk/anf-station-sdk fetch origin --quiet 2>/dev/null; \
-	REMOTE=$$(git -C sdk/anf-station-sdk rev-parse origin/main 2>/dev/null); \
-	if [ "$$LOCAL" = "$$REMOTE" ]; then \
-		echo "  [OK] SDK up to date ($$(echo $$LOCAL | cut -c1-7))"; \
-	else \
-		BEHIND=$$(git -C sdk/anf-station-sdk rev-list --count HEAD..origin/main 2>/dev/null || echo "?"); \
-		echo "  [WARN] SDK is $$BEHIND commit(s) behind origin/main"; \
-		echo "         Local:  $$(echo $$LOCAL | cut -c1-7)"; \
-		echo "         Remote: $$(echo $$REMOTE | cut -c1-7)"; \
-		echo "         Run: make sync-sdk"; \
-	fi
+	@for sub in $(SUBMODULES); do \
+		[ -e "$$sub/.git" ] || continue; \
+		LOCAL=$$(git -C $$sub rev-parse HEAD); \
+		git -C $$sub fetch origin --quiet 2>/dev/null; \
+		REMOTE=$$(git -C $$sub rev-parse origin/main 2>/dev/null); \
+		if [ "$$LOCAL" = "$$REMOTE" ]; then \
+			echo "  [OK] $$sub ($$(echo $$LOCAL | cut -c1-7))"; \
+		else \
+			BEHIND=$$(git -C $$sub rev-list --count HEAD..origin/main 2>/dev/null || echo "?"); \
+			echo "  [WARN] $$sub is $$BEHIND commit(s) behind origin/main"; \
+			echo "         Run: make sync-sdk"; \
+		fi; \
+	done
 
 # ============================================================================
 #  Setup / Doctor / Clean
