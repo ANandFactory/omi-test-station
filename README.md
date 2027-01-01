@@ -78,7 +78,21 @@ docs/                   Hardware protocol docs
 - Go 1.21+
 - Python 3.10+ with bleak, pyserial, opuslib
 - nrfutil + J-Link probe
+- [anandfactory CLI](https://github.com/ANandFactory/anandfactory-cli) (for `make deploy` / `make promote`)
 - yq (auto-installed by `make setup`)
+
+### Install anandfactory CLI
+
+Download the binary for your platform from [GitHub Releases](https://github.com/ANandFactory/anandfactory-cli/releases):
+
+```bash
+# macOS (Apple Silicon)
+curl -L https://github.com/ANandFactory/anandfactory-cli/releases/latest/download/anandfactory-darwin-arm64 -o anandfactory
+chmod +x anandfactory
+sudo mv anandfactory /usr/local/bin/
+```
+
+Other platforms: `anandfactory-linux-amd64`, `anandfactory-windows-amd64.exe`.
 
 ## Git Workflow
 
