@@ -185,7 +185,7 @@ ldflags_for = $(BASE_LDFLAGS) \
 
 
 .PHONY: help clean setup doctor dev-env status dev deploy promote report-preview programs-sync vet fmt lint test sync-sdk check-sdk \
-        embed-ref companion-build companion-embed \
+        embed-ref companion-build companion-embed mirror \
         build-provision build-fct build-rf build-acoustic build-slt build-system build-flash-golden \
         build-power-profile build-mfg build-all \
         embed-system-firmware promote-golden promote-mock update-golden-fw check-golden \
@@ -1148,4 +1148,12 @@ report-preview:
 		fi; \
 	fi; \
 	anandfactory reports render "$$RD"
+
+# ─── Mirror ──────────────────────────────────────────────────────────
+
+mirror: ## Push to GitHub mirror
+	@git remote get-url github >/dev/null 2>&1 || git remote add github https://github.com/ANandFactory/omi-test-station.git
+	git push github --all
+	git push github --tags
+	@echo "✓ Mirrored to github.com/ANandFactory/omi-test-station"
 
