@@ -15,7 +15,7 @@
 	url = claude@100.125.36.102:/home/claude/git/omi-slt-firmware.git
 [submodule "sdk/anandfactory-sdk"]
 	path = sdk/anandfactory-sdk
-	url = claude@100.125.36.102:/home/claude/git/anandfactory-sdk.git
+	url = https://github.com/ANandFactory/anandfactory-sdk.git
 [submodule "sdk/anf-station-sdk"]
 	path = sdk/anf-station-sdk
-	url = claude@100.125.36.102:/home/claude/git/anf-station-sdk.git
+	url = https://github.com/ANandFactory/anf-station-sdk.git
