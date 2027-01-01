@@ -1,7 +1,7 @@
 package main
 
 import (
-	"omi-test-station/phases/flashgolden"
+	"omi-station/phases/flashgolden"
 	_ "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
 )

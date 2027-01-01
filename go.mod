@@ -1,4 +1,4 @@
-module omi-test-station
+module omi-station
 
 go 1.26.0
 

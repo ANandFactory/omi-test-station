@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"omi-test-station/phases/flashgolden"
-	"omi-test-station/phases/provision"
-	"omi-test-station/phases/system"
+	"omi-station/phases/flashgolden"
+	"omi-station/phases/provision"
+	"omi-station/phases/system"
 	sdk "anf-station-sdk/station"
 )
 

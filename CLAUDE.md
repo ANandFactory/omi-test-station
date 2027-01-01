@@ -1,3 +1,3 @@
-# omi-test-station
+# omi-station
 All agent instructions live in AGENTS.md — single source of truth.
 @AGENTS.md

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"omi-test-station/phases/slt"
+	"omi-station/phases/slt"
 	_ "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
 )

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"omi-test-station/phases/powerprofile"
+	"omi-station/phases/powerprofile"
 	_ "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
 )

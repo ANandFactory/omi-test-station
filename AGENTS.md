@@ -1,4 +1,4 @@
-# omi-test-station — Agent Guide
+# omi-station — Agent Guide
 
 1. **Makefile.** `make help` for all targets. `make dev PROGRAM=x` to build+run locally. `make test` before every commit.
 2. **Config.** `config.yaml` is the only file you edit — versions, instruments, station identity. HW5.1 uses 3.1.x versioning.

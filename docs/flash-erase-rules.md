@@ -1,7 +1,7 @@
 # nRF5340 Flash & Erase Rules
 
 Rules for APPROTECT handling and erase mode selection on nRF5340 dual-core SoC.
-Canonical reference for all flash operations in omi-test-station.
+Canonical reference for all flash operations in omi-station.
 
 ## APPROTECT State Machine
 

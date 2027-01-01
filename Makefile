@@ -1,7 +1,7 @@
-# omi-test-station — Omi CV1 Manufacturing Test Station
+# omi-station — Omi CV1 Manufacturing Test Station
 #
 # Architecture:
-#   omi-test-station/           Station code — phases, tests, config
+#   omi-station/           Station code — phases, tests, config
 #   sdk/anf-station-sdk/        Station SDK (git submodule, Go replace → local path)
 #   sdk/anandfactory-sdk/       Platform SDK (git submodule, Go replace → local path)
 #
@@ -51,7 +51,7 @@ SHELL := bash
 BOARD_REV    ?= 5.1
 ROOT_CONFIG  := $(firstword $(wildcard config.yaml) config.yaml.example)
 REV_CONFIG   := $(firstword $(wildcard revisions/hw$(BOARD_REV)/config.yaml) revisions/hw$(BOARD_REV)/config.yaml.example)
-GOMOD        := omi-test-station
+GOMOD        := omi-station
 BUILDDIR     := build
 OUTPUT_PATH  ?= $(ANF_OUTPUT_PATH)
 GOOS         ?=
@@ -201,7 +201,7 @@ ldflags_for = $(BASE_LDFLAGS) \
 # ============================================================================
 
 help:
-	@echo "omi-test-station — Omi CV1 Manufacturing Test Station"
+	@echo "omi-station — Omi CV1 Manufacturing Test Station"
 	@echo ""
 	@echo "─── Daily Workflow (3 commands) ───"
 	@echo ""
@@ -440,7 +440,7 @@ COMPANION_SRC := companion/android
 companion-build:
 	@echo "Building companion APK on VPS..."
 	ssh vps 'rm -rf /tmp/companion-build && \
-		git clone /home/claude/git/omi-test-station.git /tmp/companion-build/repo && \
+		git clone /home/claude/git/omi-station.git /tmp/companion-build/repo && \
 		cd /tmp/companion-build/repo/companion/android && \
 		JAVA_HOME=~/tools/jdk-21.0.6+7 ~/tools/gradle-8.5/bin/gradle wrapper && \
 		ANDROID_HOME=~/Android/Sdk JAVA_HOME=~/tools/jdk-21.0.6+7 ./gradlew assembleDebug'
@@ -1066,9 +1066,9 @@ programs-sync:
 # ============================================================================
 
 ANF_CLI       := $(subst \,/,$(HOME))/bin/anandfactory
-ANF_REPO      := claude@100.125.36.102:/home/claude/git/omi-test-station.git
+ANF_REPO      := claude@100.125.36.102:/home/claude/git/omi-station.git
 ANF_REF       := main
-ANF_VPS_BARE  := /home/claude/git/omi-test-station.git
+ANF_VPS_BARE  := /home/claude/git/omi-station.git
 ANF_DL_DIR    := $(BUILDDIR)/downloads
 TARGET_OS     ?= darwin-arm64
 ANF_STATION   := $(ANF_STATION_UUID)
@@ -1157,8 +1157,8 @@ report-preview:
 # ─── Mirror ──────────────────────────────────────────────────────────
 
 mirror: ## Push to GitHub mirror
-	@git remote get-url github >/dev/null 2>&1 || git remote add github https://github.com/ANandFactory/omi-test-station.git
+	@git remote get-url github >/dev/null 2>&1 || git remote add github https://github.com/ANandFactory/omi-station.git
 	git push github --all
 	git push github --tags
-	@echo "✓ Mirrored to github.com/ANandFactory/omi-test-station"
+	@echo "✓ Mirrored to github.com/ANandFactory/omi-station"
 

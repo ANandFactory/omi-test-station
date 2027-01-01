@@ -1,6 +1,6 @@
-# omi-test-station
+# omi-station
 
-Omi CV1 manufacturing test station — one repo, separate binary per phase.
+Omi CV1 manufacturing station — one repo, separate binary per phase.
 
 ## Programs
 

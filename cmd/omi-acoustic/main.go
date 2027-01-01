@@ -1,7 +1,7 @@
 package main
 
 import (
-	"omi-test-station/phases/acoustic"
+	"omi-station/phases/acoustic"
 	_ "anf-station-sdk/nrf"
 	sdk "anf-station-sdk/station"
 )
