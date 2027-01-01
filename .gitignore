@@ -43,6 +43,7 @@ firmware/*.zip
 # Local setup: cp config.yaml.example config.yaml
 # Packaging: Makefile copies .example → .yaml automatically.
 config.yaml
+station.yaml
 revisions/*/config.yaml
 config.toml
 .config/
